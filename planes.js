@@ -1,0 +1,174 @@
+// The aircraft. For each one: published figures first, then the numbers the
+// flight model works out from them. Nothing here is drawn or animated.
+//
+// Where the figures come from (looked up 26 Dec 2026):
+//   Cessna 172S    Cessna Pilot's Operating Handbook: 2,550 lb, 174 sq ft wing, 180 hp,
+//                  stall 53 KCAS flaps up and 48 KCAS flaps down, 126 kt maximum.
+//   777-300ER      Boeing, Skybrary, Aerocorner: span 64.8 m, length 73.9 m, 2 x GE90-115B
+//                  at 513 kN, maximum landing weight 251,290 kg, approach 149 kt, Mach 0.84.
+//   A380-800       Airbus facts and figures: span 79.8 m, wing 845 sq m, sweep 33.5 deg,
+//                  4 engines at 70,000 lb (311 kN), maximum landing weight 394 t, Mach 0.85.
+//   A350-900       Airbus: span 64.75 m, length 66.8 m, maximum landing weight 207 t,
+//                  2 x Trent XWB-84 at 374.5 kN, Mach 0.85 cruise, Mach 0.89 maximum.
+//   F-16C Block 50 US Air Force fact sheet and published specifications: wing 27.87 sq m,
+//                  8,570 kg empty, 76.3 kN dry and 129 kN with afterburner, Mach 2, 9 g.
+//   F-22A          US Air Force fact sheet: span 13.56 m, wing 78.04 sq m, 19,700 kg empty,
+//                  2 x 116 kN dry and 156 kN with afterburner, Mach 2.25.
+//   F-35A          Lockheed Martin: span 10.7 m, wing 42.7 sq m, 13,290 kg empty,
+//                  111 kN military and 178 kN maximum thrust, Mach 1.6, 9 g.
+// Marked "estimate" below: figures the makers do not publish (clean maximum lift of the
+// airliners, fighter maximum lift and roll rates other than the F-16's, drag at zero lift).
+
+const DEG = Math.PI / 180, KT = 0.514444, GRAV = 9.81, RHO0 = 1.225;
+
+const RAW = {
+  c172: {
+    name: 'Cessna 172S', short: 'Cessna 172', kind: 'prop', note: 'Light trainer. Slow, gentle, direct controls.',
+    span: 11.0, length: 8.28, S: 16.2, sweep: 0, mass: 1157, body: 1.25, cgFrac: 0.28,
+    power: 134e3, propEff: 0.8, staticThrust: 2200, spool: 1.5, idle: 0,
+    vsClean: 53, vsLand: 48, stallMass: 1157,            // KCAS at this weight
+    CL0: 0.30, oswald: 0.75, CD0: 0.032,
+    fbw: false, gmax: 3.8, gmin: -1.5, rollRate: 55, rollAt: 100,
+    Cma: -0.9, Cmq: -12, Cm0: 0.025, Cme: 0.26, Clp: -0.47, Clb: -0.07, Cnb: 0.07, Cnr: -0.1, Cnd: 0.02, Cna: -0.008, CYb: -0.9,
+    gyr: [0.25, 0.38, 0.39],
+    wheelbase: 1.65, track: 2.53, gearH: 1.2, noseShare: 0.18, fixedGear: true, tailStrike: 14, crashVz: 5, steer: 30, steerV: 14,
+    flaps: [['Up', 0], ['10°', 0.45], ['20°', 0.8], ['30°', 1]], takeoffFlap: 0, CDflap: 0.05, CDgear: 0,
+    spoilers: false, mcrit: 0.6, kwave: 0.05,
+    eye: [-0.25, 0.35, -0.05], wingY: 0.75, dihedral: 1.7,
+  },
+  b77w: {
+    name: 'Boeing 777-300ER', short: '777-300ER', kind: 'airliner', note: 'Heavy twin. Fly-by-wire, slow to roll, long take-off.',
+    span: 64.8, length: 73.9, S: 436.8, sweep: 31.6, mass: 250000, body: 6.2, cgFrac: 0.44,
+    thrust: 2 * 513e3, engines: 2, engineR: 1.9, podClear: 0.74, spool: 0.2, idle: 0.05,
+    vref: 149, stallMass: 251290, CLmaxClean: 1.45,       // clean lift: estimate
+    CL0: 0.2, oswald: 0.8, LD: 19,
+    fbw: true, protect: 1, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 20,
+    Cmq: -22, margin: 0.25, Clp: -0.38, Clb: -0.08, Cnb: 0.12, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.9,
+    gyr: [0.24, 0.36, 0.45],
+    wheelbase: 31.22, track: 10.97, gearH: 5.5, noseShare: 0.08, tailStrike: 9.5, crashVz: 4.5, steer: 55, steerV: 8,
+    flaps: [['Up', 0], ['1', 0.15], ['5', 0.3], ['15', 0.5], ['20', 0.62], ['25', 0.82], ['30', 1]], takeoffFlap: 3, CDflap: 0.075, CDgear: 0.018,
+    spoilers: true, mcrit: 0.87, kwave: 0.25,
+    eye: [-0.53, 0.45, -29.6], wingY: -1.5, dihedral: 6,
+  },
+  a388: {
+    name: 'Airbus A380-800', short: 'A380', kind: 'airliner', note: 'The heaviest. Four engines, huge wing, lands slowly for its size.',
+    span: 79.75, length: 72.72, S: 845, sweep: 33.5, mass: 390000, body: 7.14, bodyTall: 1.18, cgFrac: 0.46,
+    thrust: 4 * 311e3, engines: 4, engineR: 1.6, podClear: 1.1, spool: 0.2, idle: 0.05,
+    vref: 138, stallMass: 394000, CLmaxClean: 1.5,
+    CL0: 0.2, oswald: 0.82, LD: 19,
+    fbw: true, protect: 0.9, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 15,
+    Cmq: -22, margin: 0.25, Clp: -0.36, Clb: -0.08, Cnb: 0.12, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.9,
+    gyr: [0.24, 0.36, 0.45],
+    wheelbase: 31.9, track: 12.46, gearH: 6.3, noseShare: 0.08, tailStrike: 12, crashVz: 4.5, steer: 55, steerV: 8,
+    flaps: [['0', 0], ['1', 0.3], ['2', 0.55], ['3', 0.78], ['Full', 1]], takeoffFlap: 2, CDflap: 0.075, CDgear: 0.018,
+    spoilers: true, mcrit: 0.88, kwave: 0.25,
+    eye: [-0.6, 0.9, -30.6], wingY: -1.9, dihedral: 5.6,
+  },
+  a359: {
+    name: 'Airbus A350-900', short: 'A350', kind: 'airliner', note: 'Modern heavy twin. Smooth fly-by-wire, cannot be stalled.',
+    span: 64.75, length: 66.8, S: 442, sweep: 31.9, mass: 205000, body: 5.96, cgFrac: 0.46,
+    thrust: 2 * 374.5e3, engines: 2, engineR: 1.75, podClear: 0.8, spool: 0.2, idle: 0.05,
+    vref: 140, stallMass: 207000, CLmaxClean: 1.45,
+    CL0: 0.2, oswald: 0.82, LD: 20.5,
+    fbw: true, protect: 0.9, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 15,
+    Cmq: -22, margin: 0.25, Clp: -0.38, Clb: -0.08, Cnb: 0.12, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.9,
+    gyr: [0.24, 0.36, 0.45],
+    wheelbase: 28.66, track: 10.6, gearH: 5.2, noseShare: 0.08, tailStrike: 11, crashVz: 4.5, steer: 55, steerV: 8,
+    flaps: [['0', 0], ['1', 0.3], ['2', 0.55], ['3', 0.78], ['Full', 1]], takeoffFlap: 2, CDflap: 0.075, CDgear: 0.018,
+    spoilers: true, mcrit: 0.88, kwave: 0.43,
+    eye: [-0.55, 0.5, -27.9], wingY: -1.5, dihedral: 6,
+  },
+  f16: {
+    name: 'F-16C Fighting Falcon', short: 'F-16', kind: 'fighter', note: 'Light fighter. Rolls almost instantly, pulls 9 g, afterburner above 85% power.',
+    span: 9.45, length: 15.06, S: 27.87, sweep: 32, mass: 10800, body: 1.5, cgFrac: 0.57,
+    thrust: 76.3e3, thrustAB: 129e3, engines: 1, spool: 0.5, idle: 0.06,
+    CLmaxClean: 1.6, CLmaxLand: 1.75, CL0: 0.05, oswald: 0.85, CD0: 0.02,          // lift and drag: estimates
+    fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 300,
+    Cmq: -12, margin: 0.1, Clp: -0.3, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
+    gyr: [0.23, 0.38, 0.52],
+    wheelbase: 4.0, track: 2.36, gearH: 1.75, noseShare: 0.1, tailStrike: 14, crashVz: 5.5, steer: 32, steerV: 12,
+    autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
+    spoilers: true, mcrit: 0.92, kwave: 0.041, machMax: 2.0, fins: 1,
+    eye: [0, 0.95, -3.7], wingY: 0, dihedral: 0,
+  },
+  f22: {
+    name: 'F-22A Raptor', short: 'F-22', kind: 'fighter', note: 'Big twin-engine fighter. Enormous thrust, supersonic without afterburner.',
+    span: 13.56, length: 18.92, S: 78.04, sweep: 32, mass: 26000, body: 2.2, cgFrac: 0.56,
+    thrust: 2 * 116e3, thrustAB: 2 * 156e3, engines: 2, spool: 0.5, idle: 0.06,
+    CLmaxClean: 1.8, CLmaxLand: 1.9, CL0: 0.05, oswald: 0.85, CD0: 0.017,
+    fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 240,       // roll rate: estimate
+    Cmq: -12, margin: 0.1, Clp: -0.28, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
+    gyr: [0.23, 0.38, 0.52],
+    wheelbase: 6.04, track: 3.23, gearH: 1.9, noseShare: 0.1, tailStrike: 15, crashVz: 5.5, steer: 32, steerV: 12,
+    autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
+    spoilers: true, mcrit: 0.92, kwave: 0.031, machMax: 2.25, fins: 2,
+    eye: [0, 1.05, -5.6], wingY: 0, dihedral: 0,
+  },
+  f35: {
+    name: 'F-35A Lightning II', short: 'F-35', kind: 'fighter', note: 'Stealth fighter. Heavy for one engine, very strong at low speed.',
+    span: 10.7, length: 15.7, S: 42.7, sweep: 24.2, mass: 18500, body: 2.0, cgFrac: 0.56,
+    thrust: 111e3, thrustAB: 178e3, engines: 1, spool: 0.5, idle: 0.06,
+    CLmaxClean: 1.7, CLmaxLand: 1.8, CL0: 0.05, oswald: 0.85, CD0: 0.021,
+    fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 270,       // roll rate: estimate
+    Cmq: -12, margin: 0.1, Clp: -0.3, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
+    gyr: [0.23, 0.38, 0.52],
+    wheelbase: 4.6, track: 3.4, gearH: 1.9, noseShare: 0.1, tailStrike: 14, crashVz: 5.5, steer: 32, steerV: 12,
+    autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
+    spoilers: true, mcrit: 0.92, kwave: 0.043, machMax: 1.6, fins: 2,
+    eye: [0, 1.0, -4.3], wingY: 0, dihedral: 0,
+  },
+};
+
+// Work out everything the flight model needs from the figures above.
+function derive(id, r) {
+  const P = { id, ...r }, m = r.mass, b = r.span, L = r.length;
+  P.AR = b * b / r.S;
+  P.chord = r.S / b * 1.05;                                   // mean chord
+  const t2 = Math.tan(r.sweep * DEG) ** 2;
+  P.CLa = 2 * Math.PI * P.AR / (2 + Math.sqrt(4 + P.AR * P.AR * (1 + t2)));   // how fast lift grows with angle
+  P.K = 1 / (Math.PI * r.oswald * P.AR);                      // drag caused by making lift
+  if (r.LD) P.CD0 = 1 / (4 * P.K * r.LD * r.LD);              // from the best glide ratio
+  // maximum lift, worked back from the real stall speeds: lift = weight at the stall
+  const clAt = (kcas, mass) => 2 * mass * GRAV / (RHO0 * (kcas * KT) ** 2 * r.S);
+  if (r.vsClean) P.CLmaxClean = clAt(r.vsClean, r.stallMass);
+  if (r.vsLand) P.CLmaxLand = clAt(r.vsLand, r.stallMass);
+  if (r.vref) P.CLmaxLand = clAt(r.vref / 1.23, r.stallMass); // rule for airliners: approach speed = 1.23 x stall speed
+  P.dCL0 = (P.CLmaxLand - P.CLmaxClean) * 0.9;
+  // how hard it is to start it turning, from weight and size
+  P.Iz = m * (r.gyr[0] * b / 2) ** 2;                         // roll
+  P.Ix = m * (r.gyr[1] * L / 2) ** 2;                         // pitch
+  P.Iy = m * (r.gyr[2] * (b + L) / 4) ** 2;                   // yaw
+  const stall = f => Math.sqrt(2 * m * GRAV / (RHO0 * r.S * (P.CLmaxClean + f * (P.CLmaxLand - P.CLmaxClean))));
+  P.vsClean0 = stall(0); P.vsLand0 = stall(1); P.vsTakeoff = stall(r.flaps[r.takeoffFlap][1]);   // m/s at this weight
+  if (r.fbw) {
+    P.Cma = -P.CLa * r.margin; P.Cm0 = 0;
+    const aTop = Math.max((P.CLmaxClean - r.CL0) / P.CLa, (P.CLmaxLand - r.CL0 - P.dCL0) / P.CLa) + 4 * DEG;
+    P.Cme = -P.Cma * aTop / 0.8;
+    P.pmax = r.rollRate * DEG;
+    P.Cla = 1.3 * P.pmax * -r.Clp * b / (2 * 1.25 * P.vsLand0);   // enough aileron for the full roll rate on approach
+  } else {
+    P.Cla = r.rollRate * DEG * -r.Clp * b / (2 * r.rollAt * KT);
+  }
+  P.Cmflap = 0;
+  // wheels: [position, steers, has brakes, share of the weight]
+  const zn = -(1 - r.noseShare) * r.wheelbase, zm = r.noseShare * r.wheelbase, h = r.gearH, sag = 0.1 + 0.02 * h;
+  P.sag = sag;
+  P.wheels = [[0, zn, true, false, r.noseShare], [-r.track / 2, zm, false, true, (1 - r.noseShare) / 2], [r.track / 2, zm, false, true, (1 - r.noseShare) / 2]]
+    .map(([x, z, steer, brake, share]) => ({ r: [x, -h, z], steer, brake, share, K: share * m * GRAV / sag, C: 1.2 * Math.sqrt(share * m * GRAV / sag * share * m) }));
+  // parts that must not touch the ground
+  const zNose = -r.cgFrac * L, zTail = (1 - r.cgFrac) * L, d = r.body, tipY = r.wingY + b / 2 * Math.tan(r.dihedral * DEG);
+  P.zNose = zNose; P.zTail = zTail; P.tipY = tipY;
+  P.hull = [[0, -d * 0.2, zNose], [b / 2, tipY, zm + 0.1 * b * Math.tan(r.sweep * DEG)], [-b / 2, tipY, zm + 0.1 * b * Math.tan(r.sweep * DEG)], [0, d * 0.5 + 0.12 * L, zTail], [0, d * 0.55, zNose * 0.5], [0, -d * 0.5, 0]];
+  if (r.kind === 'airliner') for (const f of (r.engines === 4 ? [0.3, 0.53] : [0.33])) for (const sx of [-1, 1]) P.hull.push([sx * f * b / 2, -h + r.podClear, zm - 0.12 * L * f * 2]);
+  P.tailSkid = [0, -h + Math.tan(r.tailStrike * DEG) * (zTail * 0.92 - zm), zTail * 0.92];
+  P.vmin = 0.4 * P.vsLand0;
+  // a sensible approach speed: 1.3 x the landing stall speed, or for fighters the speed
+  // that needs a 12 degree wing angle (they land nose-high and would scrape the tail if slower)
+  P.vApp = r.kind === 'fighter' ? Math.sqrt(2 * m * GRAV / (RHO0 * r.S * (r.CL0 + P.dCL0 + P.CLa * 12 * DEG))) : 1.3 * P.vsLand0;
+  P.vRotate = (r.kind === 'fighter' ? 1.25 : 1.08) * P.vsTakeoff;
+  return P;
+}
+
+export const PLANES = {};
+for (const id of Object.keys(RAW)) PLANES[id] = derive(id, RAW[id]);
+export const PLANE_IDS = Object.keys(RAW);

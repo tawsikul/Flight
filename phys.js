@@ -1,0 +1,246 @@
+// Flight model. One set of rules for every aircraft; what makes a Cessna feel
+// different from an A380 is only the numbers in planes.js (weight, wing, engines, size).
+// No drawing in this file, so the same code can later run on a game server.
+//
+// Axes of the plane ("body" axes): forward is -Z, up is +Y, right is +X.
+// A state is plain numbers: position p, velocity v (world, metres and m/s),
+// orientation q (quaternion x,y,z,w) and turn rates w (body axes, rad/s).
+
+export const DEG = Math.PI / 180;
+const RHO0 = 1.225, GRAV = 9.81;
+
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const approach = (x, target, maxStep) => x + clamp(target - x, -maxStep, maxStep);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+// rotate v from body axes to world axes, and back
+export function rot(q, v) {
+  const [x, y, z, w] = q, [a, b, c] = v;
+  const tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a);
+  return [a + w * tx + y * tz - z * ty, b + w * ty + z * tx - x * tz, c + w * tz + x * ty - y * tx];
+}
+export function rotInv(q, v) { return rot([-q[0], -q[1], -q[2], q[3]], v); }
+
+// air gets thinner and colder with height (standard atmosphere)
+export function air(h) {
+  h = clamp(h, 0, 25000);
+  const T = Math.max(216.65, 288.15 - 0.0065 * h);
+  const sigma = h < 11000 ? (1 - 2.2558e-5 * h) ** 4.2559 : 0.2971 * Math.exp(-(h - 11000) / 6341.6);
+  return { rho: RHO0 * sigma, sigma, sound: Math.sqrt(401.87 * T) };
+}
+
+// Lift of the wing at an angle to the air: rises in a straight line, rounds off at the
+// maximum, then falls away (the stall). Returns [lift coefficient, how stalled 0..1].
+function liftSide(a, CL0, CLa, CLmax) {
+  const aPk = (CLmax - CL0) / CLa + 2 * DEG, a1 = aPk - 5 * DEG;
+  if (a <= a1) return [CL0 + CLa * a, 0];
+  if (a <= aPk) {
+    const t = (a - a1) / (aPk - a1), y0 = CL0 + CLa * a1, m0 = CLa * (aPk - a1), t2 = t * t, t3 = t2 * t;
+    return [(2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * CLmax, 0];
+  }
+  const sig = smooth(aPk, aPk + 12 * DEG, a);
+  return [lerp(CLmax, 1.05 * Math.sin(2 * a), sig), sig];
+}
+function liftCurve(a, CL0, CLa, CLmax, CLmaxNeg) {
+  if (CL0 + CLa * a >= 0) return liftSide(a, CL0, CLa, CLmax);
+  const [c, s] = liftSide(-a, -CL0, CLa, CLmaxNeg); return [-c, s];
+}
+
+export function newState(P) {
+  return { P, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], thr: 0, flap: 0, gear: 1, spoil: 0, el: 0, ail: 0, rud: 0,
+    crashed: null, wheelsDown: 0, airT: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0 };
+}
+
+// Put the plane at x,z facing a compass heading (0 = north = -Z, 90 = east = +X).
+// agl > 0 starts it in the air at that height above the ground, flying at `speed` m/s.
+export function spawn(s, P, x, z, headingDeg, env, agl = 0, speed = 0, throttle = 0, flap = 0) {
+  const th = -headingDeg * DEG / 2;
+  Object.assign(s, newState(P));
+  s.q = [0, Math.sin(th), 0, Math.cos(th)];
+  s.p = [x, env.height(x, z) + (agl > 0 ? agl : P.gearH - P.sag), z];
+  s.v = rot(s.q, [0, 0, -speed]);
+  s.thr = throttle; s.flap = flap; s.airT = agl > 0 ? 1 : 0;
+  if (agl > 0) {          // start already flying level: nose raised by the angle the wing needs at this speed
+    const a = clamp((2 * P.mass * GRAV / (air(s.p[1]).rho * speed * speed * P.S) - P.CL0 - flap * P.dCL0) / P.CLa, -0.1, 0.3), c = Math.cos(a / 2), sn = Math.sin(a / 2), [x, y, z, w] = s.q;
+    s.q = [w * sn + x * c, y * c + z * sn, z * c - y * sn, w * c - x * sn];
+  }
+  return s;
+}
+
+// Readouts for the instruments.
+export function attitude(s) {
+  const f = rot(s.q, [0, 0, -1]), r = rot(s.q, [1, 0, 0]), u = rot(s.q, [0, 1, 0]);
+  let hdg = Math.atan2(f[0], -f[2]) / DEG; if (hdg < 0) hdg += 360;
+  return { heading: hdg, pitch: Math.asin(clamp(f[1], -1, 1)) / DEG, bank: Math.atan2(-r[1], u[1]) / DEG };
+}
+
+// Total engine push in newtons.
+function thrust(P, s, V, mach, sigma) {
+  const t = s.thr;
+  if (P.kind === 'prop') return t * Math.min(P.staticThrust, P.power * P.propEff / Math.max(V, 1)) * sigma;
+  if (P.kind === 'airliner') return (P.idle + (1 - P.idle) * t) * P.thrust * sigma ** 0.7 * Math.max(0.4, 1 - 0.9 * mach + 0.4 * mach * mach);
+  // fighter: full dry power at 85% of the lever, afterburner from there to 100%
+  const dry = P.idle + (1 - P.idle) * Math.min(t / 0.85, 1), ab = clamp((t - 0.85) / 0.15, 0, 1);
+  s.burner = ab;
+  return (dry * P.thrust + ab * (P.thrustAB - P.thrust)) * sigma ** 0.75 * (1 - 0.1 * Math.min(mach, 2.6) + 0.2 * Math.min(mach, 2.6) ** 2);
+}
+
+// Advance the plane by dt seconds.
+// inp: pitch (+1 = nose up), roll (+1 = right), yaw (+1 = nose right), all -1..1;
+//      throttle 0..1, brake 0..1, flaps (position number), gear (1 down, 0 up),
+//      spoilers (0 off, 1 flight, 2 armed for landing), trim -1..1.
+// env: height(x,z) ground or water height, isWater(x,z), paved(x,z).
+export function step(s, inp, dt, env) {
+  if (s.crashed) return;
+  const P = s.P, q = s.q, m = P.mass, W = m * GRAV;
+  s.t += dt;
+  const onGround = s.wheelsDown > 0;
+  s.airT = onGround ? Math.max(0, s.airT - dt * 2) : Math.min(1, s.airT + dt / 1.5);
+
+  // ---- things that take time to move: engine, flaps, wheels, spoilers ----
+  s.thr = approach(s.thr, clamp(inp.throttle, 0, 1), dt * P.spool);
+  const gearWant = P.fixedGear || onGround ? 1 : inp.gear ? 1 : 0;
+  s.gear = approach(s.gear, gearWant, dt / (P.kind === 'airliner' ? 9 : 4));
+  const flapWant = P.autoFlap ? (gearWant ? 1 : 0) : P.flaps[clamp(inp.flaps | 0, 0, P.flaps.length - 1)][1];
+  s.flap = approach(s.flap, flapWant, dt * (P.kind === 'airliner' ? 0.07 : 0.2));
+  const spWant = !P.spoilers ? 0 : inp.spoilers === 1 ? 0.5 : inp.spoilers === 2 && s.wheelsDown >= 2 && inp.throttle < 0.25 ? 1 : 0;
+  s.spoil = approach(s.spoil, spWant, dt * 2);
+
+  // ---- air ----
+  const vb = rotInv(q, s.v);
+  const V = Math.hypot(vb[0], vb[1], vb[2]);
+  const A = air(s.p[1]), rho = A.rho, mach = V / A.sound;
+  const qd = 0.5 * rho * V * V;                         // pressure of the air stream
+  let alpha = 0, beta = 0;
+  if (V > 0.5) { alpha = Math.atan2(-vb[1], -vb[2]); beta = Math.asin(clamp(vb[0] / V, -1, 1)); }
+
+  const f = s.flap, CL0 = P.CL0 + f * P.dCL0, CLmax = P.CLmaxClean + f * (P.CLmaxLand - P.CLmaxClean);
+  const spLift = 1 - 0.45 * s.spoil * (P.kind === 'airliner' ? 1 : 0.3);
+  const [CLc, sig] = liftCurve(alpha, CL0, P.CLa, CLmax, 0.75 * P.CLmaxClean);
+  const CL = CLc * spLift;
+  const sa = Math.sin(alpha), sb = Math.sin(beta);
+  const wv = mach <= P.mcrit ? 0 : Math.min(1, ((mach - P.mcrit) / 0.1) ** 2) / (mach > 1.1 ? 1 + 0.6 * (mach - 1.1) : 1);
+  const CDa = P.CD0 + P.CDgear * s.gear + P.CDflap * f + 0.06 * s.spoil + P.K * CLc * CLc + P.kwave * wv;
+  const CD = lerp(CDa, P.CD0 + 1.9 * sa * sa, sig) + 0.6 * sb * sb;
+
+  const Fb = [0, 0, 0];
+  let lift = 0;
+  if (V > 0.5) {
+    const wx = vb[0] / V, wy = vb[1] / V, wz = vb[2] / V, D = qd * P.S * CD, n = Math.hypot(wz, wy) || 1;
+    Fb[0] -= wx * D; Fb[1] -= wy * D; Fb[2] -= wz * D;
+    lift = qd * P.S * CL;
+    Fb[1] += (-wz / n) * lift; Fb[2] += (wy / n) * lift;
+    Fb[0] += qd * P.S * P.CYb * beta;
+  }
+  Fb[2] -= thrust(P, s, Math.max(-vb[2], 0), mach, A.sigma);
+
+  // ---- what the controls ask for ----
+  const pr = -s.w[2], qr = s.w[0], rr = -s.w[1];        // roll right, pitch up, yaw right
+  let elCmd = inp.pitch + (P.fbw ? 0 : inp.trim * 0.35), ailCmd = inp.roll, rudCmd = inp.yaw;
+  if (P.fbw) {
+    // Fly-by-wire. The stick asks for g, not for a surface angle: hands off holds the
+    // flight path, full back gives the plane's g limit or its highest safe angle,
+    // whichever comes first. The computer works out the elevator for that.
+    const qS = Math.max(qd, 0.5 * RHO0 * P.vmin * P.vmin) * P.S * spLift;
+    const ry = 2 * (q[0] * q[1] + q[3] * q[2]), uy = 1 - 2 * (q[0] * q[0] + q[2] * q[2]);
+    const cosBank = uy > 0 ? uy / Math.hypot(ry, uy) : 1, cosPath = V > 5 ? Math.sqrt(Math.max(0, 1 - (s.v[1] / V) ** 2)) : 1;
+    const n0 = cosPath * (P.turnComp ? Math.min(1 / Math.max(cosBank, 0.3), 1.19) : 1);
+    const aFor = n => (n * W / qS - CL0) / P.CLa;
+    const aLim = (P.protect * CLmax - CL0) / P.CLa, aLow = -(0.6 * P.CLmaxClean + CL0) / P.CLa;
+    const aTrim = clamp(aFor(n0), aLow, aLim);
+    const aUp = clamp(aFor(P.gmax), aTrim, aLim), aDn = clamp(aFor(P.gmin), aLow, aTrim);
+    const aCmd = inp.pitch >= 0 ? lerp(aTrim, aUp, inp.pitch) : lerp(aTrim, aDn, -inp.pitch);
+    // on the runway the stick moves the elevator directly; with the nose wheel still in
+    // the air: the computer stops the nose from dropping hard, keeps the rotation to a
+    // few degrees a second and stops the tail from scraping
+    let ease = 0;
+    if (onGround) {
+      const pitchNow = Math.asin(clamp(2 * (q[3] * q[0] - q[1] * q[2]), -1, 1));
+      ease = (s.wheelsDown < 3 ? clamp(-qr * 5, 0, 0.7) : 0) + Math.min(0, (0.06 - qr) * 8) + Math.min(0, ((P.tailStrike - 2) * DEG - pitchNow) * 8);
+    }
+    elCmd = lerp(clamp(inp.pitch + ease, -1, 1), -(P.Cma * aCmd) / P.Cme, s.airT);
+    // roll: the stick asks for a roll rate
+    const pCmd = inp.roll * P.pmax, pAir = P.Cla / -P.Clp * 2 * Math.max(V, P.vmin) / P.span;
+    const qRef = 0.5 * RHO0 * (1.25 * P.vsLand0) ** 2;
+    ailCmd = clamp(pCmd / pAir + 1.5 * (pCmd - pr) / P.pmax * Math.min(1, qRef / Math.max(qd, 1)), -1, 1);
+    rudCmd = clamp(inp.yaw + s.airT * clamp(2 * beta, -0.4, 0.4), -1, 1);   // keeps the turn tidy
+  }
+  s.el = approach(s.el, clamp(elCmd, -1, 1), dt * 7);
+  s.ail = approach(s.ail, clamp(ailCmd, -1, 1), dt * 7);
+  s.rud = approach(s.rud, clamp(rudCmd, -1, 1), dt * 7);
+
+  // ---- turning forces ----
+  const Vs = Math.max(V, P.vmin);
+  const qt = P.kind === 'prop' ? 0.5 * rho * (V * V + (s.thr * 14) ** 2) : qd;   // the tail feels the propeller's wind
+  const aC = clamp(alpha, -0.7, 0.7);
+  const M = qd * P.S * P.chord * (P.Cm0 + P.Cma * aC + P.Cmq * qr * P.chord / (2 * Vs)) + qt * P.S * P.chord * P.Cme * s.el;
+  const Lr = qd * P.S * P.span * (P.Cla * s.ail * (1 - 0.6 * sig) + P.Clp * pr * P.span / (2 * Vs) + P.Clb * beta);
+  const N = qd * P.S * P.span * (P.Cnb * beta + P.Cnr * rr * P.span / (2 * Vs) + P.Cna * s.ail) + qt * P.S * P.span * P.Cnd * s.rud;
+  const tq = [M, -N, -Lr];
+
+  const F = rot(q, Fb);
+  F[1] -= W;
+
+  // ---- ground ----
+  const push = (rw, Fw) => {
+    F[0] += Fw[0]; F[1] += Fw[1]; F[2] += Fw[2];
+    const t = rotInv(q, cross(rw, Fw)); tq[0] += t[0]; tq[1] += t[1]; tq[2] += t[2];
+  };
+  let down = 0;
+  const speed = Math.hypot(s.v[0], s.v[1], s.v[2]);
+  if (s.gear > 0.95) for (const wh of P.wheels) {
+    const rw = rot(q, wh.r), px = s.p[0] + rw[0], pz = s.p[2] + rw[2];
+    const pen = env.height(px, pz) - (s.p[1] + rw[1]);
+    if (pen <= 0) continue;
+    if (env.isWater(px, pz)) { s.crashed = 'You went into the water'; return; }
+    const vp = rot(q, cross(s.w, wh.r)); vp[0] += s.v[0]; vp[1] += s.v[1]; vp[2] += s.v[2];
+    if (vp[1] < -P.crashVz * (wh.steer ? 1.6 : 1)) { s.crashed = 'Landed too hard'; return; }
+    if (pen > P.sag * 4 + 0.3) { s.crashed = 'You hit the ground'; return; }
+    const Fn = Math.max(0, wh.K * pen - wh.C * vp[1]);
+    // which way this wheel rolls; the nose wheel steers with the rudder, less at speed
+    const st = wh.steer ? inp.yaw * P.steer * DEG / (1 + (speed / P.steerV) ** 2) : 0;
+    const fw = rot(q, [Math.sin(st), 0, -Math.cos(st)]); fw[1] = 0;
+    const fl = Math.hypot(fw[0], fw[2]);
+    const Fw = [0, Fn, 0];
+    if (fl > 0.2) {
+      fw[0] /= fl; fw[2] /= fl;
+      const rt = [-fw[2], 0, fw[0]];
+      const mu = (env.paved(px, pz) ? 0.02 : 0.07) + (wh.brake ? clamp(inp.brake, 0, 1) * 0.5 : 0);
+      const Ff = -clamp(dot(vp, fw) * (9 + (wh.brake ? 60 * clamp(inp.brake, 0, 1) : 0)) * wh.share * m, -mu * Fn, mu * Fn);
+      const Fs = -clamp(dot(vp, rt) * 24 * wh.share * m, -0.85 * Fn, 0.85 * Fn);
+      Fw[0] += fw[0] * Ff + rt[0] * Fs; Fw[2] += fw[2] * Ff + rt[2] * Fs;
+    }
+    push(rw, Fw); down++;
+  }
+  for (const h of [...P.hull, P.tailSkid]) {
+    const rw = rot(q, h), px = s.p[0] + rw[0], pz = s.p[2] + rw[2];
+    const pen = env.height(px, pz) - (s.p[1] + rw[1]);
+    if (pen <= 0) continue;
+    if (env.isWater(px, pz)) { s.crashed = 'You went into the water'; return; }
+    const vp = rot(q, cross(s.w, h)); vp[0] += s.v[0]; vp[1] += s.v[1]; vp[2] += s.v[2];
+    if (h === P.tailSkid ? vp[1] < -6 : speed > 7) { s.crashed = s.gear < 0.95 && s.v[1] > -8 && env.paved(px, pz) ? 'You landed with the wheels up' : 'You hit the ground'; return; }
+    const Fn = Math.max(0, 60 * m * Math.min(pen, 0.5) - 6 * m * vp[1]);
+    push(rw, [-clamp(vp[0] * 2 * m, -0.6 * Fn, 0.6 * Fn), Fn, -clamp(vp[2] * 2 * m, -0.6 * Fn, 0.6 * Fn)]);
+  }
+
+  // ---- move ----
+  s.v[0] += F[0] / m * dt; s.v[1] += F[1] / m * dt; s.v[2] += F[2] / m * dt;
+  s.p[0] += s.v[0] * dt; s.p[1] += s.v[1] * dt; s.p[2] += s.v[2] * dt;
+
+  const w = s.w, Iw = [P.Ix * w[0], P.Iy * w[1], P.Iz * w[2]], gy = cross(w, Iw);
+  w[0] += (tq[0] - gy[0]) / P.Ix * dt - 0.04 * w[0] * dt;
+  w[1] += (tq[1] - gy[1]) / P.Iy * dt - 0.04 * w[1] * dt;
+  w[2] += (tq[2] - gy[2]) / P.Iz * dt - 0.04 * w[2] * dt;
+  const [x, y, z, qw] = q, h = 0.5 * dt;
+  q[0] = x + h * (qw * w[0] + y * w[2] - z * w[1]);
+  q[1] = y + h * (qw * w[1] + z * w[0] - x * w[2]);
+  q[2] = z + h * (qw * w[2] + x * w[1] - y * w[0]);
+  q[3] = qw - h * (x * w[0] + y * w[1] + z * w[2]);
+  const ql = Math.hypot(q[0], q[1], q[2], q[3]); q[0] /= ql; q[1] /= ql; q[2] /= ql; q[3] /= ql;
+
+  s.alpha = alpha; s.beta = beta; s.ias = V * Math.sqrt(rho / RHO0); s.mach = mach; s.wheelsDown = down;
+  s.stall = down === 0 && V > 5 ? sig : 0; s.g = lift / W;
+}
