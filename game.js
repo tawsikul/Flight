@@ -262,13 +262,13 @@ function drag(el, begin, move, end) {
 }
 // right thumb: roll and pitch. It springs back to the middle.
 drag($c('stR'), null, (dx, dy) => {
-  const r = $c('stR').offsetWidth * 0.34; let x = dx / r, y = dy / r; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+  const r = $c('stR').offsetWidth * 0.38; let x = dx / r, y = dy / r; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
   stickR.x = x; stickR.y = y; $c('knR').style.transform = `translate(${x * r}px,${y * r}px)`;
 }, () => { stickR.x = stickR.y = 0; $c('knR').style.transform = ''; });
 // left thumb: up and down moves the power and it stays there; left and right is rudder and springs back
 let thr0 = 0;
 drag($c('stL'), () => { thr0 = inp.throttle; }, (dx, dy) => {
-  const r = $c('stL').offsetWidth * 0.34; set.throttle(thr0 - dy / (r * 2.4)); rudTouch = clamp(dx / r, -1, 1);
+  const r = $c('stL').offsetWidth * 0.38; set.throttle(thr0 - dy / (r * 2.4)); rudTouch = clamp(dx / r, -1, 1);
 }, () => { rudTouch = 0; });
 addEventListener('contextmenu', e => e.preventDefault());
 
