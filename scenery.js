@@ -22,7 +22,7 @@ export function tarmac(key, m, tint, slabs) {
         c*=mix(1.,.70+.60*f.b,k*(1.-k1*.55));
         // roller lanes along the paving, old patches, sealed cracks and drips of oil
         float lane=texture2D(uDetail,vec2(wp.x/9.3,wp.z/900.)).r;c*=mix(1.,.90+.20*lane,.8*(1.-smoothstep(150.,900.,dist)));
-        vec2 pq=wp.xz/vec2(19.,31.),pi=floor(pq),pf=abs(fract(pq)-.5);float ph=fract(sin(dot(mod(pi,331.),vec2(12.9,78.2)))*43758.5);float patchy=step(.93,ph)*step(max(pf.x/.34,pf.y/.27),1.);c*=mix(1.,.74+.3*fract(ph*57.),patchy);
+        ${m ? `vec2 pq=vMapUv*vec2(2.4,100.),pi=floor(pq),pf=abs(fract(pq)-.5);float ph=fract(sin(dot(mod(pi,331.),vec2(12.9,78.2)))*43758.5);float patchy=step(.93,ph)*step(max(pf.x/.34,pf.y/.27),1.);c*=mix(1.,.74+.3*fract(ph*57.),patchy);` : ''}
         float cr=abs(texture2D(uDetail,wp.xz/61.).g-.5),near=1.-smoothstep(22.,95.,dist);float seal=(1.-smoothstep(.0,.014,cr))*smoothstep(.46,.58,l.g);c*=mix(1.,.45,seal*near);
         float hair=abs(texture2D(uDetail,wp.zx/13.7).r-.5);c*=mix(1.,.62,(1.-smoothstep(.0,.010,hair))*smoothstep(.52,.64,m.b)*(1.-smoothstep(6.,26.,dist)));
         float oil=smoothstep(.70,.78,texture2D(uDetail,wp.xz/7.7+.4).g)*smoothstep(.5,.62,m.r);c*=mix(1.,.60,oil*near*.7);
@@ -259,5 +259,5 @@ export async function makeTrees(gfx, cover) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 gc;').replace('#include <map_fragment>', 'diffuseColor=vec4(gc,1.);').replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;').replace('#include <lights_fragment_begin>', LEAFY); });
     grass = new THREE.Mesh(gg, mt); grass.frustumCulled = false; grass.receiveShadow = true; scene.add(grass);
   }
-  return { group, grass, replant() { for (const s of slots) { s.i = s.j = 1e9; s.n = 0; } packP.x = 1e9; lastN.x = 1e9; }, update(cam) { update(cam); if (grass && (grass.visible = !gfx.off.trees && cam.fov > 24 && cam.position.y - Math.max(0, land(cam.position.x, cam.position.z)) < 18)) { cam.getWorldDirection(pv); uFwd.value.set(pv.x, pv.z); mow(cam); } }, dispose() { scene.remove(group); if (grass) scene.remove(grass); } };
+  return { group, grass, replant(b) { for (const s of slots) { if (b && (s.i * T > b[2] || s.i * T + T < b[0] || s.j * T > b[3] || s.j * T + T < b[1])) continue; s.i = s.j = 1e9; s.n = 0; } packP.x = 1e9; lastN.x = 1e9; }, update(cam) { update(cam); if (grass && (grass.visible = !gfx.off.trees && cam.fov > 24 && cam.position.y - Math.max(0, land(cam.position.x, cam.position.z)) < 18)) { cam.getWorldDirection(pv); uFwd.value.set(pv.x, pv.z); mow(cam); } }, dispose() { scene.remove(group); if (grass) scene.remove(grass); } };
 }

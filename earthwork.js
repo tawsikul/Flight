@@ -47,7 +47,7 @@ const isSharp = (z, x, y) => { const s = z - 13, k = (x >> s) + '/' + (y >> s); 
 // the picture itself, and how deep it goes: 'photo' keeps sharpening, 'end' is as sharp as it gets
 async function image(z, x, y) {
   if (z <= 12) { const im = await photo(z, x, y); return im ? { im, more: true } : null; }
-  if (await isSharp(z, x, y)) { const im = await photo(z, x, y); return im ? { im, more: z < 17 } : null; }
+  if (await isSharp(z, x, y)) { const im = await photo(z, x, y); if (im) return { im, more: z < 17 }; }
   const la = lat((y + 0.5) / 2 ** z), lo = (x + 0.5) / 2 ** z * 360 - 180, us = usa(la, lo);
   if (us && z <= 15) { const im = await quads((X, Y) => picture(`${USGS}${z + 1}/${Y}/${X}`), x, y); if (im) return { im: await fit(im, z, x, y), more: z < 15 }; }
   if (us && z > 15) return null; if (z > 16) return null;

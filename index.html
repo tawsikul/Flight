@@ -109,7 +109,7 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 #trip{position:fixed;inset:0;display:none;z-index:8;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#10202e;font-size:22px;text-align:center;padding:0 20px}#trip.on{display:flex}#trip i{display:block;width:min(260px,60vw);height:4px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden}#trip i b{display:block;height:100%;width:100%;background:var(--warm);transform-origin:0 50%;transform:scaleX(0);transition:transform .25s}#trip small{font-size:14px;font-weight:500;opacity:.85}
 #src{position:fixed;left:max(8px,env(safe-area-inset-left));top:max(6px,env(safe-area-inset-top));font-size:10.5px;line-height:1.2;font-weight:500;opacity:.8;text-shadow:0 1px 2px rgba(0,0,0,.8);pointer-events:none;max-width:max(128px,calc(50vw - 300px))}
 </style>
-<div id="atlas" role="dialog" aria-label="Choose an airport"></div><div id="trip" role="status"><span id="tripT"></span><i><b id="tripB"></b></i><small>Only the part you fly over is loaded</small></div><div id="src"></div>
+<div id="atlas" role="dialog" aria-label="Choose an airport"></div><div id="trip" role="status"><span id="tripT"></span><i><b id="tripB"></b></i></div><div id="src"></div>
 <button id="bStick" hidden>Fly the plane</button>
 <div id="feet"><button id="bOut" hidden>Get out</button><button id="bSeat" hidden>Change seat</button><button id="bCtl" hidden></button></div><div id="veil"></div>
 

@@ -27,7 +27,7 @@ export const nameOf = p => p.name.replace(/\b(International|Intl|Domestic|Region
 export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, onMove }) {
   const { scene } = gfx, E = makeEarth(gfx), { staff, A } = E; E.use(terrain);
   const home = { ports: [...AIRPORTS], paved: [...PAVED], sun: null, hgt: null }, built = new Map(), q = gfx.level;
-  let on = false, here = null, clock = 0, busy = false, B = null;
+  let on = false, here = null, clock = 0, busy = false, bare = false, B = null;
   const low = new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType); low.needsUpdate = true;
 
   // ---------- one real airport ----------
@@ -42,6 +42,8 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     }
     if (w > 5) for (const c of [P[0], P[P.length - 1]]) { const n = p.length / 3; p.push(c[0], up(c[0], c[1]) + high, c[1]); u.push(0, 0); for (let a = 0; a <= 12; a++) { const x = c[0] + Math.cos(a / 6 * Math.PI) * w / 2, z = c[1] + Math.sin(a / 6 * Math.PI) * w / 2; p.push(x, up(x, z) + high, z); u.push(0, 0); if (a) I.push(n, n + a + 1, n + a); } }
   }
+  // spots all over a paved piece: its corners and the middle of every triangle
+  function spots({ p, i: I }, out) { for (let i = 0; i < p.length; i += 3) out.push(p[i], p[i + 2], p[i + 1]); for (let t = 0; t < I.length; t += 3) { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3; out.push((p[a] + p[b] + p[c]) / 3, (p[a + 2] + p[b + 2] + p[c + 2]) / 3, (p[a + 1] + p[b + 1] + p[c + 1]) / 3); } }
   const shapeOf = (o, mat, order) => { const g = new THREE.BufferGeometry(), N = new Float32Array(o.p.length); for (let i = 1; i < N.length; i += 3) N[i] = 1; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(o.p), 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(o.u), 2)); g.setIndex(o.i); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = order; return m; };
 
   async function build(p) {
@@ -85,12 +87,13 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     port.strip = (x, z) => { let d = -99; for (const r of rw) { if (r.soft) continue; const px = x - r.x, pz = z - r.z; d = Math.max(d, Math.min(r.len / 2 - Math.abs(px * r.dx + pz * r.dz), r.wid / 2 - Math.abs(pz * r.dx - px * r.dz))); } return d; };
 
     // ---- draw it ----
-    const g = port.group, o1 = { p: [], u: [], i: [] }, o2 = { p: [], u: [], i: [] };
-    for (const t of taxi) { ribbon(o1, t, tw, up, 0.03); if (p.size) ribbon(o2, t, 0.32, up, 0.06); } if (o1.p.length) g.add(shapeOf(o1, asphalt, -2.9)); if (o2.p.length) g.add(shapeOf(o2, yellow, -2.7));
+    const pin = [], g = port.group, o1 = { p: [], u: [], i: [] }, o2 = { p: [], u: [], i: [] };
+    for (const t of taxi) { ribbon(o1, t, tw, up, 0.03, 15); if (p.size) ribbon(o2, t, 0.32, up, 0.06, 15); } spots(o1, pin); if (o1.p.length) g.add(shapeOf(o1, asphalt, -2.9)); if (o2.p.length) g.add(shapeOf(o2, yellow, -2.7));
     rw.forEach((r, ri) => {
-      if (r.soft) return; const o = { p: [], u: [], i: [] }, n = Math.ceil(r.len / 30), W = 4; for (let j = 0; j <= n; j++) for (let i = 0; i <= W; i++) { const al = (j / n - 0.5) * r.len, ac = (i / W - 0.5) * r.wid; o.p.push(r.x + r.dx * al - r.dz * ac, r.high(al) + 0.05, r.z + r.dz * al + r.dx * ac); o.u.push(i / W, j / n); } for (let j = 0; j < n; j++) for (let i = 0; i < W; i++) { const a = j * (W + 1) + i, b = a + 1, c = a + W + 1, d = c + 1; o.i.push(a, b, c, b, d, c); }
+      if (r.soft) return; const o = { p: [], u: [], i: [] }, n = Math.ceil(r.len / 30), W = 4; for (let j = 0; j <= n; j++) for (let i = 0; i <= W; i++) { const al = (j / n - 0.5) * r.len, ac = (i / W - 0.5) * r.wid; o.p.push(r.x + r.dx * al - r.dz * ac, r.high(al) + 0.05, r.z + r.dz * al + r.dx * ac); o.u.push(i / W, j / n); } for (let j = 0; j < n; j++) for (let i = 0; i < W; i++) { const a = j * (W + 1) + i, b = a + 1, c = a + W + 1, d = c + 1; o.i.push(a, b, c, b, d, c); } spots(o, pin);
       r.sign = { len: r.len, wid: r.wid, hdg: r.hdg, ids: r.ids.map((v, e) => (v && /^\d/.test(v) ? v.replace(/^(\d)(?!\d)/, '0$1') : String(Math.round(((r.hdg + e * 180) % 360) / 10) || 36).padStart(2, '0'))) }; r.pic = runwayPicture(r.sign, true); r.skin = tarmac('r', r.pic, '.088,.089,.093'); g.add(shapeOf(o, r.skin, -2.8 + ri * 0.01));
     });
+    port.pins = new Float32Array(pin);
     // lights: [across, up, back, colour, strength, slope that turns it red (0 = never), shines towards]
     const pts = [], Wh = [1, 0.86, 0.62], Gn = [0.15, 1, 0.35], Rd = [1, 0.08, 0.04], Bl = [0.12, 0.28, 1], Ap = [1, 0.95, 0.85];
     for (const r of rw) {
@@ -108,10 +111,12 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
   function seat(port) {                // put an airport where it belongs on the flat map
     port.ox = E.toX(port.X0); port.oz = E.toZ(port.Y0); port.sc = A.k / port.k; const g = port.group, e = port.entry; g.position.set(port.ox, 0, port.oz); g.scale.set(port.sc, 1, port.sc); g.updateMatrixWorld(true); Object.assign(e, { x: port.ox + port.main.x * port.sc, z: port.oz + port.main.z * port.sc, len: port.main.len * port.sc, wid: port.main.wid * port.sc });
   }
-  function add(port) { built.set(port.p.i, port); seat(port); scene.add(port.group); const b = port.box; E.reshape(n => { const x = E.toX(n.X), z = E.toZ(n.Y), s = n.w * A.k; return x < port.ox + b[2] && x + s > port.ox + b[0] && z < port.oz + b[3] && z + s > port.oz + b[1]; }); for (const t of blocks.values()) if (t.mesh && Math.hypot(t.mesh.position.x - port.ox, t.mesh.position.z - port.oz) < 9000) { drop(t); } sort(); }
+  function add(port) { built.set(port.p.i, port); seat(port); scene.add(port.group); const b = port.box; trees().replant([port.ox + b[0], port.oz + b[1], port.ox + b[2], port.oz + b[3]]); E.reshape(n => { const x = E.toX(n.X), z = E.toZ(n.Y), s = n.w * A.k; return x < port.ox + b[2] && x + s > port.ox + b[0] && z < port.oz + b[3] && z + s > port.oz + b[1]; }); for (const t of blocks.values()) if (t.mesh && Math.hypot(t.mesh.position.x - port.ox, t.mesh.position.z - port.oz) < 9000) { drop(t); } sort(); }
   function remove(port) { port.dead = true; built.delete(port.p.i); scene.remove(port.group); port.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); for (const r of port.rw) if (r.pic) r.pic.dispose(); }
   function sort() { const L = [...built.values()].map(b => b.entry).sort((a, b) => Math.hypot(a.x - s.p[0], a.z - s.p[2]) - Math.hypot(b.x - s.p[0], b.z - s.p[2])); if (here && built.has(here.i) && s.wheelsDown) { const e = built.get(here.i).entry; L.splice(L.indexOf(e), 1); L.unshift(e); } if (L.length && !s.wheelsDown) here = L[0].real.p; if (L.length && (L.length !== AIRPORTS.length || L.some((e, i) => e !== AIRPORTS[i]))) { AIRPORTS.splice(0, AIRPORTS.length, ...L); onPorts(); } }
   const shape = (x, z, h) => { for (const b of built.values()) h = b.shape((x - b.ox) / b.sc, (z - b.oz) / b.sc, h); return h; };
+  // every paved spot inside a square of ground
+  const pins = (x0, z0, x1, z1, tell) => { for (const b of built.values()) { const q = b.box, c = b.sc, X = b.ox, Zz = b.oz; if (x0 > X + q[2] * c || x1 < X + q[0] * c || z0 > Zz + q[3] * c || z1 < Zz + q[1] * c) continue; const P = b.pins, u0 = (x0 - X) / c, u1 = (x1 - X) / c, v0 = (z0 - Zz) / c, v1 = (z1 - Zz) / c; for (let i = 0; i < P.length; i += 3) if (P[i] >= u0 && P[i] <= u1 && P[i + 1] >= v0 && P[i + 1] <= v1) tell(X + P[i] * c, Zz + P[i + 1] * c, P[i + 2]); } };
   const paved = (x, z) => { for (const b of built.values()) { const u = (x - b.ox) / b.sc, v = (z - b.oz) / b.sc; if (b.strip(u, v) > 0 || b.paved(u, v)) return true; } return false; };
   const lift = (x, z) => { for (const b of built.values()) { const u = (x - b.ox) / b.sc, v = (z - b.oz) / b.sc, d = b.strip(u, v); if (d > -1.4) return 0.05 * clamp(1 + d / 1.4, 0, 1); if (b.paved(u, v)) return 0.03; } return 0; };
 
@@ -138,7 +143,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
   // ---------- where plants grow ----------
   const plants = new Map(), plant = (i, j) => { const k = i * 1e6 + j; let t = plants.get(k); if (!t) { t = { m: null, bad: false }; plants.set(k, t); if (plants.size > 60) plants.delete(plants.keys().next().value); staff.ask('cover', [i, j], 30, () => plants.get(k) !== t).then(m => { t.m = m; }, () => { t.m = new Uint8Array(262144); }); } return t; };
   const cover = (x, z, ch) => { const X = E.mX(x) * Z, Y = E.mY(z) * Z, i = Math.floor(X), j = Math.floor(Y), t = plants.get(i * 1e6 + j); return t && t.m ? t.m[(Math.floor((Y - j) * 256) * 256 + Math.floor((X - i) * 256)) * 4 + ch] / 255 : ch === 2 ? 1 : 0; };
-  cover.ready = (x, z, w) => { let ok = true; for (const v of [0, w]) for (const u of [0, w]) if (!plant(Math.floor(E.mX(x + u) * Z), Math.floor(E.mY(z + v) * Z)).m) ok = false; return ok; };
+  cover.ready = (x, z, w) => { if (bare) return false; let ok = true; for (const v of [0, w]) for (const u of [0, w]) if (!plant(Math.floor(E.mX(x + u) * Z), Math.floor(E.mY(z + v) * Z)).m) ok = false; return ok; };
   cover.pines = h => { const l = Math.abs(A.lat); return clamp((l - 38) / 26, 0, 0.8) + clamp((h - 500 - Math.max(0, 40 - l) * 55) / 900, 0, 0.9); };
 
   // ---------- grass right around you ----------
@@ -150,7 +155,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
 
   // ---------- going there and coming back ----------
   function away(v) {
-    if (v && !on) { home.sun = U.uSunH.value; home.hgt = gfx.HGT.value; U.uSunH.value = E.flatSun; gfx.HGT.value = low; terrain.land.visible = terrain.sea.visible = false; airports.show(false); PAVED.length = 0; swap.paved = paved; swap.lift = lift; swap.cover = cover; E.setShape(shape); camera.far = 450000; on = true; E.turn(true); { const w = swap.water; swap.water = (x, z) => !paved(x, z) && w(x, z); } PATCH.uPatch.value.w = 0; }
+    if (v && !on) { home.sun = U.uSunH.value; home.hgt = gfx.HGT.value; U.uSunH.value = E.flatSun; gfx.HGT.value = low; terrain.land.visible = terrain.sea.visible = false; airports.show(false); PAVED.length = 0; swap.paved = paved; swap.lift = lift; swap.cover = cover; E.setShape(shape, pins); camera.far = 450000; on = true; E.turn(true); { const w = swap.water; swap.water = (x, z) => !paved(x, z) && w(x, z); } PATCH.uPatch.value.w = 0; }
     if (!v && on) { on = false; here = null; E.turn(false); U.uSunH.value = home.sun; gfx.HGT.value = home.hgt; terrain.land.visible = terrain.sea.visible = true; airports.show(true); for (const b of [...built.values()]) remove(b); for (const t of [...blocks.values()]) drop(t); swap.paved = swap.lift = swap.cover = null; PATCH.uPatch.value.w = 0; pc[0] = 1e9; camera.far = 250000; AIRPORTS.splice(0, AIRPORTS.length, ...home.ports); PAVED.splice(0, 0, ...home.paved); trees().replant(); onPorts(); }
     camera.updateProjectionMatrix();
   }
@@ -159,11 +164,11 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     // fetch everything for one airport and settle there. tell(0..1) reports how far along it is
     async go(p, tell = () => {}) {
       if (busy) return false; busy = true; try {
-        B = B || await openBook(); tell(0.05); for (const b of [...built.values()]) remove(b); for (const t of [...blocks.values()]) drop(t); if (on) trees().replant(); away(true); here = p; E.anchor(p.lat, p.lon); pc[0] = 1e9; const port = await build(p); if (!port) return false; tell(0.4); add(port); AIRPORTS.splice(0, AIRPORTS.length, port.entry); onPorts(); const q0 = s.p; s.p = [port.entry.x, 0, port.entry.z]; crisp(); crisp(); s.p = q0; return port;
-      } finally { busy = false; }
+        B = B || await openBook(); tell(0.05); for (const b of [...built.values()]) remove(b); for (const t of [...blocks.values()]) drop(t); bare = true; away(true); here = p; E.leave(); E.anchor(p.lat, p.lon); trees().replant(); pc[0] = 1e9; E.prime(0, 0, 13); const port = await build(p); if (!port) return false; tell(0.4); add(port); bare = false; AIRPORTS.splice(0, AIRPORTS.length, port.entry); onPorts(); const q0 = s.p; s.p = [port.entry.x, 0, port.entry.z]; crisp(); crisp(); s.p = q0; return port;
+      } finally { busy = bare = false; }
     },
     // wait until the ground in view is sharp enough to look at
-    async settle(tell = () => {}, most = 25000) { const t0 = performance.now(); let calm = 0, top = 1; while (performance.now() - t0 < most) { camera.updateMatrixWorld(); api.draw(); const st = E.stats, left = st.missing + st.fresh; top = Math.max(top, left); if (st.shown > 3 && st.best >= 13 && left < 3) { if (++calm > 3) break; } else calm = 0; tell(0.4 + 0.6 * clamp(1 - left / top, 0, 1)); await nap(50); } },
+    async settle(tell = () => {}, most = 25000) { const t0 = performance.now(); let calm = 0, top = 1; while (performance.now() - t0 < (E.stats.shown ? most : most * 2.4)) { camera.updateMatrixWorld(); E.prime(s.p[0], s.p[2]); api.draw(); const st = E.stats, left = st.missing + st.fresh; top = Math.max(top, left); if (st.shown && (st.best >= 13 ? left < 3 : !left && !st.waiting)) { if (++calm > 3) break; } else calm = 0; tell(0.4 + 0.6 * clamp(1 - left / top, 0, 1)); await nap(50); } },
     toHere(at, x, z) { const la = at[0], k0 = ROUND * Math.cos(la * DEG); return [E.toX(X_(at[1]) + x / k0), E.toZ(Y_(la) + z / k0)]; },
     draw() { if (on) { E.update(camera); mow(); } },
     step(dt) {
