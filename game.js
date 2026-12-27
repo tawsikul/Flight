@@ -12,7 +12,7 @@ import { makePlane, setAniso, setSmall } from './models.js';
 import { makeCameras, GROUPS } from './cameras.js';
 import { makeHud } from './hudview.js';
 import { buildCockpit, seatView } from './cockpit.js';
-import { startNet } from './net.js';
+import { startNet, cleanName } from './net.js';
 import { makeFx } from './fx.js';
 import { makeAudio } from './audio.js';
 import { makeWeather, WEATHER } from './weather.js';
@@ -84,7 +84,7 @@ function start(inAir, saved) {
     spawn(s, P, p.x, p.z, p.hdg, env, Math.max(140, out * 0.0524), P.vApp * 1.03, { prop: 0.45, airliner: 0.27, fighter: 0.14 }[P.kind], 1);
     Object.assign(inp, { throttle: s.thr, flaps: P.flaps.length - 1, gear: 1, spoilers: P.kind === 'airliner' ? 2 : 0, brake: 0, trim: P.fbw ? 0 : -0.25 });
   } else {
-    const p = startPoint(a, false, Math.max(115, P.length + 45));
+    let p = startPoint(a, false, Math.max(115, P.length + 45)); for (let k = 1; k < 6 && taken(p.x, p.z, P.length / 2 + 45); k++) p = startPoint(a, false, Math.max(115, P.length + 45) + k * (P.length + 55));
     spawn(s, P, p.x, p.z, p.hdg, env);
     Object.assign(inp, { throttle: 0, flaps: P.takeoffFlap, gear: 1, spoilers: 0, brake: 1, trim: 0 }); s.flap = P.flaps[P.takeoffFlap][1];
   }
@@ -198,6 +198,7 @@ $c('bSound').onclick = () => { audio.wake(); audio.set(!audio.on); store.set('so
 $c('bPlane').onclick = e => openMenu(e.currentTarget, PLANE_IDS.map(id => ({ label: PLANES[id].name, note: PLANES[id].note, cur: id === P.id, pick: () => setPlane(id) })).concat([{ label: 'Wash this plane', note: 'Rinse off the dirt', pick: () => { washing = 3; fx.wash(); } }]));
 
 addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA/.test(e.target.tagName || '')) return;
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   keys.add(e.code);
   const k = { KeyC: () => act.cam(e.shiftKey ? -1 : 1), KeyR: act.run, KeyT: act.air, KeyG: act.gear, KeyB: act.brake, KeyF: act.flapMore, KeyV: act.flapLess, KeyK: act.spoil, KeyE: act.out,
@@ -295,25 +296,46 @@ function readControls(dt) {
 // ---------- other players ----------
 const others = new Map();    // peer label -> { plane, tag, type }
 const COLOURS = [0x2f7de1, 0x2faf5b, 0xd43f6a, 0x8a55d6, 0x18a8a8, 0xe0b400];
-const net = startNet(() => ({ s, plane: P.id, sky, walk: crew ? crew.report() : null }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx]) { setWeather(d.wx, d.wt); break; } });
+const net = startNet(() => ({ s, plane: P.id, sky, walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx]) { setWeather(d.wx, d.wt); break; } });
 const tags = $c('tags'), tagFor = cls => { const t = document.createElement('div'); t.className = 'tag ' + cls; tags.appendChild(t); return t; };
-const qa = new THREE.Quaternion(), va = new THREE.Vector3();
+const va = new THREE.Vector3(), met = new Set();
+// two planes that start on the same spot: one of them moves to a free place further along
+const taken = (x, z, room) => [...net.peers.values()].some(d => Math.hypot(d.f[0] - x, d.f[2] - z) < room);
+function apart(d) { if (sim.manual || flown || !s.wheelsDown || Math.hypot(s.v[0], s.v[2]) > 3 || (crew && crew.on)) return; if (Math.hypot(d.f[0] - s.p[0], d.f[2] - s.p[2]) < P.length / 2 + 25 && net.luck > d.r) start(false); }
 function drawOthers(dt) {
-  const now = Date.now();
+  const now = performance.now();
   for (const [id, d] of net.peers) {
     let o = others.get(id);
     if (o && o.type !== d.plane) { if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); o = null; }
-    if (!o) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const Q = PLANES[d.plane] || PLANES.c172; o = { hash: h, plane: makePlane(Q, COLOURS[h % COLOURS.length]), P: Q, tag: tagFor('pl'), fresh: true, type: d.plane, name: Q.name }; o.rig = fx.rig(o.plane, Q.id, Q.span, Q.length); scene.add(o.plane.group); others.set(id, o); }
+    if (!o) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const Q = PLANES[d.plane] || PLANES.c172; o = { hash: h, c: [...d.c], plane: makePlane(Q, COLOURS[h % COLOURS.length]), P: Q, tag: tagFor('pl'), fresh: true, type: d.plane, name: Q.name }; o.rig = fx.rig(o.plane, Q.id, Q.span, Q.length); scene.add(o.plane.group); others.set(id, o); if (!met.has(id)) { met.add(id); tell((d.n || 'A friend') + ' joined'); apart(d); } }
     // where they said they were, moved on by their speed for the time since
-    const age = clamp((now - d.at) / 1000, 0, 1.2), f = d.f;
-    va.set(f[0] + f[3] * age, f[1] + f[4] * age, f[2] + f[5] * age); qa.set(f[6], f[7], f[8], f[9]).normalize();
-    const g = o.plane.group;
-    if (o.fresh || g.position.distanceTo(va) > 600) { g.position.copy(va); g.quaternion.copy(qa); o.fresh = false; }
-    else { const k = 1 - Math.exp(-dt * 9); g.position.lerp(va, k); g.quaternion.slerp(qa, k); }
-    const bn = o.P.kind === 'fighter' ? clamp((d.thr - 0.85) / 0.15, 0, 1) : 0; o.plane.pose({ thr: d.down ? 0 : d.thr, gear: d.gear, burner: bn, speed: Math.hypot(d.f[3], d.f[5]), down: d.f[1] - env.height(d.f[0], d.f[2]) < 7 }, dt); o.rig.pose({ thr: d.thr, burner: bn }, camera, dt); crew.other(o, d, dt, o.hash);
+    const g = o.plane.group, T = net.tracks.get(id); if (!T || !T.last) continue; T.at(now, g.position, g.quaternion); { const e = 1 - Math.exp(-dt * 12); for (let i = 0; i < 6; i++) o.c[i] += (d.c[i] - o.c[i]) * e; o.name = d.n ? d.n + ', ' + o.P.short : o.P.name; }
+    const c = o.c, bn = o.P.kind === 'fighter' ? c[5] : 0; o.plane.pose({ thr: d.down ? 0 : d.thr, gear: d.gear, burner: bn, ail: c[0], el: c[1], rud: c[2], flap: c[3], spoil: c[4], speed: Math.hypot(d.f[3], d.f[5]), down: d.f[1] - env.height(d.f[0], d.f[2]) < 7 }, dt); o.rig.pose({ thr: d.thr, burner: bn }, camera, dt); crew.other(o, d, dt, o.hash);
   }
-  for (const [id, o] of others) if (!net.peers.has(id)) { if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); }
+  for (const [id, o] of others) if (!net.peers.has(id)) { met.delete(id); if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); }
 }
+
+// ---------- the friends panel ----------
+const pals = (() => {
+  const box = $c('pals'), web = net.via === 'web', ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }, tidy = c => (c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  const fresh = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => ALPHA[b % ALPHA.length]).join(''), link = () => location.origin + location.pathname + '#fly=' + net.code;
+  const api = { open: false, draw, show() { api.open = true; build(); box.classList.add('on'); }, hide() { api.open = false; box.classList.remove('on'); } }; let status = null;
+  function go(code) { store.set('sky', code); if (code) net.join(code); else net.leave(); if (/^#fly=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); if (api.open) build(); }
+  function build() {
+    box.textContent = ''; const head = el('div', '', 'row'); head.append(el('h3', 'Fly with friends')); const x = el('button', 'Close'); x.onclick = api.hide; head.append(x); box.append(head);
+    if (!web) box.append(el('p', 'Everyone who has this page open is in the same sky. Share the page from the menu at the top.'));
+    else if (!net.code) { box.append(el('p', 'Start a sky, then send your friend the link.')); const b = el('button', 'Start a sky', 'big'); b.onclick = () => go(fresh()); box.append(b); }
+    else {
+      box.append(el('p', 'Your code')); box.append(el('div', net.code, 'code')); const r = el('div', '', 'row'), sh = el('button', 'Send the link', 'big'), out = el('button', 'Fly alone');
+      sh.onclick = async () => { const u = link(); try { if (navigator.share) { await navigator.share({ title: 'Fly with me', url: u }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(u); sh.textContent = 'Link copied'; } catch (e) { sh.textContent = u; } }; out.onclick = () => go(''); r.append(sh, out); box.append(r); }
+    if (web) { const f = el('form', '', 'row'), i = el('input'); i.placeholder = "Friend's code"; i.setAttribute('aria-label', "Friend's code"); i.autocapitalize = 'characters'; i.autocomplete = 'off'; i.maxLength = 12; const b = el('button', 'Join'); b.type = 'submit'; f.append(i, b); f.onsubmit = e => { e.preventDefault(); const c = tidy(i.value); if (c.length >= 4) go(c); else i.focus(); }; box.append(f); }
+    const nm = el('input'); nm.placeholder = 'Your name'; nm.setAttribute('aria-label', 'Your name'); nm.maxLength = 14; nm.value = store.get('name', ''); nm.onchange = () => store.set('name', cleanName(nm.value)); box.append(nm); status = el('p', '', 'st'); box.append(status); draw();
+  }
+  function draw() { if (!status) return; const w = [...net.peers.values()].map(d => d.n || (PLANES[d.plane] || PLANES.c172).short), k = net.sky, t = w.length ? 'With you: ' + w.join(', ') + (k ? (k.direct >= w.length ? '. Straight line, fastest' : '. Through a relay') : '') : net.online ? 'Connected. Waiting for a friend' : net.code ? 'Connecting' : ''; if (status.textContent !== t) status.textContent = t; }
+  $c('bNet').onclick = () => (api.open ? api.hide() : api.show()); addEventListener('pointerdown', e => { if (api.open && !box.contains(e.target) && !e.target.closest('#bNet')) api.hide(); }, true);
+  if (web) { const h = () => { const m = /^#fly=([A-Za-z0-9]{4,12})$/.exec(location.hash); if (m) { go(tidy(m[1])); return true; } return false; }; addEventListener('hashchange', h); if (!h()) { const c = tidy(store.get('sky', '')); if (c.length >= 4) net.join(c); } }
+  return api;
+})();
 
 // labels that float over airports and players
 const portTags = AIRPORTS.map(() => tagFor('ap'));
@@ -344,7 +366,7 @@ function hud(dt) {
   // warnings and first-flight help
   const lowNoGear = !P.fixedGear && !inp.gear && agl < 250 && s.v[1] < -1 && !s.wheelsDown;
   txt('warn', s.stall > 0.35 ? 'Stall: push the nose down' : lowNoGear ? 'Wheels are up' : '');
-  const n = net.peers.size; txt('nav', net.online ? (n ? `${n + 1} players in the sky` : 'Online. No other players yet') : 'Flying solo');
+  const n = net.peers.size; txt('tNet', n ? n + (n > 1 ? ' friends' : ' friend') : net.online ? 'waiting' : net.code ? 'joining' : 'solo'); if (pals.open) pals.draw(); txt('nav', net.online ? (n ? `${n + 1} players in the sky` : 'Online. No other players yet') : 'Flying solo');
   if (!s.wheelsDown && agl > 30) flown = true;
   const vr = Math.round(P.vRotate * KT / 5) * 5, power = touchy ? 'push the left stick up for power' : 'hold W for power';
   if (hint2 > 0) hint2 -= 0.1;
@@ -425,14 +447,14 @@ function advance(dt) {
 }
 // Screens show frames at an even beat, but the browser's clock wobbles. Even out the time between frames
 // and pay back the difference a little at a time.
-let beat = 1 / 60, owed = 0;
+let beat = 1 / 60, owed = 0, simT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = Math.max(0, (now - last) / 1000); last = now;
   if (sim.manual || !raw) return;
   if (!testing) gfx.pace(raw); let dt = Math.min(raw, 0.1);
   beat += (dt - beat) * 0.1; owed += dt - beat; const pay = clamp(owed * 0.08, -0.0015, 0.0015); owed -= pay; if (Math.abs(owed) > 0.08) { owed = 0; beat = dt; } dt = beat + pay;
-  advance(dt); draw(dt);
+  advance(dt); simT += dt * 1000; net.tick(simT - left * 1000); draw(dt);
 }
 
 // keep the flight going if the page is updated while someone is flying
@@ -440,5 +462,6 @@ const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => (s.crashed ? { plane: P.id } : { plane: P.id, p: s.p, v: s.v, q: s.q, w: s.w, inp: { ...inp, pitch: 0, roll: 0, yaw: 0 } }));
 say('Rolling out the plane'); await Promise.race([me.ready, new Promise(r => setTimeout(r, 15000))]);
 try { say('Warming up'); await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 6000))]); } catch (e) { /* it compiles on first use instead */ }
+if ('serviceWorker' in navigator && /(\.github\.io|^localhost)$/.test(location.hostname) && !/nosw/.test(location.search) && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});      // keeps the game on the device
 const boot = saved => { if (saved && PLANES[saved.plane] && saved.plane !== P.id) { P = PLANES[saved.plane]; scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); } makeCockpit(); start(false, saved); window.__sim = sim; draw(0.016); $('loading').remove(); last = performance.now(); requestAnimationFrame(frame); };
 if (hot && hot.ready) hot.ready(d => boot(d || {})); else boot((hot && hot.data) || {});
