@@ -55,7 +55,7 @@ for (const id of PLANE_IDS) {
 
   // hands off for two minutes
   { const v = P.vsClean0 * 1.6, s = spawn(newState(P), P, 0, 0, 0, flat, 1500, v, 0.5); s.gear = P.fixedGear ? 1 : 0;
-    run(s, 4, s => I({ throttle: 0.5, gear: 0, roll: cl((15 - attitude(s).bank) * 0.05) })); run(s, 120, () => I({ throttle: 0.5, gear: 0 }));
+    run(s, 6, s => I({ throttle: 0.5, gear: 0, roll: P.fbw ? cl((15 - attitude(s).bank) * DEG * 1.5 / P.pmax) : cl((15 - attitude(s).bank) * 0.05) })); run(s, 120, () => I({ throttle: 0.5, gear: 0 }));
     const a = attitude(s); console.log(`  hands off 2 min: ${s.p[1].toFixed(0)} m, ${(s.ias * KT).toFixed(0)} kt, bank ${a.bank.toFixed(0)}, pitch ${a.pitch.toFixed(0)}`); ck('hands off', !s.crashed && Math.abs(a.bank) < 50 && s.ias > P.vsClean0 * 0.9, [s.crashed, a]); }
 
   // 30 degree banked turn at approach speed: how wide

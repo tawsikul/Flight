@@ -1,8 +1,9 @@
 // The world: one fixed island that every player sees the same way.
 // No drawing here. game.js draws it, phys.js lands on it.
 
-export const SIZE = 36000, N = 240, CELL = SIZE / N;   // metres across, grid squares
-export const DEG = Math.PI / 180;
+// The heights come from w/height.json: ridges and rain erosion worked out beforehand.
+
+export const SIZE = 36000, DEG = Math.PI / 180;
 
 // hdg is the compass direction the runway points (0 = north = -Z, 90 = east = +X)
 export const AIRPORTS = [
@@ -27,36 +28,39 @@ export function fbm(x, z, oct = 5) { let s = 0, a = 0.5, t = 0; for (let i = 0; 
 // where a point is, measured along and across an airport's runway
 export function onRunway(a, x, z) { const px = x - a.x, pz = z - a.z; return { along: px * a.dx + pz * a.dz, across: px * -a.dz + pz * a.dx }; }
 
-function rawHeight(x, z) {
-  const n = fbm(x / 7000 + 3.1, z / 7000 + 1.7);
-  let h = (n - 0.36) * 1500;
-  const ridge = 1 - Math.abs(2 * fbm(x / 2600 + 8.3, z / 2600 + 2.9, 4) - 1);
-  h += smooth(0.5, 0.72, n) * ridge * ridge * 650;
-  h -= smooth(13000, 17500, Math.hypot(x, z)) * 900;         // the island ends in sea
-  for (const a of AIRPORTS) {                                // flat land around each runway
-    const r = onRunway(a, x, z), over = Math.max(0, Math.abs(r.along) - a.len / 2 - 500), d = Math.hypot(over, r.across);
-    h = a.elev + (h - a.elev) * smooth(450, a.plain, d);
-  }
-  return h;
-}
-
-export const heights = new Float32Array((N + 1) * (N + 1));
-for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) heights[j * (N + 1) + i] = rawHeight(-SIZE / 2 + i * CELL, -SIZE / 2 + j * CELL);
+// hard surfaces besides the runways: [airport, along, across, length along, width across, kind]
+export const PAVED = [
+  [0, 0, 200, 3560, 25, 'taxi'], [0, -1750, 121, 26, 182, 'link'], [0, -900, 121, 26, 182, 'link'], [0, 0, 121, 26, 182, 'link'], [0, 900, 121, 26, 182, 'link'], [0, 1750, 121, 26, 182, 'link'],
+  [0, 300, 322, 860, 220, 'apron'], [0, -1300, 276, 420, 128, 'apron'], [0, -620, 300, 300, 176, 'apron'],
+  [1, -300, 52, 130, 78, 'apron'], [1, 120, 30, 16, 34, 'link'], [1, -90, 46, 440, 12, 'taxi'],
+];
+const raw = typeof document === 'undefined' ? JSON.parse(await (await import('node:fs')).promises.readFile(new URL('./w/height.json', import.meta.url), 'utf8')) : await (await fetch('w/height.json')).json();
+export const N = raw.N, CELL = SIZE / N, heights = new Float32Array((N + 1) * (N + 1));
+{ const s = atob(raw.data); for (let i = 0; i < heights.length; i++) heights[i] = (s.charCodeAt(i * 2) + s.charCodeAt(i * 2 + 1) * 256) * raw.k + raw.off; raw.data = null; }
 
 // height of the land (below 0 means sea bed)
 export function land(x, z) {
   const gx = (x + SIZE / 2) / CELL, gz = (z + SIZE / 2) / CELL;
-  if (gx < 0 || gz < 0 || gx >= N || gz >= N) return -30;
+  if (gx < 0 || gz < 0 || gx >= N || gz >= N) return -60;
   const i = Math.floor(gx), j = Math.floor(gz), u = gx - i, v = gz - j, k = j * (N + 1) + i;
   const a = heights[k], b = heights[k + 1], c = heights[k + N + 1], d = heights[k + N + 2];
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);   // the same two triangles that are drawn
 }
 
+// the runway lies 5 cm above the grass and the taxiways 3 cm, with a gentle lip, so tyres stand on it and not in it
+const lip = (d, h) => h * clamp(1 + d / 1.4, 0, 1);
+function slab(x, z) {
+  let h = 0; for (let i = 0; i < AIRPORTS.length; i++) { const a = AIRPORTS[i], px = x - a.x, pz = z - a.z; if (px * px + pz * pz > 6.3e6) continue; const al = px * a.dx + pz * a.dz, ac = pz * a.dx - px * a.dz;
+    h = Math.max(h, lip(Math.min(a.len / 2 - Math.abs(al), a.wid / 2 - Math.abs(ac)), 0.05)); for (const [k, l0, c0, l, wd] of PAVED) if (k === i) h = Math.max(h, lip(Math.min(l / 2 - Math.abs(al - l0), wd / 2 - Math.abs(ac - c0)), 0.03)); }
+  return h;
+}
 // what the flight model needs to know about the ground
 export const env = {
-  height: (x, z) => Math.max(land(x, z), 0),
+  wet: false,
+  height: (x, z) => Math.max(land(x, z), 0) + slab(x, z),
   isWater: (x, z) => land(x, z) < 0,
-  paved: (x, z) => AIRPORTS.some(a => { const r = onRunway(a, x, z); return Math.abs(r.along) < a.len / 2 && Math.abs(r.across) < a.wid / 2; }),
+  paved: (x, z) => AIRPORTS.some(a => { const r = onRunway(a, x, z); return Math.abs(r.along) < a.len / 2 && Math.abs(r.across) < a.wid / 2; })
+    || PAVED.some(([k, al, ac, l, w]) => { const r = onRunway(AIRPORTS[k], x, z); return Math.abs(r.along - al) < l / 2 && Math.abs(r.across - ac) < w / 2; }),
 };
 
 // where a plane starts: near the runway's end, or in the air lined up to land.

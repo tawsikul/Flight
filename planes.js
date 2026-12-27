@@ -34,7 +34,7 @@ const RAW = {
     wheelbase: 1.65, track: 2.53, gearH: 1.2, noseShare: 0.18, fixedGear: true, tailStrike: 14, crashVz: 5, steer: 30, steerV: 14,
     flaps: [['Up', 0], ['10°', 0.45], ['20°', 0.8], ['30°', 1]], takeoffFlap: 0, CDflap: 0.05, CDgear: 0,
     spoilers: false, mcrit: 0.6, kwave: 0.05,
-    eye: [-0.25, 0.35, -0.05], wingY: 0.75, dihedral: 1.7,
+    eye: [-0.21, 0.489, 0.13], wingY: 0.75, dihedral: 1.7,
   },
   b77w: {
     name: 'Boeing 777-300ER', short: '777-300ER', kind: 'airliner', note: 'Heavy twin. Fly-by-wire, slow to roll, long take-off.',
@@ -89,7 +89,7 @@ const RAW = {
     wheelbase: 4.0, track: 2.36, gearH: 1.75, noseShare: 0.1, tailStrike: 14, crashVz: 5.5, steer: 32, steerV: 12,
     autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
     spoilers: true, mcrit: 0.92, kwave: 0.041, machMax: 2.0, fins: 1,
-    eye: [0, 0.95, -3.7], wingY: 0, dihedral: 0,
+    eye: [0, 1.046, -4.266], wingY: 0, dihedral: 0,
   },
   f22: {
     name: 'F-22A Raptor', short: 'F-22', kind: 'fighter', note: 'Big twin-engine fighter. Enormous thrust, supersonic without afterburner.',
@@ -102,24 +102,34 @@ const RAW = {
     wheelbase: 6.04, track: 3.23, gearH: 1.9, noseShare: 0.1, tailStrike: 15, crashVz: 5.5, steer: 32, steerV: 12,
     autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
     spoilers: true, mcrit: 0.92, kwave: 0.031, machMax: 2.25, fins: 2,
-    eye: [0, 1.05, -5.6], wingY: 0, dihedral: 0,
+    eye: [0, 1.19, -6.9], wingY: 0, dihedral: 0,
   },
   f35: {
     name: 'F-35A Lightning II', short: 'F-35', kind: 'fighter', note: 'Stealth fighter. Heavy for one engine, very strong at low speed.',
-    span: 10.7, length: 15.7, S: 42.7, sweep: 24.2, mass: 18500, body: 2.0, cgFrac: 0.56,
+    span: 10.7, length: 15.7, S: 42.7, sweep: 24.2, mass: 18500, body: 2.0, cgFrac: 0.61,
     thrust: 111e3, thrustAB: 178e3, engines: 1, spool: 0.5, idle: 0.06,
-    CLmaxClean: 1.7, CLmaxLand: 1.8, CL0: 0.05, oswald: 0.85, CD0: 0.021,
-    fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 270,       // roll rate: estimate
+    // oswald is set so the most g it can hold in a level turn at Mach 0.8 and 15,000 ft is the
+    // published 4.6 g (Pentagon test report for 2012, as reported by Flight Global)
+    CLmaxClean: 1.7, CLmaxLand: 1.8, CL0: 0.05, oswald: 0.655, CD0: 0.021,
+    fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 200,       // Lockheed's Code One magazine: "around 200 degrees per second" in flight testing
     Cmq: -12, margin: 0.1, Clp: -0.3, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
     gyr: [0.23, 0.38, 0.52],
-    wheelbase: 4.6, track: 3.4, gearH: 1.9, noseShare: 0.1, tailStrike: 14, crashVz: 5.5, steer: 32, steerV: 12,
+    wheelbase: 6.08, track: 4.28, gearH: 2.15, noseShare: 0.1, tailStrike: 14, crashVz: 5.5, steer: 32, steerV: 12,
     autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
     spoilers: true, mcrit: 0.92, kwave: 0.043, machMax: 1.6, fins: 2,
-    eye: [0, 1.0, -4.3], wingY: 0, dihedral: 0,
+    eye: [0, 1.05, -6.337], wingY: 0, dihedral: 0,
   },
 };
 
 // Work out everything the flight model needs from the figures above.
+// landing gear legs: travel of the main and nose legs (metres), how much of it is used standing still,
+// gas force when hanging free compared with standing, tyre squash (metres). Travel figures are estimates
+// from aircraft of the same size and duty; the maths on top is the usual gas-and-oil strut.
+const LEGS = {
+  c172: { main: 0.30, nose: 0.16, rest: 0.42, pre: 0.25, tyre: 0.03, steel: true },
+  b77w: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.28, tyre: 0.075 }, a388: { main: 0.50, nose: 0.45, rest: 0.72, pre: 0.28, tyre: 0.08 }, a359: { main: 0.46, nose: 0.42, rest: 0.72, pre: 0.28, tyre: 0.075 },
+  f16: { main: 0.27, nose: 0.25, rest: 0.60, pre: 0.25, tyre: 0.04 }, f22: { main: 0.32, nose: 0.30, rest: 0.60, pre: 0.25, tyre: 0.045 }, f35: { main: 0.33, nose: 0.30, rest: 0.60, pre: 0.25, tyre: 0.045 },
+};
 function derive(id, r) {
   const P = { id, ...r }, m = r.mass, b = r.span, L = r.length;
   P.AR = b * b / r.S;
@@ -145,17 +155,24 @@ function derive(id, r) {
     const aTop = Math.max((P.CLmaxClean - r.CL0) / P.CLa, (P.CLmaxLand - r.CL0 - P.dCL0) / P.CLa) + 4 * DEG;
     P.Cme = -P.Cma * aTop / 0.8;
     P.pmax = r.rollRate * DEG;
+    // a roll builds up over about half a turn rather than starting at full speed
+    P.rollLag = r.kind === 'fighter' ? 0.35 : 0.5;
     P.Cla = 1.3 * P.pmax * -r.Clp * b / (2 * 1.25 * P.vsLand0);   // enough aileron for the full roll rate on approach
   } else {
     P.Cla = r.rollRate * DEG * -r.Clp * b / (2 * r.rollAt * KT);
   }
   P.Cmflap = 0;
   // wheels: [position, steers, has brakes, share of the weight]
-  const zn = -(1 - r.noseShare) * r.wheelbase, zm = r.noseShare * r.wheelbase, h = r.gearH, sag = 0.1 + 0.02 * h;
+  // A leg is a gas spring with oil forced through a hole, standing on a tyre. The stroke
+  // (how far it can travel) is what sets how soft the landing is. Gas law: force grows as
+  // the gas is squeezed, F = F0 (H / (H - x))^1.25. The Cessna's main legs are bent steel.
+  const zn = -(1 - r.noseShare) * r.wheelbase, zm = r.noseShare * r.wheelbase, h = r.gearH, sag = 0.1 + 0.02 * h, LEG = LEGS[id];
   P.sag = sag;
   P.wheels = [[0, zn, true, false, r.noseShare], [-r.track / 2, zm, false, true, (1 - r.noseShare) / 2], [r.track / 2, zm, false, true, (1 - r.noseShare) / 2]]
-    .map(([x, z, steer, brake, share]) => ({ r: [x, -h, z], steer, brake, share, K: share * m * GRAV / sag, C: 1.2 * Math.sqrt(share * m * GRAV / sag * share * m) }));
-  // parts that must not touch the ground
+    .map(([x, z, steer, brake, share], i) => {
+      const load = share * m * GRAV, S = i ? LEG.main : LEG.nose, x0 = S * LEG.rest, steel = i > 0 && LEG.steel, F0 = load * (steel ? 0 : LEG.pre), H = steel ? 0 : x0 / (1 - LEG.pre ** 0.8), t0 = LEG.tyre, Kt = load / t0;
+      return { r: [x, -(h - sag + x0 + t0), z], steer, brake, share, load, S, x0, t0, F0, H, steel, Kt, mu: Kt / 3600, rest: x0 + t0, c1: (steel ? 0.22 : 0.45) * load, c2: (steel ? 0.01 : 0.10) * load, c3: (steel ? 0.02 : 0.32) * load, meq: 0.0014 * load };
+    });
   const zNose = -r.cgFrac * L, zTail = (1 - r.cgFrac) * L, d = r.body, tipY = r.wingY + b / 2 * Math.tan(r.dihedral * DEG);
   P.zNose = zNose; P.zTail = zTail; P.tipY = tipY;
   P.hull = [[0, -d * 0.2, zNose], [b / 2, tipY, zm + 0.1 * b * Math.tan(r.sweep * DEG)], [-b / 2, tipY, zm + 0.1 * b * Math.tan(r.sweep * DEG)], [0, d * 0.5 + 0.12 * L, zTail], [0, d * 0.55, zNose * 0.5], [0, -d * 0.5, 0]];

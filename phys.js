@@ -51,7 +51,7 @@ function liftCurve(a, CL0, CLa, CLmax, CLmaxNeg) {
 
 export function newState(P) {
   return { P, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], thr: 0, flap: 0, gear: 1, spoil: 0, el: 0, ail: 0, rud: 0,
-    crashed: null, wheelsDown: 0, airT: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0 };
+    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0 };
 }
 
 // Put the plane at x,z facing a compass heading (0 = north = -Z, 90 = east = +X).
@@ -62,6 +62,7 @@ export function spawn(s, P, x, z, headingDeg, env, agl = 0, speed = 0, throttle 
   s.q = [0, Math.sin(th), 0, Math.cos(th)];
   s.p = [x, env.height(x, z) + (agl > 0 ? agl : P.gearH - P.sag), z];
   s.v = rot(s.q, [0, 0, -speed]);
+  if (agl <= 0) s.legs.forEach((l, i) => { l.x = P.wheels[i].x0; });
   s.thr = throttle; s.flap = flap; s.airT = agl > 0 ? 1 : 0;
   if (agl > 0) {          // start already flying level: nose raised by the angle the wing needs at this speed
     const a = clamp((2 * P.mass * GRAV / (air(s.p[1]).rho * speed * speed * P.S) - P.CL0 - flap * P.dCL0) / P.CLa, -0.1, 0.3), c = Math.cos(a / 2), sn = Math.sin(a / 2), [x, y, z, w] = s.q;
@@ -79,6 +80,7 @@ export function attitude(s) {
 
 // Total engine push in newtons.
 function thrust(P, s, V, mach, sigma) {
+  const run = s.run ?? 1; if (run < 1) { const keep = s.run; s.run = 1; const f = thrust(P, { ...s, run: 1 }, V, mach, sigma) * keep; s.run = keep; if (keep < 0.9) s.burner = 0; return f; }      // an engine that is starting or stopping
   const t = s.thr;
   if (P.kind === 'prop') return t * Math.min(P.staticThrust, P.power * P.propEff / Math.max(V, 1)) * sigma;
   if (P.kind === 'airliner') return (P.idle + (1 - P.idle) * t) * P.thrust * sigma ** 0.7 * Math.max(0.4, 1 - 0.9 * mach + 0.4 * mach * mach);
@@ -110,7 +112,8 @@ export function step(s, inp, dt, env) {
   s.spoil = approach(s.spoil, spWant, dt * 2);
 
   // ---- air ----
-  const vb = rotInv(q, s.v);
+  const wd = env.wind ? env.wind(s.p, s.t) : null;        // the wind carries the air past the plane
+  const vb = rotInv(q, wd ? [s.v[0] - wd[0], s.v[1] - wd[1], s.v[2] - wd[2]] : s.v);
   const V = Math.hypot(vb[0], vb[1], vb[2]);
   const A = air(s.p[1]), rho = A.rho, mach = V / A.sound;
   const qd = 0.5 * rho * V * V;                         // pressure of the air stream
@@ -163,7 +166,8 @@ export function step(s, inp, dt, env) {
     }
     elCmd = lerp(clamp(inp.pitch + ease, -1, 1), -(P.Cma * aCmd) / P.Cme, s.airT);
     // roll: the stick asks for a roll rate
-    const pCmd = inp.roll * P.pmax, pAir = P.Cla / -P.Clp * 2 * Math.max(V, P.vmin) / P.span;
+    s.pc += (inp.roll * P.pmax - s.pc) * Math.min(1, dt / P.rollLag);
+    const pCmd = s.pc, pAir = P.Cla / -P.Clp * 2 * Math.max(V, P.vmin) / P.span;
     const qRef = 0.5 * RHO0 * (1.25 * P.vsLand0) ** 2;
     ailCmd = clamp(pCmd / pAir + 1.5 * (pCmd - pr) / P.pmax * Math.min(1, qRef / Math.max(qd, 1)), -1, 1);
     rudCmd = clamp(inp.yaw + s.airT * clamp(2 * beta, -0.4, 0.4), -1, 1);   // keeps the turn tidy
@@ -177,7 +181,7 @@ export function step(s, inp, dt, env) {
   const qt = P.kind === 'prop' ? 0.5 * rho * (V * V + (s.thr * 14) ** 2) : qd;   // the tail feels the propeller's wind
   const aC = clamp(alpha, -0.7, 0.7);
   const M = qd * P.S * P.chord * (P.Cm0 + P.Cma * aC + P.Cmq * qr * P.chord / (2 * Vs)) + qt * P.S * P.chord * P.Cme * s.el;
-  const Lr = qd * P.S * P.span * (P.Cla * s.ail * (1 - 0.6 * sig) + P.Clp * pr * P.span / (2 * Vs) + P.Clb * beta);
+  const Lr = qd * P.S * P.span * (P.Cla * s.ail * (1 - 0.6 * sig) + P.Clp * (pr - (wd && wd[3] || 0)) * P.span / (2 * Vs) + P.Clb * beta);
   const N = qd * P.S * P.span * (P.Cnb * beta + P.Cnr * rr * P.span / (2 * Vs) + P.Cna * s.ail) + qt * P.S * P.span * P.Cnd * s.rud;
   const tq = [M, -N, -Lr];
 
@@ -191,30 +195,48 @@ export function step(s, inp, dt, env) {
   };
   let down = 0;
   const speed = Math.hypot(s.v[0], s.v[1], s.v[2]);
-  if (s.gear > 0.95) for (const wh of P.wheels) {
-    const rw = rot(q, wh.r), px = s.p[0] + rw[0], pz = s.p[2] + rw[2];
-    const pen = env.height(px, pz) - (s.p[1] + rw[1]);
-    if (pen <= 0) continue;
-    if (env.isWater(px, pz)) { s.crashed = 'You went into the water'; return; }
+  if (s.gear > 0.95) for (let i = 0; i < P.wheels.length; i++) {
+    const wh = P.wheels[i], leg = s.legs[i], rw = rot(q, wh.r), px = s.p[0] + rw[0], pz = s.p[2] + rw[2], gy0 = env.height(px, pz);
+    const pen = gy0 - (s.p[1] + rw[1]);                  // how far the fully stretched wheel would be below the ground
     const vp = rot(q, cross(s.w, wh.r)); vp[0] += s.v[0]; vp[1] += s.v[1]; vp[2] += s.v[2];
-    if (vp[1] < -P.crashVz * (wh.steer ? 1.6 : 1)) { s.crashed = 'Landed too hard'; return; }
-    if (pen > P.sag * 4 + 0.3) { s.crashed = 'You hit the ground'; return; }
-    const Fn = Math.max(0, wh.K * pen - wh.C * vp[1]);
+    if (pen > 0) {
+      if (env.isWater(px, pz)) { s.crashed = 'You went into the water'; return; }
+      if (vp[1] < -P.crashVz * (wh.steer ? 1.6 : 1) && !s.on[i]) { s.crashed = 'Landed too hard'; return; }
+      if (pen > wh.S + wh.t0 * 6 + 0.35) { s.crashed = 'You hit the ground'; return; }
+    }
+    // leg and tyre in four small steps: x = how far the leg is pressed in, d = how far the tyre is squashed
+    let Fs = 0, N = 0, d = 0; const hs = dt / 4;
+    for (let k = 0; k < 4; k++) {
+      d = pen - vp[1] * hs * (k + 1) - leg.x; const n = d > 0 ? Math.max(0, wh.Kt * d - 0.10 * wh.Kt / 60 * (vp[1] + leg.v)) : 0;
+      const gas = wh.steel ? wh.load * leg.x / wh.x0 : Math.min(wh.F0 * (wh.H / Math.max(wh.H - leg.x, wh.H * 0.05)) ** 1.25, 14 * wh.load);
+      const f = Math.max(0, gas + wh.c1 * leg.v + (leg.v > 0 ? wh.c2 : -wh.c3) * leg.v * leg.v);      // oil resists more on the way out, so the plane does not bounce
+      leg.v += (n - f) / wh.mu * hs; leg.x += leg.v * hs;
+      if (leg.x < 0) { leg.x = 0; leg.v = Math.max(0, leg.v); } let F = f; if (leg.x > wh.S) { leg.x = wh.S; leg.v = Math.min(0, leg.v); F = Math.max(f, n); }
+      if (leg.x <= 0 && n <= 0) F = 0; Fs += F / 4; N += n / 4;
+    }
+    s.comp[i] = leg.x + Math.max(0, Math.min(d, wh.t0 * 3)) - wh.rest; s.sq[i] = Math.max(0, Math.min(d, wh.t0 * 3));
+    const was = s.on[i]; s.on[i] = N > 0 ? 1 : 0;
+    if (N <= 0) { leg.rim *= 1 - 0.12 * dt; s.skid[i] = 0; if (Fs > 0 && leg.x > 0.001) push(rw, [0, 0, 0]); continue; }
+    if (!was && s.airT > 0.25) s.touch = Math.max(s.touch, 0.3 - vp[1]);
+    const Fn = Fs;
     // which way this wheel rolls; the nose wheel steers with the rudder, less at speed
     const st = wh.steer ? inp.yaw * P.steer * DEG / (1 + (speed / P.steerV) ** 2) : 0;
     const fw = rot(q, [Math.sin(st), 0, -Math.cos(st)]); fw[1] = 0;
     const fl = Math.hypot(fw[0], fw[2]);
-    const Fw = [0, Fn, 0];
+    const Fw = [0, Fn, 0]; s.skid[i] = 0;
     if (fl > 0.2) {
       fw[0] /= fl; fw[2] /= fl;
-      const rt = [-fw[2], 0, fw[0]];
-      const mu = (env.paved(px, pz) ? 0.02 : 0.07) + (wh.brake ? clamp(inp.brake, 0, 1) * 0.5 : 0);
-      const Ff = -clamp(dot(vp, fw) * (9 + (wh.brake ? 60 * clamp(inp.brake, 0, 1) : 0)) * wh.share * m, -mu * Fn, mu * Fn);
-      const Fs = -clamp(dot(vp, rt) * 24 * wh.share * m, -0.85 * Fn, 0.85 * Fn);
-      Fw[0] += fw[0] * Ff + rt[0] * Fs; Fw[2] += fw[2] * Ff + rt[2] * Fs;
+      const rt = [-fw[2], 0, fw[0]], hard = env.paved(px, pz), grip = hard ? env.grip || (env.wet ? 0.62 : 1) : 1, vf = dot(vp, fw), side = Math.abs(dot(vp, rt));
+      const slip = vf - leg.rim;                         // a wheel that is not turning yet scrubs until it is up to speed
+      if (Math.abs(slip) > 1.5) { const F = 0.7 * grip * N * Math.sign(slip); leg.rim += clamp(F / wh.meq * dt, -Math.abs(slip), Math.abs(slip)); Fw[0] -= fw[0] * F; Fw[2] -= fw[2] * F; s.skid[i] = Math.min(1, Math.abs(slip) / 45) * Math.min(1.4, N / wh.load); } else leg.rim = vf;
+      s.skid[i] = Math.max(s.skid[i], smooth(3, 9, side) * 0.7);
+      const mu = (hard ? 0.02 : 0.07) + (wh.brake ? clamp(inp.brake, 0, 1) * 0.5 * grip : 0);
+      const Ff = -clamp(vf * (9 + (wh.brake ? 60 * clamp(inp.brake, 0, 1) : 0)) * wh.share * m, -mu * Fn, mu * Fn);
+      const Fr = -clamp(dot(vp, rt) * 24 * wh.share * m, -0.85 * grip * Fn, 0.85 * grip * Fn);
+      Fw[0] += fw[0] * Ff + rt[0] * Fr; Fw[2] += fw[2] * Ff + rt[2] * Fr;
     }
     push(rw, Fw); down++;
-  }
+  } else { s.on[0] = s.on[1] = s.on[2] = 0; s.skid[0] = s.skid[1] = s.skid[2] = 0; }
   for (const h of [...P.hull, P.tailSkid]) {
     const rw = rot(q, h), px = s.p[0] + rw[0], pz = s.p[2] + rw[2];
     const pen = env.height(px, pz) - (s.p[1] + rw[1]);
@@ -242,5 +264,5 @@ export function step(s, inp, dt, env) {
   const ql = Math.hypot(q[0], q[1], q[2], q[3]); q[0] /= ql; q[1] /= ql; q[2] /= ql; q[3] /= ql;
 
   s.alpha = alpha; s.beta = beta; s.ias = V * Math.sqrt(rho / RHO0); s.mach = mach; s.wheelsDown = down;
-  s.stall = down === 0 && V > 5 ? sig : 0; s.g = lift / W;
+  s.stall = down === 0 && V > 5 ? sig : 0; s.alphaK = CLc / CLmax; s.g = lift / W;
 }

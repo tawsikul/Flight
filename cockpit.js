@@ -1,99 +1,109 @@
-// The cockpit: what you see from the pilot's seat, and the levers you can grab.
-// It is drawn on top of the outside world as its own small scene, with the
-// pilot's eye at 0,0,0 looking along -Z. Every lever reads and writes the same
-// settings as the buttons outside, so the two always agree.
+// The cockpit: the real inside of each aircraft, drawn on top of the world as its own small scene
+// with the pilot's eye at 0,0,0 looking along -Z. The stick, levers, needles and screens follow the
+// flight, and the levers can be dragged: they read and write the same settings as the buttons.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
+import { loadModel, dropModel } from './models.js';
+import { PAGES } from './screens.js';
+import { mod } from './gfx.js';
+import { role } from './systems.js';
+import { SEATS } from './seats.js';
 
-const DEG = Math.PI / 180;
-const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); return m; };
-function sign(text, w, h, x, y, z, flat) {           // a small printed label
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
-  g.fillStyle = '#e8eaec'; g.font = '700 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
-  const t = new THREE.CanvasTexture(c), m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
-  m.position.set(x, y, z); if (flat) m.rotation.x = -Math.PI / 2; return m;
+const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+export const INSIDE = { c172: 'c172', f16: 'f16', f22: 'f22', f35: 'f35', a388: 'a388', a359: 'a388', b77w: 'b77w' };      // the A350 borrows the A380's flight deck
+const LOOK = {   // where the instrument and lever cameras point: right, up (radians), zoom
+  c172: { instr: [0.1, -0.42, 1.5], levers: [0.42, -0.72, 1.7] }, f16: { instr: [0, -0.62, 1.45], levers: [-0.92, -0.86, 1.25] }, f22: { instr: [0, -0.55, 1.35], levers: [-0.8, -0.95, 1.4] }, f35: { instr: [0, -0.5, 1.35], levers: [-0.85, -0.85, 1.4] },
+  a388: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, a359: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, b77w: { instr: [0.1, -0.44, 1.5], levers: [0.85, -0.72, 1.4] },
+};
+// big things you can tap: the side windows
+const PANES = { c172: [['Open/Close Left Window', [-0.31, -0.13, 0.06], 0.2], ['Open/Close Right Window', [0.73, -0.13, 0.06], 0.2]] };
+export const seatView = (id, part) => (LOOK[id] || LOOK.c172)[part];
+const interp = (t, x) => { if (x <= t[0][0]) return t[0][1]; for (let i = 1; i < t.length; i++) if (x <= t[i][0]) { const [a, u] = t[i - 1], [b, v] = t[i]; return u + (v - u) * (x - a) / (b - a || 1); } return t[t.length - 1][1]; };
+const amount = (r, x) => { let y = r.tab ? interp(r.tab, x) : r.o + r.f * x; if (r.mn !== undefined) y = Math.max(y, r.mn); if (r.mx !== undefined) y = Math.min(y, r.mx); return y; };
+
+// controls: [{ id, get() -> 0..1, set(v), toggle }] for power, speed brake, flaps, brakes, trim and gear
+// All small switches are one drawing. Each corner knows which switch it belongs to, and a small table says where that switch is now.
+function swMaterial(base, table, s, mn) {
+  const m = base.clone(); m.onBeforeCompile = null; const old = base.onBeforeCompile;
+  return mod(m, base.customProgramCacheKey() + 'sw', sh => { if (old) old(sh); sh.uniforms.tSw = { value: table }; sh.uniforms.uS = { value: s }; sh.uniforms.uO = { value: new THREE.Vector3(...mn) };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sw;uniform highp sampler2D tSw;uniform float uS;uniform vec3 uO;mat4 swM(){int r=int(sw+.5);return mat4(texelFetch(tSw,ivec2(0,r),0),texelFetch(tSw,ivec2(1,r),0),texelFetch(tSw,ivec2(2,r),0),texelFetch(tSw,ivec2(3,r),0));}')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nmat4 swm=swM();objectNormal=mat3(swm)*objectNormal;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed=((swm*vec4(position*uS+uO,1.)).xyz-uO)/uS;'); });
 }
+export function buildCockpit(id, controls, sys) {
+  const file = INSIDE[id] + '-in', scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(68, 1, 0.05, 30); camera.rotation.order = 'YXZ'; let base = 68, ready = false, gone = false;
+  const sun = new THREE.DirectionalLight(0xffffff, 1); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -1.9, right: 1.9, top: 1.9, bottom: -1.9, near: 0.5, far: 9 }); sun.shadow.bias = -0.0022; sun.shadow.normalBias = 0.014; sun.shadow.autoUpdate = false; const fill = new THREE.HemisphereLight(0xcfdcf0, 0x8d8a84, 0); scene.add(sun, sun.target, fill);
+  const val = { ias: 0, mach: 0, alt: 0, vs: 0, vsf: 0, roll: 0, pitch: 0, hdg: 0, turn: 0, slip: 0, elev: 0, ail: 0, rud: 0, thr: 0, flaps: 0, gear: 1, spoil: 0, trim: 0, brake: 0, winL: 0, winR: 0, doorL: 0, doorR: 0, rpm: 0, n1: 20, n2: 60, 0: 0 };
+  let airWas = NaN, SW = [], movers = [], tab = null, table = null, press = []; const glow = [];
+  const parts = [], screens = [], levers = {}, m = new THREE.Matrix4(), t1 = new THREE.Matrix4(), ax = new THREE.Vector3(), pt = new THREE.Vector3(), lastSun = new THREE.Vector3(), root = new THREE.Group(); scene.add(root); let turn = 0, age = 0, lit = 1;
+  // where a part sits for given figures: every rule in turn, the first one outermost
+  const place = (an, v, out) => { out.identity(); for (const r of an) { const y = amount(r, v[r.ch] || 0); if (r.k === 'r') { t1.makeTranslation(r.c[0], r.c[1], r.c[2]); out.multiply(t1); t1.makeRotationAxis(ax.set(...r.a), y * DEG); out.multiply(t1); t1.makeTranslation(-r.c[0], -r.c[1], -r.c[2]); } else t1.makeTranslation(r.a[0] * y, r.a[1] * y, r.a[2] * y); out.multiply(t1); } return out; };
+  const loaded = loadModel(file).then(M => {
+    if (gone) return; const node = { body: root };
+    for (const p of M.parts) { const g = node[p.name] = new THREE.Group(); g.matrixAutoUpdate = false; root.add(g); parts.push({ g, an: p.an, key: '', name: p.name }); }
+    SW = (M.switches || []).map(w => ({ ...w, v: w.i || (Array.isArray(w.v) ? w.v[0] : 0), now: w.i || 0, role: role(w), c3: new THREE.Vector3(...w.c), mv: [], list: Array.isArray(w.v) ? w.v : null })); movers = (M.movers || []).map((q, i) => ({ an: q.an, s: q.s, row: i + 1 })); movers.forEach(q => { q.on = q.an.some(r => /^(win|door)/.test(r.ch)); SW[q.s].mv.push(q); }); for (const [label, c, r] of PANES[id] || []) { const w = { label, c, r, k: 'm', prop: '', v: 0, now: 0, mv: [], c3: new THREE.Vector3(...c), pane: 1 }; w.role = role(w); SW.push(w); }
+    tab = new Float32Array((movers.length + 1) * 16); for (let r = 0; r <= movers.length; r++) for (let d = 0; d < 4; d++) tab[r * 16 + d * 5] = 1; table = new THREE.DataTexture(tab, 4, movers.length + 1, THREE.RGBAFormat, THREE.FloatType); table.needsUpdate = true;
+    for (const w of SW) { const v = w.role && sys ? sys.read(w.role) : null; if (v !== null && v !== undefined) w.v = w.k === 'a' && (w.role === 'dome' || w.role === 'panel') ? w.lo + v * (w.hi - w.lo) : v; w.now = NaN; }
+    for (const k of ['sheet', 'decal']) if (M.mats[k] && M.mats[k].map) { M.mats[k].emissiveMap = M.mats[k].map; M.mats[k].emissive.setScalar(0); glow.push(M.mats[k]); }
+    for (const q of M.meshes) { const o = new THREE.Mesh(q.g, q.part === 'sw' ? swMaterial(M.mats[q.mat], table, q.s, q.mn) : M.mats[q.mat]); if (q.part === 'sw') glow.push(o.material); o.position.set(...q.mn); o.scale.setScalar(q.s); o.castShadow = q.part === 'body'; o.receiveShadow = true; o.frustumCulled = false; if (q.mat === 'decal') { o.renderOrder = 2; o.material.polygonOffset = true; o.material.polygonOffsetFactor = -2; o.material.polygonOffsetUnits = -4; } (node[q.part] || root).add(o); if (q.mat !== 'decal' && q.part !== 'sw') o.layers.enable(1); }
+    for (const s of M.screens || []) {
+      const W = s.page.startsWith('wide') ? 1024 : s.page === 'hud' ? 640 : 512, c = document.createElement('canvas'); c.width = W; c.height = Math.max(64, Math.round(W * s.h / s.w)); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = s.page !== 'hud'; if (s.page === 'hud') t.minFilter = THREE.LinearFilter;
+      const same = screens.find(x => x.page === s.page && s.page !== 'hud'), tex = same ? same.t : t, mat = new THREE.MeshBasicMaterial({ map: tex, transparent: s.page === 'hud', depthWrite: s.page !== 'hud', blending: s.page === 'hud' ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, side: THREE.DoubleSide });
+      const o = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat), r = new THREE.Vector3(...s.r), u = new THREE.Vector3(...s.u); o.matrixAutoUpdate = false; o.matrix.makeBasis(r, u, new THREE.Vector3().crossVectors(r, u)).setPosition(...s.c); if (s.page === 'hud') o.renderOrder = 9; root.add(o);
+      screens.push({ page: s.page, g: c.getContext('2d'), c, t: tex, mat, own: !same, q: { w: s.w, h: s.h, dist: Math.abs(s.c[2]), x: s.c[0], y: s.c[1] } });
+    }
+    // find each lever's grip: the point that travels furthest from its hinge
+    for (const c of controls) {
+      let best = null; for (const p of parts) { const i = p.an.findIndex(r => r.ch === c.id); if (i < 0) continue; const r = p.an[i], v = new THREE.Vector3(), far = new THREE.Vector3(); let fd = -1, n = 0; const mid = new THREE.Vector3();
+        p.g.children.forEach(o => { const a = o.geometry.attributes.position; for (let j = 0; j < a.count; j += 3) { v.fromBufferAttribute(a, j).multiplyScalar(o.scale.x).add(o.position); mid.add(v); n++; pt.copy(v).sub(ax.set(...r.c)); ax.set(...r.a); const d = r.k === 'r' ? pt.cross(ax).length() : 0; if (d > fd) { fd = d; far.copy(v); } } });
+        if (!n) continue; const grip = r.k === 'r' ? far : mid.divideScalar(n), A = new THREE.Vector3(), B = new THREE.Vector3(); c.lo ??= 0; A.copy(grip).applyMatrix4(place(p.an, { ...val, [c.id]: c.lo }, m)); B.copy(grip).applyMatrix4(place(p.an, { ...val, [c.id]: 1 }, m)); const L = A.distanceTo(B); if (L > 0.004 && (!best || L > best.L)) best = { c, p, grip, L }; }
+      if (best) levers[c.id] = best;
+    }
+    ready = true; for (const p of parts) p.key = '';
+  }).catch(e => console.warn('cockpit', e));
 
-// controls: [{ id, label, get() -> 0..1, set(v), steps (0 = smooth) }] in this order:
-// power, spoilers, flaps, brakes, trim, gear. Returns the scene and what the game needs.
-export function buildCockpit(controls, open) {
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(68, 1, 0.05, 30);
-  camera.rotation.order = 'YXZ';
-  scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x30343a, 1.1)); const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(0.3, 1, 0.5); scene.add(sun);
-  const M = c => new THREE.MeshLambertMaterial({ color: c }), shell = M(0x3a3f46), panel = M(0x24282d), black = M(0x121416), slotM = M(0x0c0d0f);
-
-  scene.add(box(1.7, 0.44, 0.06, panel, 0.25, -0.44, -0.78), box(1.75, 0.04, 0.36, black, 0.25, -0.21, -0.66));       // panel, glare shield
-  scene.add(box(0.4, 0.34, 0.86, shell, 0.45, -0.72, -0.34));                                                         // pedestal between the seats
-  scene.add(box(0.5, 0.5, 0.5, shell, -0.72, -0.62, -0.25), box(0.06, 0.4, 1.4, shell, -0.62, -0.42, -0.1));          // left side wall
-  scene.add(box(4, 0.05, 4, black, 0.25, -0.92, 0), box(0.06, 0.4, 1.4, shell, 1.12, -0.42, -0.1), box(0.5, 0.5, 0.5, shell, 1.22, -0.62, -0.25));   // floor, right side wall
-  if (!open) {
-    scene.add(box(2.4, 0.05, 1.6, shell, 0.25, 0.62, -0.1));                                                           // roof
-    for (const x of [-0.6, 0.25, 1.1]) { const p = box(0.045, 0.9, 0.05, shell, x, 0.2, -0.72); p.rotation.x = 0.28; scene.add(p); }
-  }
-  // two screens: flying instruments in front, aircraft status beside them
-  const screens = ['pfd', 'sys'].map((n, i) => {
-    const c = document.createElement('canvas'); c.width = 320; c.height = 256;
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.256), new THREE.MeshBasicMaterial({ map: t })); m.position.set(i * 0.37, -0.42, -0.745); scene.add(m);
-    return { g: c.getContext('2d'), t };
-  });
-
-  // levers: each slides between two points a and b
-  const TOP = -0.545, place = { thr: [[0.45, TOP, -0.38], [0.45, TOP, -0.66]], spoil: [[0.33, TOP, -0.62], [0.33, TOP, -0.4]], flaps: [[0.57, TOP, -0.64], [0.57, TOP, -0.38]], brake: [[0.36, TOP, -0.26], [0.36, TOP, -0.14]], trim: [[0.56, TOP, -0.12], [0.56, TOP, -0.3]], gear: [[0.64, -0.36, -0.745], [0.64, -0.52, -0.745]] };
-  const colour = { thr: 0xd9dde2, spoil: 0x9aa3ad, flaps: 0xf4f4f4, brake: 0xd23b2e, trim: 0x70777f, gear: 0xe9e9e9 };
-  const levers = controls.map(c => {
-    const [a, b] = place[c.id].map(p => new THREE.Vector3(...p)), up = c.id !== 'gear', len = a.distanceTo(b);
-    const slot = up ? box(0.03, 0.006, len + 0.04, slotM, (a.x + b.x) / 2, TOP + 0.002, (a.z + b.z) / 2) : box(0.03, len + 0.04, 0.006, slotM, a.x, (a.y + b.y) / 2, a.z + 0.004);
-    const handle = new THREE.Group(), knob = M(colour[c.id]);
-    if (up) handle.add(box(0.02, 0.1, 0.02, black, 0, 0.05, 0), c.id === 'thr' ? box(0.13, 0.045, 0.05, knob, 0, 0.115, 0) : box(0.075, 0.04, 0.055, knob, 0, 0.115, 0));
-    else { handle.add(box(0.014, 0.014, 0.07, black, 0, 0, 0.035)); const w = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 14), knob); w.rotation.z = Math.PI / 2; w.position.z = 0.08; handle.add(w); }
-    const L = { c, a, b, handle, up, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(up ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1), new THREE.Vector3(a.x, up ? TOP + 0.09 : a.y, up ? a.z : a.z + 0.08)) };
-    scene.add(slot, handle, up ? sign(c.label, 0.13, 0.033, (a.x + b.x) / 2, TOP + 0.003, Math.max(a.z, b.z) + 0.055, true) : sign(c.label, 0.13, 0.033, a.x, a.y + 0.06, a.z + 0.004, false));
-    return L;
-  });
-
-  const ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), pt = new THREE.Vector3();
-  // where on the screen the top of a lever is when it sits at t (0..1) along its slot
-  const px = (L, t) => { pt.lerpVectors(L.a, L.b, t); if (L.up) pt.y += 0.09; else pt.z += 0.08; pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight, pt.z]; };
-  const aim = (x, y) => { v2.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2); camera.updateMatrixWorld(); ray.setFromCamera(v2, camera); };
-  return {
-    scene, camera, screens,
-    look(yaw, pitch) { camera.rotation.set(pitch, yaw, 0); },
-    resize(aspect) { camera.aspect = aspect; camera.fov = aspect < 1.5 ? 78 : 68; camera.updateProjectionMatrix(); },
-    // which lever is under this point of the screen, if any
-    pick(x, y) {       // the lever whose slot passes closest to the finger, if it is close enough
-      camera.updateMatrixWorld(); let best = null, bd = Math.max(44, innerHeight * 0.06);
-      for (const L of levers) {
-        const [ax, ay] = px(L, 0), [bx, by] = px(L, 1), dx = bx - ax, dy = by - ay, t = THREE.MathUtils.clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
-        if (d < bd && px(L, 0.5)[2] < 1) { bd = d; best = L; }
-      }
-      return best;
+  const chv = (c, t) => (c.id === 'trim' ? t * 2 - 1 : t);
+  const px = (L, t) => { pt.copy(L.grip).applyMatrix4(place(L.p.an, { ...val, [L.c.id]: chv(L.c, t) }, m)); pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight, pt.z]; };
+  const nearest = (L, x, y) => { let b = 1e9, bt = 0; for (let i = 0; i <= 24; i++) { const [a, c, z] = px(L, i / 24); if (z > 1) continue; const d = Math.hypot(a - x, c - y); if (d < b) { b = d; bt = i / 24; } } return [b, bt]; };
+  const api = {
+    scene, root, camera, mask: true, levers, loaded, id, val, fill: { f16: 2.4, a388: 4.2, a359: 4.2, c172: 1.8, b77w: 1.6 }[id] || 1.1, get ready() { return ready; }, seats: SEATS[id] || SEATS.c172,
+    // where a spot on a moving part is now
+    at(name, p) { const g = root.getObjectByName ? parts.find(q => q.name === name) : null; return g ? p.applyMatrix4(g.g.matrix) : p; },
+    // the same sun and sky as outside. q: which way the plane points
+    light(exposure, sunDir, sunLight, env, q) {
+      scene.environment = env; sun.color.copy(sunLight.color); sun.intensity = sunLight.intensity; fill.intensity = 0.9 * api.fill / exposure; pt.copy(sunDir).applyQuaternion(q.clone().invert()); if (pt.angleTo(lastSun) > 0.004 || ++age > 20) { lastSun.copy(pt); age = 0; sun.position.copy(pt).multiplyScalar(4.5); sun.updateMatrixWorld(); sun.shadow.needsUpdate = true; }
+      const k = 1 / exposure, up = sys ? (sys.power() ? 1 : 0) : 1; lit += (up - lit) * 0.12; for (const s of screens) s.mat.color.setScalar((s.page === 'hud' ? 2.2 : 0.62) * k * lit);
+      const day = Math.min(1, 1.2 / exposure), e = (0.05 * day + 0.16 * (sys ? sys.panel * lit : 0.5) * (1 - 0.55 * day)) / Math.min(exposure, 3) * 1.6; for (const m of glow) m.emissive.setRGB(e, e * 0.96, e * 0.88); fill.intensity += (sys ? sys.dome * lit : 0) * 0.9 / exposure;
     },
-    // where along its slot (0..1) the finger is pointing
-    along(L, x, y) { aim(x, y); if (!ray.ray.intersectPlane(L.plane, pt)) return null; const ab = L.b.clone().sub(L.a); return THREE.MathUtils.clamp(pt.sub(L.a).dot(ab) / ab.lengthSq(), 0, 1); },
-    where(id, t) { camera.updateMatrixWorld(); return px(levers.find(l => l.c.id === id), t); },     // used by the tests
-    handleAt(id) { const L = levers.find(l => l.c.id === id); return L.handle.position.clone().sub(L.a).length() / L.a.distanceTo(L.b); },
-    // move every handle to match the real settings
-    sync() { for (const L of levers) L.handle.position.lerpVectors(L.a, L.b, L.c.get()); },
+    look(yaw, pitch, seat = 0, zoom = 1, sway) { const at = (api.seats[seat] || api.seats[0]).at; camera.position.set(at[0] + (sway ? sway[0] : 0), at[1] + (sway ? sway[1] : 0), at[2] + (sway ? sway[2] : 0)); camera.rotation.set(pitch, yaw, 0); const f = 2 * Math.atan(Math.tan(base * DEG / 2) / zoom) / DEG; if (Math.abs(f - camera.fov) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } },
+    resize(aspect) { camera.aspect = aspect; camera.fov = base = 62; camera.updateProjectionMatrix(); },
+    // the switch under the finger
+    find(x, y) {
+      if (!SW.length) return null; camera.updateMatrixWorld(); const d = new THREE.Vector3(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2, 0.5).unproject(camera).sub(camera.position).normalize(); let best = null, bs = 1.35;
+      for (const w of SW) { pt.copy(w.c3).sub(camera.position); const t = pt.dot(d); if (t < 0.08) continue; if (w.pane && t < 0) continue; const off = Math.sqrt(Math.max(0, pt.lengthSq() - t * t)), sc = off / (w.r + t * 0.013) + t * 0.12 + (w.pane ? 0.3 : 0); if (sc < bs) { bs = sc; best = w; } } return best;
+    },
+    // move it: a tap flips, steps or presses; dragging turns a knob. gives back what to say
+    flip(w, drag) {
+      let v = w.v, dir = 1; if (w.k === 't') v = w.v > 0.5 ? 0 : 1; else if (w.k === 'c') { const i = w.v0i = ((w.v0i ?? Math.max(0, w.v.indexOf ? 0 : w.vals ? w.vals.indexOf(w.v) : 0)) + 1); const V = w.list || [0, 1]; v = V[i % V.length]; }
+      else if (w.k === 'a') { dir = drag || 1; const step = drag !== undefined ? Math.max(w.step, (w.hi - w.lo) / 60) * drag : w.hi - w.lo <= 6 && w.step >= 0.5 ? w.step : (w.hi - w.lo) / 5; v = w.v + step; if (v > w.hi + 1e-6) v = drag !== undefined && !w.wrap ? w.hi : w.lo; if (v < w.lo - 1e-6) v = w.wrap ? w.hi : w.lo; }
+      else { press.push({ w, t: 0.22 }); w.v = 1; }
+      if (w.k !== 'm') w.v = v; const say = w.role && sys ? sys.write(w.role, w.k === 'm' ? 1 : v, w, dir) : null; for (const q of SW) if (q !== w && q.role && q.role === w.role && q.k === w.k && q.k !== 'm') q.v = w.v;
+      return say || w.label + (w.k === 't' ? (w.v > 0.5 ? ': on' : ': off') : w.k === 'a' ? ': ' + (w.hi - w.lo > 6 ? Math.round(w.v) : Math.round((w.v - w.lo) / (w.hi - w.lo) * 100) + '%') : w.k === 'c' ? ': position ' + ((w.v0i % (w.list || [0, 1]).length) + 1) : '');
+    },
+    get switches() { return SW; }, spot(w) { camera.updateMatrixWorld(); pt.copy(w.c3).project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight, pt.z]; },
+    work(dt) {
+      for (const p of press) { p.t -= dt; if (p.t <= 0) p.w.v = 0; } press = press.filter(p => p.t > 0); let ch = false; const e = 1 - Math.exp(-dt * 22);
+      const air = val.winL + val.winR * 3 + val.doorL * 7 + val.doorR * 11, moved = air !== airWas; airWas = air;
+      for (const w of SW) { const to = +w.v || 0; if (w.now === to && !(moved && w.mv.some(q => q.on))) continue; w.now = Number.isFinite(w.now) && Math.abs(to - w.now) > 1e-3 * ((w.hi - w.lo) || 1) ? w.now + (to - w.now) * e : to; for (const q of w.mv) { place(q.an, { ...val, v: w.now, 0: 0 }, m); m.toArray(tab, q.row * 16); } ch = true; } if (ch) table.needsUpdate = true;
+    },
+    // the lever closest to the finger, if it is close enough
+    pick(x, y) { camera.updateMatrixWorld(); let best = null, bd = Math.max(40, innerHeight * 0.055); for (const L of Object.values(levers)) { const [d] = nearest(L, x, y); if (d < bd) { bd = d; best = L; } } return best; },
+    along(L, x, y) { camera.updateMatrixWorld(); return nearest(L, x, y)[1]; },
+    where(i, t) { camera.updateMatrixWorld(); return levers[i] ? px(levers[i], t) : null; },
+    handleAt(i) { return controls.find(c => c.id === i).get(); },
+    // move the stick, levers and needles. v: live figures
+    sync(v) { Object.assign(val, v); for (const c of controls) val[c.id] = chv(c, c.get()); if (!ready) return; for (const p of parts) { let k = ''; for (const r of p.an) k += Math.round((val[r.ch] || 0) * (r.ch === 'hdg' || r.ch === 'roll' || r.ch === 'pitch' ? 20 : 400)) + ','; if (k !== p.key) { p.key = k; place(p.an, val, p.g.matrix); p.g.matrixWorldNeedsUpdate = true; } } },
+    // redraw one screen at a time, so no frame has to draw them all
+    page(d) { const L = screens.filter(s => s.own); if (!ready || !L.length) return; const H = L.find(s => s.page === 'hud'), R = L.filter(s => s !== H), one = s => { s.g.setTransform(1, 0, 0, 1, 0, 0); PAGES[s.page](s.g, s.c.width, s.c.height, d, s.q); s.t.needsUpdate = true; }; if (H && turn % 2 === 0) one(H); if (R.length && (turn % 2 || !H)) one(R[(turn >> (H ? 1 : 0)) % R.length]); turn++; },
+    dispose() { gone = true; for (const s of screens) { s.t.dispose(); s.mat.dispose(); } if (sun.shadow.map) sun.shadow.map.dispose(); if (table) table.dispose(); dropModel(file); },
   };
-}
-
-// Draw the two cockpit screens. d: speed kt, alt ft, vs ft/min, heading, pitch, bank, and status lines.
-export function drawScreens(screens, d) {
-  const [{ g, t }, sys] = screens, W = 320, H = 256;
-  g.save(); g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  g.translate(W / 2, H / 2); g.rotate(-d.bank * DEG); g.translate(0, d.pitch * 4);
-  g.fillStyle = '#2f7fd0'; g.fillRect(-400, -800, 800, 800); g.fillStyle = '#8a5a2b'; g.fillRect(-400, 0, 800, 800);
-  g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 2; g.font = '600 13px sans-serif'; g.textAlign = 'center';
-  g.beginPath(); g.moveTo(-400, 0); g.lineTo(400, 0);
-  for (let p = -30; p <= 30; p += 10) if (p) { g.moveTo(-28, -p * 4); g.lineTo(28, -p * 4); g.fillText(Math.abs(p), 44, -p * 4 + 5); }
-  g.stroke(); g.restore();
-  g.fillStyle = '#ffd400'; g.fillRect(W / 2 - 60, H / 2 - 2, 40, 4); g.fillRect(W / 2 + 20, H / 2 - 2, 40, 4); g.fillRect(W / 2 - 3, H / 2 - 3, 6, 6);
-  g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 76, H); g.fillRect(W - 86, 0, 86, H); g.fillRect(76, H - 34, W - 162, 34);
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '600 13px sans-serif'; g.fillText('SPEED', 38, 22); g.fillText('HEIGHT', W - 43, 22); g.fillText('CLIMB', W - 43, H - 50);
-  g.font = '700 30px sans-serif'; g.fillText(d.speed, 38, H / 2 + 10); g.font = '700 24px sans-serif'; g.fillText(d.alt, W - 43, H / 2 + 8);
-  g.font = '700 17px sans-serif'; g.fillText(d.vs, W - 43, H - 28); g.font = '700 22px sans-serif'; g.fillText(d.heading + '°', W / 2 - 5, H - 9);
-  t.needsUpdate = true;
-  const s = sys.g; s.fillStyle = '#0b0f14'; s.fillRect(0, 0, W, H); s.textAlign = 'left';
-  d.lines.forEach(([k, v, warn], i) => { s.font = '600 16px sans-serif'; s.fillStyle = '#8fa3b8'; s.fillText(k, 14, 34 + i * 38); s.font = '700 22px sans-serif'; s.fillStyle = warn ? '#ff9b3d' : '#7dff9a'; s.fillText(v, 140, 36 + i * 38); });
-  sys.t.needsUpdate = true;
+  return api;
 }

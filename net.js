@@ -12,20 +12,21 @@ export const ONLINE = null;
 
 const PLANE_ID = /^[a-z0-9]{2,8}$/;
 // What one player tells the others. Kept small: position, speed, attitude, engine, wheels, type.
-function pack(s, plane) {
+function pack(s, plane, sky, walk) {
   const r = (x, k) => Math.round(x * k) / k;
   return { f: [r(s.p[0], 10), r(s.p[1], 10), r(s.p[2], 10), r(s.v[0], 10), r(s.v[1], 10), r(s.v[2], 10), r(s.q[0], 1e4), r(s.q[1], 1e4), r(s.q[2], 1e4), r(s.q[3], 1e4)],
-    thr: r(s.thr, 100), gear: s.gear > 0.5 ? 1 : 0, down: s.crashed ? 1 : 0, plane };
+    thr: r(s.thr, 100), gear: s.gear > 0.5 ? 1 : 0, down: s.crashed ? 1 : 0, plane, ...(walk ? { w: walk } : {}), ...(sky && sky.at ? { wx: sky.id, wt: sky.at } : {}) };
 }
 // Whatever arrives is checked before use: another player's page could send anything.
 function read(d, at) {
   if (!d || !Array.isArray(d.f) || d.f.length !== 10 || !d.f.every(x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6)) return null;
-  return { f: d.f, at, thr: typeof d.thr === 'number' ? Math.min(1, Math.max(0, d.thr)) : 0.5, gear: d.gear === 0 ? 0 : 1, down: d.down === 1, plane: typeof d.plane === 'string' && PLANE_ID.test(d.plane) ? d.plane : 'c172' };
+  const w = Array.isArray(d.w) && d.w.length === 5 && d.w.every(x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6) ? [d.w[0], d.w[1], d.w[2], d.w[3], Math.max(-6, Math.min(6, d.w[4]))] : null;
+  return { f: d.f, at, w, thr: typeof d.thr === 'number' ? Math.min(1, Math.max(0, d.thr)) : 0.5, gear: d.gear === 0 ? 0 : 1, down: d.down === 1, plane: typeof d.plane === 'string' && PLANE_ID.test(d.plane) ? d.plane : 'c172', wx: typeof d.wx === 'string' && PLANE_ID.test(d.wx) ? d.wx : '', wt: typeof d.wt === 'number' && d.wt > 0 && d.wt < 1e11 ? d.wt : 0 };
 }
 
 export function startNet(getState, onChange) {
   const net = { peers: new Map(), online: false, via: null };   // peer label -> last report
-  const quiet = () => {}, mine = () => { const g = getState(); return pack(g.s, g.plane); };
+  const quiet = () => {}, mine = () => { const g = getState(); return pack(g.s, g.plane, g.sky, g.walk); };
 
   const c = window.claude;
   if (c && typeof c.use === 'function') {

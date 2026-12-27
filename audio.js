@@ -1,0 +1,47 @@
+// Real recordings (from the FlightGear aircraft), mixed live from what the plane is doing.
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const LOOPS = ['prop-idle', 'prop', 'horn', 'roll', 'wind', 'jet-idle', 'jet-roar', 'jet-deep', 'burner', 'in-jet', 'in-burner', 'in-whine', 'fan', 'fan-roar', 'gear', 'flaps', 'rumble', 'buffet', 'rain', 'rain-glass', 'grass', 'gyro', 'breath', 'outside', 'brake', 'vents'], SHOTS = ['door-open', 'door-shut', 'win-open', 'win-shut', 'prop-start', 'prop-stop', 'touch-grass', 'lever', 'ap-off', 'uplock', 'detent', 'pullup', 'altitude', 'retard', 'v1', 'chime', 'bump', 'jet-start', 'jet-stop', 'step0', 'step1', 'step2', 'step3', 'step-grass0', 'step-grass1', 'thunder1', 'thunder2', 'thunder3', 'screech', 'touch', 'ignite', 'boom', 'crash', 'splash', 'lock', 'click'];
+export function makeAudio(loopLen) {
+  let ctx = null, out = null, low = null, on = true; const L = {}, S = {};
+  async function wake() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ctx = new AC(); if (ctx.state === 'suspended') ctx.resume();
+    out = ctx.createGain(); out.gain.value = on ? 0.8 : 0; const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 6; low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 18000; low.connect(lim); lim.connect(out); out.connect(ctx.destination);
+    const get = async n => new Promise(async (ok, no) => { try { const b = await (await fetch('s/' + n + '.mp3')).arrayBuffer(); ctx.decodeAudioData(b, ok, no); } catch (e) { no(e); } });
+    for (const n of LOOPS) get(n).then(b => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.loop = true; s.loopStart = 0.15; s.loopEnd = 0.15 + loopLen[n]; g.gain.value = 0; s.connect(g); g.connect(low); s.start(0, 0.15); L[n] = { s, g }; }).catch(() => {});
+    for (const n of SHOTS) get(n).then(b => { S[n] = b; }).catch(() => {});
+  }
+  for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, wake, { passive: true });
+  const loop = (n, vol, rate = 1) => { const l = L[n]; if (!l) return; const t = ctx.currentTime; l.g.gain.setTargetAtTime(vol, t, 0.08); l.s.playbackRate.setTargetAtTime(clamp(rate, 0.3, 3), t, 0.08); };
+  function shot(n, vol = 1, rate = 1) { if (!ctx || !S[n]) return; const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = S[n]; s.playbackRate.value = rate; g.gain.value = vol; s.connect(g); g.connect(low); s.start(); }
+  const was = { down: 0, burn: 0, mach: 0, crash: null, gear: 1, flap: 0, t: 0 };
+  // inside: sitting in the cockpit. side: -1 = camera ahead of the plane, 1 = behind it. dist = metres to the camera
+  function update(s, P, inside, side, dist, dt, X) {
+    if (!ctx || !low) return; const quiet = s.crashed ? 0 : 1, sp = s.ias, near = inside ? 1 : clamp(30 / Math.max(dist, 12), 0.15, 1.3), k = quiet * near, thr = s.thr; low.frequency.setTargetAtTime(inside ? 3800 : 17000, ctx.currentTime, 0.1); was.t += dt;
+    const prop = P.kind === 'prop', air = P.kind === 'airliner', ft = P.kind === 'fighter', behind = 0.55 + 0.45 * (side * 0.5 + 0.5), ahead = 0.55 + 0.45 * (0.5 - side * 0.5);
+    loop('prop-idle', prop ? k * (1 - smooth(0.12, 0.45, thr)) * 0.8 : 0, 0.85 + thr * 0.7); loop('prop', prop ? k * smooth(0.08, 0.4, thr) * (0.55 + 0.45 * thr) : 0, 0.62 + thr * 0.42 + sp * 0.0012);
+    const b = ft ? s.burner || 0 : 0;
+    loop('jet-idle', ft && !inside ? k * 0.55 * ahead * (1 - 0.5 * thr) : 0, 0.92 + thr * 0.55); loop('jet-roar', ft && !inside ? k * smooth(0.15, 0.85, thr) * behind * 0.9 : 0, 0.75 + thr * 0.4); loop('jet-deep', ft && !inside ? k * thr * thr * behind * 0.7 : 0, 0.8 + thr * 0.35); loop('burner', !inside ? k * smooth(0, 0.3, b) * behind * 1.15 : 0, 0.96 + 0.06 * b);
+    loop('in-jet', ft && inside ? quiet * (0.35 + 0.4 * thr) : 0, 0.85 + thr * 0.35); loop('in-whine', ft && inside ? quiet * 0.12 * (0.4 + thr) : 0, 0.7 + thr * 0.5); loop('in-burner', inside ? quiet * smooth(0, 0.3, b) * 0.8 : 0);
+    loop('fan', air ? k * (inside ? 0.18 : 0.75 * ahead) * (0.45 + 0.55 * thr) : 0, 0.55 + thr * 0.6); loop('fan-roar', air ? k * (inside ? 0.3 : behind) * (0.2 + 0.8 * thr) : 0, 0.7 + thr * 0.45);
+    loop('wind', quiet * (inside ? 0.55 : 0.28) * smooth(25, 230, sp) * (1 + 0.5 * (s.spoil || 0) + (P.fixedGear ? 0 : 0.35 * s.gear)), 0.75 + sp / 420); const roll = Math.hypot(s.v[0], s.v[2]), dn = s.wheelsDown ? 1 : 0, nr = inside ? 1 : near; loop('grass', dn && !X.paved ? quiet * smooth(0.6, 22, roll) * 0.9 * nr : 0, 0.7 + roll / 60); loop('roll', s.wheelsDown && X.paved ? quiet * smooth(1, 55, Math.hypot(s.v[0], s.v[2])) * 0.7 * (inside ? 1 : near) : 0, 0.6 + Math.hypot(s.v[0], s.v[2]) / 80);
+    loop('horn', prop && s.stall !== undefined && !s.wheelsDown && s.alphaK > 0.86 ? quiet * 0.4 : 0); loop('buffet', !prop && s.stall > 0.1 && !s.wheelsDown ? quiet * 0.7 * smooth(0.1, 0.6, s.stall) : ft && s.g > 6.5 ? quiet * 0.35 * smooth(6.5, 9, s.g) : 0); loop('rumble', !s.wheelsDown && !prop ? quiet * 0.25 * (inside ? 1 : 0.4) * smooth(120, 330, sp) : 0, 0.9);
+    const gm = !P.fixedGear && s.gear > 0.02 && s.gear < 0.98; loop('gear', gm ? quiet * (inside ? 0.7 : 0.4 * near) : 0); const fm = Math.abs(s.flap - was.flap) > 1e-5 && !P.autoFlap; was.flap = s.flap; loop('flaps', fm ? quiet * (inside ? 0.55 : 0.22 * near) : 0, prop ? 1 : 0.8);
+    // small things: gyros and air vents, the pilot's own breath under g, brakes rubbing, birds and wind on a quiet field
+    const live = X.run > 0.2 ? 1 : 0; loop('gyro', inside && X.power ? 0.10 : 0, prop ? 1 : 1.25); loop('vents', inside && !prop && X.power ? 0.20 : 0, air ? 0.9 : 1.1); loop('breath', inside && ft ? quiet * (0.10 + 0.45 * smooth(2, 7, s.g)) : 0, 0.9 + 0.35 * smooth(2, 7, s.g)); loop('brake', dn && X.brake ? quiet * nr * 0.55 * smooth(0.4, 5, roll) * (1 - smooth(30, 70, roll)) : 0, 0.75 + roll / 45);
+    loop('outside', !inside && s.p[1] < 900 ? 0.5 * (1 - smooth(12, 60, sp)) * (1 - 0.75 * thr) * (1 - X.rain) : 0);
+    for (const [k, o, c] of [['doorL', 'door-open', 'door-shut'], ['doorR', 'door-open', 'door-shut'], ['winL', 'win-open', 'win-shut'], ['winR', 'win-open', 'win-shut']]) { const v = X.sys[k] ? 1 : 0; if (was[k] !== undefined && was[k] !== v) shot(v ? o : c, 0.8 * nr); was[k] = v; }
+    if (was.live !== undefined && was.live !== live) shot(prop ? (live ? 'prop-start' : 'prop-stop') : live ? 'jet-start' : 'jet-stop', 0.8 * nr); was.live = live;
+    if (was.fl !== undefined && was.fl !== X.flaps) shot('lever', inside ? 0.6 : 0); was.fl = X.flaps; if (was.ap && !X.ap) shot('ap-off', inside ? 0.7 : 0.3); was.ap = X.ap; if (ft && inside && (was.want || 0) <= 0.86 && X.want > 0.86) shot('detent', 0.8); was.want = X.want;
+    // the nose wheel coming down, and the joints in the runway under you
+    if (s.on && s.on[0] && !was.nose && was.t > 1 && roll > 8) shot('bump', 0.5 * nr, air ? 0.8 : 1.1); was.nose = s.on ? s.on[0] : 0; was.go = (was.go || 0) + roll * dt; if (dn && X.paved && was.go > 23 + 9 * Math.sin(s.p[2])) { was.go = 0; if (roll > 6) shot('bump', 0.10 * nr * smooth(6, 40, roll), 1.3 + Math.random() * 0.3); }
+    // voices: the airliners call their speeds, the fighters warn you about the ground
+    if (inside && !s.crashed) { const agl = X.agl, vs = s.v[1]; if (air) { if (dn && was.kt < X.vr && X.kt >= X.vr && thr > 0.6) shot('v1', 0.8); if (!dn && s.gear > 0.9 && agl < 9 && (was.agl || 0) >= 9 && vs < 0) shot('retard', 0.8); } if (ft && !dn && was.t > 2.6 && agl > 12 && vs < -25 && agl / -vs < 6) { was.t = 0.2; shot('pullup', 0.8); } else if (ft && !dn && was.t > 6 && agl < 120 && vs < -6 && s.gear < 0.1) { was.t = 1; shot('altitude', 0.7); } was.agl = agl; was.kt = X.kt; }
+    // single sounds
+    if (s.touch && s.touch > 0) { const h = clamp(s.touch / 2.5, 0.2, 1); shot('touch', h * (inside ? 1 : near), air ? 0.7 : 1); if (Math.hypot(s.v[0], s.v[2]) > 18) shot(X.paved ? 'screech' : 'touch-grass', (0.25 + 0.5 * h) * (inside ? 0.6 : near), 0.9 + Math.random() * 0.25); s.touch = 0; }
+    if (b > 0.05 && was.burn <= 0.05) shot('ignite', inside ? 0.5 : near); was.burn = b; if (s.mach > 1.0 && was.mach <= 1.0 && was.t > 5) { shot('boom', inside ? 0.35 : 0.8); was.t = 0; } was.mach = s.mach;
+    if (s.crashed && !was.crash) shot(/water/.test(s.crashed) ? 'splash' : 'crash', 1); was.crash = s.crashed; const gs = s.gear > 0.98 ? 1 : s.gear < 0.02 ? 0 : 0.5; if (gs !== was.gear) { if (!P.fixedGear) shot(gs === 0.5 ? 'uplock' : 'lock', inside ? 0.8 : 0.4 * near); was.gear = gs; }
+  }
+  const weather = (k, inside) => { if (!ctx || !low) return; loop('rain', k * (inside ? 0.35 : 0.8)); loop('rain-glass', inside ? k * 0.75 : 0); };
+  return { shot, weather,  update, shot, wake, set(v) { on = v; if (out) out.gain.setTargetAtTime(v ? 0.8 : 0, ctx.currentTime, 0.05); }, get on() { return on; }, get ready() { return Object.keys(L).length; }, get ctx() { return ctx; } };
+}

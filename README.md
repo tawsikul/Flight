@@ -1,19 +1,13 @@
 # Flight
 
-A flight simulator that runs in the browser. Early build: flight physics and controls first, simple graphics.
+A flight simulator that runs in the browser, on an iPad or a PC.
 
 Play it: https://tawsikul.github.io/Flight/
 
 - Seven aircraft, each flying from its published weight, wing and engine figures: Cessna 172S, Boeing 777-300ER, Airbus A380-800, Airbus A350-900, F-16C, F-22A, F-35A.
-- Two on-screen sticks (left: power and rudder, right: roll and pitch), buttons for gear, spoilers, trim, flaps and brakes, and a status bar.
-- A cockpit view with levers you can grab. They are linked to the buttons outside.
+- Working cockpits, moving landing gear, real recorded sounds, weather, and a pilot who can get out and walk.
+- Fly with friends: open the Friends menu and send them your link.
 
-## Files
+`test_phys.mjs` checks every aircraft against its real stall, take-off and top speeds (`node test_phys.mjs`).
 
-- `planes.js`: the aircraft figures and where they came from.
-- `phys.js`: the flight model. `test_phys.mjs` checks every aircraft against its real stall, take-off and top speeds (`node test_phys.mjs`).
-- `world.js`: the island and its runways.
-- `plane.js`, `cockpit.js`, `game.js`, `index.html`: what you see and touch.
-- `net.js`: other players.
-
-Uses three.js (MIT licence), loaded from cdnjs.
+The aircraft models, cockpits, airport buildings and most sounds come from FlightGear projects under GPL-2.0, and the converted files here stay under the same licence. [CREDITS.md](CREDITS.md) lists every source.
