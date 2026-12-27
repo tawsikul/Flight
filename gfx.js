@@ -202,11 +202,11 @@ export function createView(canvas) {
   const up = pass(`uniform sampler2D t;uniform vec2 px;uniform float k;void main(){vec3 c=texture2D(t,vUv).rgb*4.;c+=(texture2D(t,vUv+px*vec2(1.,0.)).rgb+texture2D(t,vUv-px*vec2(1.,0.)).rgb+texture2D(t,vUv+px*vec2(0.,1.)).rgb+texture2D(t,vUv-px*vec2(0.,1.)).rgb)*2.;c+=texture2D(t,vUv+px).rgb+texture2D(t,vUv-px).rgb+texture2D(t,vUv+px*vec2(1.,-1.)).rgb+texture2D(t,vUv-px*vec2(1.,-1.)).rgb;gl_FragColor=vec4(c/16.*k,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() }, k: { value: 0.85 } });
   up.blending = THREE.AdditiveBlending; up.transparent = true;
   const heat = [0, 1].map(() => new THREE.Vector4(0, 0, 0, 0)), heatDir = [0, 1].map(() => new THREE.Vector2()), heatAt = [1, 1];
-  const vNF = { value: new THREE.Vector2(1, 1000) }, vRay = { value: new THREE.Matrix4() }, tD = { value: null }, FOG = { ao: { value: 0 }, tA: { value: null }, sa: { value: new THREE.Vector2(1, 1) }, tV: { value: null }, sz: { value: new THREE.Vector2(1, 1) }, sc: { value: new THREE.Color() }, ac: { value: new THREE.Color() } };
+  const vSeat = { value: new THREE.Matrix4() }, vNF = { value: new THREE.Vector2(1, 1000) }, vRay = { value: new THREE.Matrix4() }, tD = { value: null }, FOG = { ao: { value: 0 }, tA: { value: null }, sa: { value: new THREE.Vector2(1, 1) }, tV: { value: null }, sz: { value: new THREE.Vector2(1, 1) }, sc: { value: new THREE.Color() }, ac: { value: new THREE.Color() } };
   const makeFilm = fog => pass(`${fog ? '\n#define AIR' : ''}
 uniform sampler2D t,b;uniform float ex,bl,time,wh,asp;uniform vec4 heat[2];uniform vec2 heatDir[2],nf;uniform float heatAt[2];
     #ifdef AIR
-    uniform float drop;
+    uniform float drop;uniform mat4 seat;
     // rain on the window: beads that sit, shrink and are replaced, and a few that run
     vec2 beads(vec2 u,float n,float t){vec2 q=u*n,c=floor(q),f=fract(q)-.5;vec3 h=fract(sin(vec3(dot(c,vec2(12.7,31.1)),dot(c,vec2(26.9,18.3)),dot(c,vec2(41.9,37.2))))*43758.5);float life=fract(t*(.10+.16*h.z)+h.x),on=step(1.-drop*.62,h.y);vec2 e=f-(h.xz-.5)*.5;e.y*=.86;float r=(.10+.20*h.z)*sqrt(1.-life);float d=length(e)/r;return on*step(d,1.)*e/r*pow(max(1.-d*d,0.),.35);}
     vec2 runs(vec2 u,float t){vec2 q=u*vec2(17.,3.);float c=floor(q.x);float h=fract(sin(c*91.7)*43758.5);q.y+=t*(.35+h*.6)+h*9.;q.x+=.18*sin(q.y*5.+h*20.);float r=floor(q.y);float k=fract(sin(dot(vec2(c,r),vec2(12.9,78.2)))*43758.5);vec2 f=fract(q)-.5;vec2 e=f*vec2(1.,3.6);float d=length(e)/.24;vec2 g=step(d,1.)*e/.24;float tr=smoothstep(.16,.0,abs(f.x))*step(0.,f.y)*(.5-f.y)*step(1.-drop*.35,k);return step(1.-drop*.35,k)*g*pow(max(1.-d*d,0.),.35)+vec2(f.x*tr*3.,0.);}
@@ -229,7 +229,7 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp;uniform vec4 heat[2];unifo
       ){vec2 q=d/heat[i].z*3.-heatDir[i]*time*16.;uv+=(vec2(n2(q),n2(q+7.3))-.5)*m*heat[i].z*.28;}}
       float bead=1.;
       #ifdef AIR
-      if(drop>.01&&far(vUv)>.31){vec2 a=vec2(vUv.x*asp,vUv.y),b1=beads(a,10.,time),b2=beads(a+.37,21.,time*1.3),b3=beads(a+.71,43.,time*1.7),b4=runs(a,time),w=b1*.050+b2*.026+b3*.012+b4*.034;uv-=w*vec2(1./asp,1.);vec2 e=b1+b2*.9+b3*.7+b4;bead=clamp(1.-e.y*.42-dot(e,e)*.16,.35,1.5);}      // each bead shows the view upside down, dark on top and bright below
+      if(drop>.01&&far(vUv)>.31){vec3 gd=normalize(mat3(seat)*(ray*vec4(vUv*2.-1.,1.,1.)).xyz);vec2 a=vec2(atan(gd.x,-gd.z)*max(.3,sqrt(1.-gd.y*gd.y)),asin(gd.y))*.95+3.,b1=beads(a,15.,time*.7),b2=beads(a+.37,31.,time),b3=beads(a+.71,62.,time*1.4),b4=runs(a,time),w=b1*.022+b2*.013+b3*.006+b4*.018;vec2 to=uv-w*vec2(1./asp,1.);if(far(to)>.31){uv=to;vec2 e=b1+b2*.9+b3*.7+b4;bead=clamp(1.-e.y*.26-dot(e,e)*.10,.5,1.3);}}      // each bead shows the view upside down, dark on top and bright below
       #endif
       vec3 c=texture2D(t,uv).rgb*bead;if(uv!=vUv&&heat[0].w>0.){vec3 c0=texture2D(t,vUv).rgb;float hot=max(max(c0.r,c0.g),max(c.r,c.g))*ex;c=mix(c,c0,smoothstep(1.2,2.6,hot));}      // the air shimmers, the flame itself does not
       #ifdef AIR
@@ -243,7 +243,7 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp;uniform vec4 heat[2];unifo
       c=mix(c,c*c*(3.-2.*c),.12);
       c=mix(12.92*c,1.055*pow(max(c,vec3(.0031308)),vec3(1./2.4))-.055,step(.0031308,c));
       c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;gl_FragColor=vec4(c,1.);}`,
-    { t: { value: null }, b: { value: null }, ex: { value: 1 }, bl: { value: 0.09 }, time: U.uTime, wh: { value: 1 }, asp: { value: 1 }, heat: { value: heat }, heatDir: { value: heatDir }, heatAt: { value: heatAt }, tD, nf: vNF, ray: vRay, drop, ...FOG }), film0 = makeFilm(false), film1 = makeFilm(true);
+    { t: { value: null }, b: { value: null }, ex: { value: 1 }, bl: { value: 0.09 }, time: U.uTime, wh: { value: 1 }, asp: { value: 1 }, heat: { value: heat }, heatDir: { value: heatDir }, heatAt: { value: heatAt }, tD, nf: vNF, ray: vRay, seat: vSeat, drop, ...FOG }), film0 = makeFilm(false), film1 = makeFilm(true);
 
   // find edges by brightness and blend along them (after Timothy Lottes' FXAA idea)
   const edge = pass(`uniform sampler2D t;uniform vec2 px;uniform float k;float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
@@ -306,21 +306,26 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp;uniform vec4 heat[2];unifo
     const w = innerWidth, h = innerHeight, full = Math.min(devicePixelRatio || 1, 2), r = most() * scale;
     renderer.setPixelRatio(full); renderer.setSize(w, h, false); W = Math.max(2, Math.round(w * r)); H = Math.max(2, Math.round(h * r));
     if (rt) rt.dispose(); for (const m of [...mips, ...ldr, ...vols, ...nooks]) m.dispose();
-    rt = new THREE.WebGLRenderTarget(W, H, { type, samples: W * H > (DESK ? 6e6 : 3.1e6) ? 2 : level.msaa, depthBuffer: true, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter });
-    vols = []; nooks = []; if (level.ao) nooks = [0, 1].map(() => new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type, depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
-    if (level.vol) { const dt = new THREE.DepthTexture(W, H); dt.type = THREE.UnsignedIntType; dt.minFilter = dt.magFilter = THREE.NearestFilter; rt.depthTexture = dt; const k = level.vol[0]; vols = [0, 1, 2].map(i => new THREE.WebGLRenderTarget(Math.ceil(W / k), Math.ceil(H / k), { type, depthBuffer: false, generateMipmaps: false, minFilter: i ? THREE.LinearFilter : THREE.NearestFilter, magFilter: i ? THREE.LinearFilter : THREE.NearestFilter })); seen = false; }
+    rt = new THREE.WebGLRenderTarget(W, H, { type, samples: W * H > (DESK ? 6e6 : 3.1e6) ? 2 : cfg.msaa, depthBuffer: true, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter });
+    vols = []; nooks = []; if (cfg.ao && cfg.vol) nooks = [0, 1].map(() => new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type, depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
+    if (cfg.vol) { const dt = new THREE.DepthTexture(W, H); dt.type = THREE.UnsignedIntType; dt.minFilter = dt.magFilter = THREE.NearestFilter; rt.depthTexture = dt; const k = cfg.vol[0]; vols = [0, 1, 2].map(i => new THREE.WebGLRenderTarget(Math.ceil(W / k), Math.ceil(H / k), { type, depthBuffer: false, generateMipmaps: false, minFilter: i ? THREE.LinearFilter : THREE.NearestFilter, magFilter: i ? THREE.LinearFilter : THREE.NearestFilter })); seen = false; }
     ldr = [0, 1].map(() => new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, generateMipmaps: false }));
     mips = []; let a = W, b = H; for (let i = 0; i < level.bloom; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); mips.push(new THREE.WebGLRenderTarget(a, b, { type, depthBuffer: false, generateMipmaps: false })); }
   }
-  function setLevel(id) { level = LEVELS[id] || LEVELS.high; suns.forEach((l, i) => { l.shadow.mapSize.setScalar(level.sh[i]); if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } l.shadow.needsUpdate = true; }); if (beam) beam.dispose(); beam = level.vol ? beams(level.vol[1], level.vol[2]) : null; U.uQ.value = level.q; fresh(); scale = first(); size(); }
+  // What a slow device gives up, the least visible things first. Each one is tried on the device itself and only kept if it really makes it faster.
+  const GIVE = [{ rest: 2 }, { ao: 0 }, { vol: [4, 4, 4] }, { sh: [2048, 1024, 1024] }, { msaa: 2 }, { k: 0.82 }, { vol: null }, { sh: [1024, 1024, 512] }, { k: 0.66 }];
+  let cfg = LEVELS.high, given = [], rest = 1;
+  function apply() { cfg = Object.assign({ k: 1, rest: 1 }, level, ...given.map(i => GIVE[i])); rest = cfg.rest; suns.forEach((l, i) => { if (l.shadow.mapSize.x === cfg.sh[i] && l.shadow.map) return; l.shadow.mapSize.setScalar(cfg.sh[i]); if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } l.shadow.needsUpdate = true; for (const v of last) v.x = 1e9; }); if (beam) beam.dispose(); beam = cfg.vol ? beams(cfg.vol[1], cfg.vol[2]) : null; U.uQ.value = level.q; scale = first() * cfg.k; size(); }
+  function setLevel(id, had) { level = LEVELS[id] || LEVELS.high; given = Array.isArray(had) ? had.filter(i => Number.isInteger(i) && GIVE[i]) : []; fresh(); apply(); }
 
   // place the shadow rings: around the plane, around the camera, and far around it
-  const tmp = new THREE.Vector3(), lx = new THREE.Vector3(), ly = new THREE.Vector3(), radii = [30, 320, 2600]; let tick = 0; const last = [0, 1, 2].map(() => new THREE.Vector3(1e9, 0, 0));
+  const tmp = new THREE.Vector3(), lx = new THREE.Vector3(), ly = new THREE.Vector3(), radii = [30, 320, 2600]; let tick = 0; const slide = new THREE.Matrix4(), base0 = new THREE.Matrix4(), last = [0, 1, 2].map(() => new THREE.Vector3(1e9, 0, 0));
   function shadows(focus, focusR, cam) {
     tick++; radii[0] = focusR; const D = U.uSunDir.value; lx.set(D.z, 0, -D.x).normalize(); ly.crossVectors(D, lx);
     suns.forEach((l, i) => {
       const R = radii[i], c = i ? cam : focus; if (i) { cam.getWorldDirection; }
       tmp.copy(i ? cam : focus); if (i) tmp.addScaledVector(ahead, R * 0.55);
+      if (!i && rest > 1 && tick % rest && l.shadow.map && last[0].distanceTo(focus) < 40) { slide.makeTranslation(last[0].x - focus.x, last[0].y - focus.y, last[0].z - focus.z); l.shadow.matrix.copy(base0).multiply(slide); return; }
       if (i === 1 && tick % 4 && last[1].distanceTo(tmp) < 24) return; if (i === 2 && tick % 12 !== 7 && last[2].distanceTo(tmp) < 500) return;      // never both in one frame
       last[i].copy(tmp);
       // move in whole shadow pixels, so edges do not crawl
@@ -341,14 +346,14 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp;uniform vec4 heat[2];unifo
   function render(cam, over, focus, focusR) {
     const gl = renderer.getContext(); renderer.info.reset(); ahead.set(0, 0, -1).applyQuaternion(cam.quaternion); ahead.y = 0; ahead.normalize();
     if (!off.shadows) shadows(focus, focusR, cam.position); if (over && (over !== seat || seatN++ % 120 === 0)) { if (over !== seat) sortSeat(over); else over.scene.traverse(q => { if (q.isMesh && q.material.transparent && q.renderOrder < 1e9) q.layers.set(2); }); }
-    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; jobs = [[suns, scene, cam]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } renderer.setRenderTarget(dot); renderer.render(pre, qc);
+    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; jobs = [[suns, scene, cam]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (newRing) base0.copy(suns[0].shadow.matrix);
     renderer.setRenderTarget(rt); renderer.setClearColor(0, 1); renderer.clear();
     if (over) { gl.depthRange(0, 0.019); part(over.scene, over.camera, true); }      // the cockpit first, so nothing is worked out behind it
     gl.depthRange(0.02, 1); part(scene, cam, !!over);
     if (over) { gl.depthRange(0, 0.019); over.camera.layers.set(2); part(over.scene, over.camera, false); over.camera.layers.set(0); }
     gl.depthRange(0, 1); scene.matrixWorldAutoUpdate = true;
     { const f = renderer.properties.get(rt).__webglMultisampledFramebuffer; if (f) { renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, f); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]); renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null); } }      // the rough copy is done with
-    const fog = !off.air && air(cam), film = fog ? film1 : film0; down.uniforms.fog.value = 0;
+    if (over) vSeat.value.copy(over.camera.matrixWorld); const fog = !off.air && air(cam), film = fog ? film1 : film0; down.uniforms.fog.value = 0;
     down.uniforms.ex.value = exposure; film.uniforms.ex.value = exposure; film.uniforms.asp.value = W / H;
     let src = rt; mips.forEach((m, i) => { down.uniforms.t.value = src.texture; down.uniforms.first.value = i ? 0 : 1; down.uniforms.fog.value = !i && fog ? 1 : 0; down.uniforms.px.value.set(1 / src.width, 1 / src.height); blit(down, m); src = m; });
     for (let i = mips.length - 1; i > 0; i--) { up.uniforms.t.value = mips[i].texture; up.uniforms.px.value.set(1 / mips[i].width, 1 / mips[i].height); blit(up, mips[i - 1]); }
@@ -356,22 +361,22 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp;uniform vec4 heat[2];unifo
     edge.uniforms.t.value = ldr[0].texture; edge.uniforms.px.value.set(1 / W, 1 / H); { const same = W >= Math.round(innerWidth * Math.min(devicePixelRatio || 1, 2)) - 1; edge.uniforms.k.value = same ? 0.6 : 0; blit(edge, same ? null : ldr[1]); if (same) return; }      // already full size: sharpen in the same go and skip a pass
     grow.uniforms.t.value = ldr[1].texture; grow.uniforms.sz.value.set(W, H); blit(grow, null);
   }
-  // If frames come slowly, try a smaller picture. If that does not make them faster, the device is
-  // holding the frame rate itself (battery saver does this), so go straight back to the sharp picture.
-  // A fast screen (90, 120, 144 times a second) is used too: High gives up a little sharpness for it if that really helps.
-  let list = [], sum = 0, warm = 2, trial = null, climb = null, held = 0, good = 0, top = 1, frame = 1 / 60, screen = 1 / 60;
-  const setScale = v => { scale = v; size(); }, fresh = () => { warm = 2; list = []; sum = 0; trial = climb = null; held = good = 0; top = 1; };
+  // The speed watcher. If frames come slowly it gives something up from the list above, looks whether that helped, and takes it back if not.
+  // When there is time to spare it tries to bring things back. What a device needs is remembered for next time.
+  let list = [], sum = 0, warm = 2, test = null, climb = null, tried = new Set(), good = 0, calm = 0, top = 1, frame = 1 / 60, screen = 1 / 60, onTune = null;
+  const setScale = v => { scale = v; size(); }, fresh = () => { warm = 2; list = []; sum = 0; test = climb = null; tried = new Set(); good = calm = 0; top = 1; }, keep_ = () => { if (onTune) onTune([...given]); };
   function pace(dt) {
-    if (dt > 0.25) { list = []; sum = 0; return; } list.push(dt); sum += dt; if (sum < 2) return;
-    list.sort((a, b) => a - b); const f = frame = list[list.length >> 1], quick = list[list.length * 0.2 | 0]; list = []; sum = 0;
+    if (dt > 0.4) { list = []; sum = 0; return; } list.push(dt); sum += dt; if (sum < 1.3 || list.length < 9) return;
+    list.sort((a, b) => a - b); const f = frame = list[list.length >> 1], quick = list[list.length * 0.2 | 0], slow = list[list.length * 0.85 | 0]; list = []; sum = 0;
     if (quick < screen * 0.93) screen = Math.max(1 / 144, quick);
     if (warm > 0) { warm--; return; }
-    if (trial) { const t = trial; trial = null; if (f > t.f * 0.92) { setScale(t.scale); held = t.f; return; } top = Math.max(scale, t.scale * 0.97); if (f > 1 / 40 && scale > 0.63) { trial = { f, scale }; setScale(Math.min(scale, 0.62)); } return; }
-    if (climb) { const t = climb; climb = null; if (f > t.f * 1.1) { setScale(t.scale); top = t.scale; return; } }
-    const goal = level.q > 1 ? Math.min(screen, 1 / 60) : 1 / 60;
-    if (f > 1 / 47 && f > held * 1.25 && scale > level.min * first() + 0.01) { trial = { f, scale }; setScale(level.min * first()); good = 0; }
-    else if (goal < 1 / 70 && f > goal * 1.3 && f > held * 1.25 && scale > 0.85 * first()) { trial = { f, scale }; setScale(0.82 * first()); good = 0; }
-    else if (f < goal * 1.08 && scale < top - 0.01) { if (++good > 2) { good = 0; climb = { f, scale }; setScale(Math.min(top, scale + 0.06)); } } else good = 0;
+    if (test) { const t = test; test = null; if (f > t.f * 0.95) { given = given.filter(i => i !== t.i); tried.add(t.i); apply(); warm = 1; } else keep_(); return; }
+    if (climb) { const t = climb; climb = null; if (t.i !== undefined) { if (f > t.f * 1.07) { given.push(t.i); apply(); warm = 1; calm = -40; } else keep_(); return; } if (f > t.f * 1.1) { setScale(t.scale); top = t.scale; return; } }
+    // a device that saves its battery shows exactly 30 frames a second: that is a lock, not a lack of speed
+    const lock = slow / quick < 1.08 && Math.abs(f - 1 / 30) < 0.0014, goal = level.q > 1 ? Math.min(screen, 1 / 60) : 1 / 60;
+    if (f > (goal < 1 / 70 ? goal * 1.3 : 1 / 47) && !lock) { good = calm = 0; const i = GIVE.findIndex((g, k) => !tried.has(k) && !given.includes(k) && !(g.ao === 0 && !cfg.ao) && !(g.vol && !cfg.vol) && !(g.msaa && cfg.msaa <= g.msaa) && !(goal < 1 / 70 && f < 1 / 55 && k > 5)); if (i >= 0) { test = { i, f }; given.push(i); apply(); warm = Math.max(warm, 1); } return; }
+    if (f < goal * 1.08 && !given.length && scale < top - 0.01) { if (++good > 3) { good = 0; climb = { f, scale }; setScale(Math.min(top, scale + 0.06)); } return; } good = 0;
+    if (given.length && (f < goal * 1.08 || lock) && ++calm > 14) { calm = 0; const i = given[given.length - 1]; climb = { i, f }; given = given.slice(0, -1); apply(); warm = 1; }
   }
-  return { renderer, scene, suns, NOISE, HGT, setTime, setLevel, size, render, pace, heat, heatDir, heatAt, get level() { return level; }, get time() { return time; }, get exposure() { return exposure; }, get scale() { return scale; }, get info() { return { w: W, h: H, fps: Math.round(1 / frame) }; }, setScale, fresh, off, LEVELS, setSky, fogC, drop };
+  return { renderer, scene, suns, NOISE, HGT, setTime, setLevel, size, render, pace, heat, heatDir, heatAt, get level() { return level; }, get time() { return time; }, get exposure() { return exposure; }, get scale() { return scale; }, get info() { return { w: W, h: H, fps: Math.round(1 / frame) }; }, setScale, fresh, off, LEVELS, get given() { return given; }, get rest() { return rest; }, set onTune(f) { onTune = f; }, setSky, fogC, drop };
 }

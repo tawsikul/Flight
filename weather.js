@@ -76,7 +76,7 @@ export function makeWeather(gfx, terrain, env, audio) {
     const kind = snowNow > 0.4 && !W.rain ? 1 : 0, fall = kind ? 1.3 : 8.5, wd = env.wind([cam.position.x, cam.position.y, cam.position.z], clock); cv.copy(cam.position).sub(lastC); lastC.copy(cam.position); const jump = cv.length() > 40 || !had || dt <= 0; had = true;
     const D = [wd[0] * dt, -fall * dt, wd[2] * dt]; for (let i = 0; i < 3; i++) { off[i] += (D[i] - (jump ? 0 : cv.getComponent(i))) / BOX; off[i] -= Math.floor(off[i]); } uOff.value.set(off[0], off[1], off[2]); const shut = kind ? 0.006 : 0.02, lim = 2.2; uRun.value.set(wd[0] - vel[0], -fall - vel[1], wd[2] - vel[2]).multiplyScalar(shut); if (uRun.value.length() > lim) uRun.value.setLength(lim);
     uKind.value = kind; uAmt.value = Math.min(1, fallNow * 1.6); uIn.value = inside ? 1.6 : 0.3; drops.visible = fallNow > 0.02; fg.instanceCount = Math.round((N[Object.keys(N).find(n => gfx.level === gfx.LEVELS[n])] || 2600) * clamp(0.25 + fallNow * 0.75, 0, 1));
-    gfx.drop.value = inside && !kind ? fallNow : 0;
+    gfx.drop.value = inside && !kind ? fallNow * (1 - 0.6 * smooth(25, 95, Math.hypot(vel[0], vel[1], vel[2]))) : 0;      // the wind clears the window as you speed up
     // lightning now and then, thunder when the sound gets here
     if (W.bolt && !above && (next -= dt) < 0) { next = 5 + Math.random() * 11; strike(cam); } if (flash > 0) flash = Math.max(0, flash - dt * 2.6); bolt.visible = flash > 0.55 || (flash > 0.25 && flash < 0.4); U.uFogC.value.copy(gfx.fogC).multiplyScalar(1 + flash * 0.9);
     for (let i = claps.length - 1; i >= 0; i--) if ((claps[i][0] -= dt) < 0) { audio.shot('thunder' + claps[i][2], claps[i][1], 0.85 + Math.random() * 0.25); claps.splice(i, 1); }

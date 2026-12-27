@@ -51,7 +51,7 @@ function liftCurve(a, CL0, CLa, CLmax, CLmaxNeg) {
 
 export function newState(P) {
   return { P, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], thr: 0, flap: 0, gear: 1, spoil: 0, el: 0, ail: 0, rud: 0,
-    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0 };
+    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0, dmg: [0, 0, 0, 0], fall: false, again: false };      // dmg: left wing, right wing, tail, engine, from 0 (whole) to 1 (gone)
 }
 
 // Put the plane at x,z facing a compass heading (0 = north = -Z, 90 = east = +X).
@@ -95,8 +95,14 @@ function thrust(P, s, V, mach, sigma) {
 //      throttle 0..1, brake 0..1, flaps (position number), gear (1 down, 0 up),
 //      spoilers (0 off, 1 flight, 2 armed for landing), trim -1..1.
 // env: height(x,z) ground or water height, isWater(x,z), paved(x,z).
+// a wreck in the air falls, turning over, until it meets the ground
+function tumble(s, dt, env) {
+  const V = Math.hypot(s.v[0], s.v[1], s.v[2]), k = Math.max(0, 1 - V * 0.0016 * dt); s.v[1] -= GRAV * dt; for (let i = 0; i < 3; i++) { s.v[i] *= k; s.p[i] += s.v[i] * dt; } const [x, y, z, w] = s.q, [a, b, c] = s.w, h = 0.5 * dt;
+  s.q = [x + h * (w * a + y * c - z * b), y + h * (w * b + z * a - x * c), z + h * (w * c + x * b - y * a), w - h * (x * a + y * b + z * c)]; const l = Math.hypot(...s.q); for (let i = 0; i < 4; i++) s.q[i] /= l;
+  const g = env.height(s.p[0], s.p[2]) + s.P.gearH * 0.45; if (s.p[1] < g) { s.p[1] = g; s.again = s.v[1] < -8; s.v = [0, 0, 0]; s.w = [0, 0, 0]; s.fall = false; }
+}
 export function step(s, inp, dt, env) {
-  if (s.crashed) return;
+  if (s.crashed) { if (s.fall) tumble(s, dt, env); return; }
   const P = s.P, q = s.q, m = P.mass, W = m * GRAV;
   s.t += dt;
   const onGround = s.wheelsDown > 0;
@@ -123,11 +129,11 @@ export function step(s, inp, dt, env) {
   const f = s.flap, CL0 = P.CL0 + f * P.dCL0, CLmax = P.CLmaxClean + f * (P.CLmaxLand - P.CLmaxClean);
   const spLift = 1 - 0.45 * s.spoil * (P.kind === 'airliner' ? 1 : 0.3);
   const [CLc, sig] = liftCurve(alpha, CL0, P.CLa, CLmax, 0.75 * P.CLmaxClean);
-  const CL = CLc * spLift;
+  const H = s.dmg, CL = CLc * spLift * (1 - 0.3 * (H[0] + H[1]));
   const sa = Math.sin(alpha), sb = Math.sin(beta);
   const wv = mach <= P.mcrit ? 0 : Math.min(1, ((mach - P.mcrit) / 0.1) ** 2) / (mach > 1.1 ? 1 + 0.6 * (mach - 1.1) : 1);
   const CDa = P.CD0 + P.CDgear * s.gear + P.CDflap * f + 0.06 * s.spoil + P.K * CLc * CLc + P.kwave * wv;
-  const CD = lerp(CDa, P.CD0 + 1.9 * sa * sa, sig) + 0.6 * sb * sb;
+  const CD = lerp(CDa, P.CD0 + 1.9 * sa * sa, sig) + 0.6 * sb * sb + 0.035 * (H[0] + H[1] + H[2]);
 
   const Fb = [0, 0, 0];
   let lift = 0;
@@ -138,7 +144,7 @@ export function step(s, inp, dt, env) {
     Fb[1] += (-wz / n) * lift; Fb[2] += (wy / n) * lift;
     Fb[0] += qd * P.S * P.CYb * beta;
   }
-  Fb[2] -= thrust(P, s, Math.max(-vb[2], 0), mach, A.sigma);
+  Fb[2] -= thrust(P, s, Math.max(-vb[2], 0), mach, A.sigma) * (1 - 0.85 * H[3]);
 
   // ---- what the controls ask for ----
   const pr = -s.w[2], qr = s.w[0], rr = -s.w[1];        // roll right, pitch up, yaw right
@@ -180,9 +186,9 @@ export function step(s, inp, dt, env) {
   const Vs = Math.max(V, P.vmin);
   const qt = P.kind === 'prop' ? 0.5 * rho * (V * V + (s.thr * 14) ** 2) : qd;   // the tail feels the propeller's wind
   const aC = clamp(alpha, -0.7, 0.7);
-  const M = qd * P.S * P.chord * (P.Cm0 + P.Cma * aC + P.Cmq * qr * P.chord / (2 * Vs)) + qt * P.S * P.chord * P.Cme * s.el;
-  const Lr = qd * P.S * P.span * (P.Cla * s.ail * (1 - 0.6 * sig) + P.Clp * (pr - (wd && wd[3] || 0)) * P.span / (2 * Vs) + P.Clb * beta);
-  const N = qd * P.S * P.span * (P.Cnb * beta + P.Cnr * rr * P.span / (2 * Vs) + P.Cna * s.ail) + qt * P.S * P.span * P.Cnd * s.rud;
+  const M = qd * P.S * P.chord * (P.Cm0 + P.Cma * aC + P.Cmq * qr * P.chord / (2 * Vs)) + qt * P.S * P.chord * P.Cme * s.el * (1 - 0.6 * H[2]);
+  const Lr = qd * P.S * P.span * (P.Cla * s.ail * (1 - 0.6 * sig) + P.Clp * (pr - (wd && wd[3] || 0)) * P.span / (2 * Vs) + P.Clb * beta - 0.06 * CL * (H[0] - H[1]));
+  const N = qd * P.S * P.span * (P.Cnb * beta + P.Cnr * rr * P.span / (2 * Vs) + P.Cna * s.ail) + qt * P.S * P.span * P.Cnd * s.rud * (1 - 0.7 * H[2]) - qd * P.S * P.span * 0.004 * (H[0] - H[1]);
   const tq = [M, -N, -Lr];
 
   const F = rot(q, Fb);

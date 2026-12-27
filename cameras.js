@@ -89,7 +89,8 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
     if (cur === 'chase') {
       dir.copy(camDir).applyAxisAngle(Y, -look.yaw); const h = clamp(0.32 + look.pitch * -0.9, -0.2, 1.4);      // dragging swings the camera around the plane
       want.set(-dir.x * E, -dir.y * E + E * h, -dir.z * E); aim.set(s.p[0] + dir.x * D * 1.3, s.p[1] + dir.y * D * 1.3 + D * 0.19, s.p[2] + dir.z * D * 1.3);
-      if (Math.abs(look.yaw) > 0.05 || Math.abs(look.pitch) > 0.05) aim.set(s.p[0], s.p[1], s.p[2]);
+      // while you look around, the view settles on the plane itself: little by little, never in one jump
+      { const m = clamp(Math.hypot(look.yaw, look.pitch) / 0.6, 0, 1), k = m * m * (3 - 2 * m); aim.lerp(v.set(s.p[0], s.p[1], s.p[2]), k); }
     } else {
       flat.set(camDir.x, 0, camDir.z).normalize().applyAxisAngle(Y, -(c.az * DEG + (c.spin || 0) * DEG * t + look.yaw)); const el = clamp(c.el * DEG - look.pitch * 0.9, -0.3, 1.5);
       want.set(-flat.x * Math.cos(el), Math.sin(el), -flat.z * Math.cos(el)).multiplyScalar(E * c.d); aim.set(s.p[0], s.p[1] + p.length * 0.03, s.p[2]);

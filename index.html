@@ -118,7 +118,10 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 body.touchy .stick{display:block}
 #stL{left:calc(max(8px,env(safe-area-inset-left)) + var(--col) + 26px)}#stR{right:calc(max(8px,env(safe-area-inset-right)) + var(--col) + 26px)}
 /* width and margin are both measured against the ring, so the dot stays centred */
-.knob{position:absolute;left:50%;top:50%;width:30%;height:30%;margin:-15%;border-radius:50%;background:rgba(255,255,255,.88);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.knob{position:absolute;left:50%;top:50%;width:34%;height:34%;margin:-17%;border-radius:50%;background:rgba(255,255,255,.88);box-shadow:0 2px 8px rgba(0,0,0,.35);transition:transform .14s ease-out;pointer-events:none}
+.stick.held{z-index:4}.stick.held .knob{transition:none}
+/* a thumb that lands beside the ring still counts */
+.stick::before{content:"";position:absolute;inset:-34px -22px -14px}
 #bStick{position:fixed;left:50%;bottom:calc(var(--bar) + 12px);transform:translateX(-50%);background:var(--glass);border:1px solid var(--warm);border-radius:7px;min-height:var(--btn);padding:4px 16px}
 #bStick[hidden],#feet button[hidden]{display:none}
 #feet{position:fixed;left:50%;bottom:calc(var(--bar) + 12px);transform:translateX(-50%);display:flex;gap:8px;pointer-events:none}#feet button{pointer-events:auto;background:var(--glass);border:1px solid var(--line);border-radius:7px;min-height:var(--btn);padding:4px 16px;white-space:nowrap}#feet button:active{background:rgba(255,255,255,.28)}
