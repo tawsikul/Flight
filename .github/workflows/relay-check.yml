@@ -1,0 +1,13 @@
+name: Relay check
+on:
+  workflow_dispatch:
+  push:
+    paths: ['relay/**', '.github/workflows/relay-check.yml']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save ws && node relay/check.mjs | tee out.txt && echo "::notice title=Relay::$(tr '\n' ' ' < out.txt)"
