@@ -61,7 +61,7 @@ export function makeWeather(gfx, terrain, env, audio) {
     out[0] = -Math.sin(a) * mean * k + gx * g * 0.5; out[1] = gy * g * 0.42 * smooth(3, 60, up); out[2] = Math.cos(a) * mean * k + gz * g * 0.5; out[3] = (Math.sin(q * 1.9 + t * 1.6 + 1.3) + 0.6 * Math.sin(q * 4.3 - t * 2.9)) * g * 0.05 * smooth(3, 40, up); return out;
   };
 
-  const light = () => { const c = above ? 0 : W.cover || 0; gfx.setSky({ cover: c * (W.cover === 1 ? 1 : 0.86), light: above ? 1 : W.light || 1, fog: id === 'fog' ? 1 : 0 }); gfx.setTime(gfx.time); };
+  const light = () => { const c = above ? 0 : W.cover || 0; gfx.setSky({ cover: c * (W.cover === 1 ? 1 : 0.86), light: above ? 1 : W.light || 1, fog: id === 'fog' || W.foggy ? 1 : 0 }); gfx.setTime(gfx.time); };
   function set(n, quick) {
     id = WEATHER[n] ? n : 'fair'; W = WEATHER[id]; above = false; terrain.setPuffs(W.puffs ?? 1); U.uCloudP.value.w = (W.cover || 0) > 0.9 ? 0 : 0.72 * (id === 'cloudy' ? 0.5 : 1); if (quick) { wetNow = W.wet || 0; snowNow = W.snow || 0; fallNow = W.rain || W.snow || 0; murk = W.see ? 3 / W.see : 0; } light();
   }

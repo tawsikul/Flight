@@ -10,6 +10,7 @@ export const U = {
   uSkyTex: { value: null }, uHaze: { value: new THREE.Vector4(7e-5, 1500, 0, 0) },      // haze: thickness at sea level, how fast it thins with height
   uAmbUp: { value: new THREE.Color() }, uAmbDn: { value: new THREE.Color() },      // light from the whole sky, and bounced off the ground
   uFog: { value: new THREE.Vector4(0, 2400, 0, 0) }, uFogC: { value: new THREE.Color(0.5, 0.5, 0.5) },      // weather: how thick the murk is, how high it reaches, its colour
+  uCurve: { value: 0 },         // how the ground falls away with distance on the round Earth (0 on the flat island)
   uFill: { value: 2 },          // how strongly open sky fills the shadows
   uSunH: { value: null },       // for every spot, how high you must be to see the sun over the mountains
   uQ: { value: 2 },             // how much close-up detail to work out: 0 low, 1 medium, 2 high
@@ -35,8 +36,9 @@ vec3 haze(vec3 c,vec3 rel){
 }`;
 const C = THREE.ShaderChunk;
 C.fog_pars_vertex = `#ifdef USE_FOG
- varying vec3 vRel;
+ varying vec3 vRel;uniform float uCurve;
 #endif`;
+C.project_vertex = C.project_vertex.replace('gl_Position = projectionMatrix * mvPosition;', '#ifdef USE_FOG\n { vec3 cR=mvPosition.xyz*mat3(viewMatrix); mvPosition.xyz-=viewMatrix[1].xyz*(uCurve*dot(cR.xz,cR.xz)); }\n#endif\ngl_Position = projectionMatrix * mvPosition;');
 C.fog_vertex = `#ifdef USE_FOG
  vRel=mvPosition.xyz*mat3(viewMatrix);
 #endif`;

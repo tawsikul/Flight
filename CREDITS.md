@@ -18,3 +18,17 @@ The models were converted for the web: joined, thinned, resized and given baked 
 - Rain and thunder: recordings from the F-16 project above (GPL-2.0), cut and levelled for this game
 - Pilots: body, face, hair, clothes and shoes from the MakeHuman project's asset packs, CC0-1.0 (http://www.makehumancommunity.org), read from the data files of the npm package ara3d-data. The flight suit, captain's uniform, helmet, headset, skeleton and movement were made for this game
 - Footsteps: Kenney's RPG audio pack, CC0-1.0 (https://kenney.nl), from the npm package game-sound-effects
+
+## The real Earth (web version)
+
+Loaded piece by piece while you fly; none of it is stored in this folder except the airport list.
+
+- Satellite pictures: Sentinel-2 cloudless, https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024). CC BY-NC-SA 4.0, for non-commercial use.
+- Satellite and air pictures, map drawings and heights are served by VersaTiles, https://versatiles.org. Beyond Sentinel-2, its sharper air pictures come from the open data of national mapping agencies: https://versatiles.org/sources/
+- Heights: Mapterhorn, https://mapterhorn.com (CC BY 4.0; sources at https://mapterhorn.com/attribution).
+- Roads, water, buildings, runways and taxiways: © OpenStreetMap contributors, https://www.openstreetmap.org/copyright (ODbL).
+- Pictures of the United States: U.S. Geological Survey, The National Map (public domain).
+- Airport list (`e/ports.json`): OurAirports, https://ourairports.com/data (public domain).
+- Live weather: airport reports (METAR) from the US National Weather Service, https://aviationweather.gov, and forecasts by Open-Meteo, https://open-meteo.com (CC BY 4.0).
+
+Not for real navigation.

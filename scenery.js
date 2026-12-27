@@ -1,7 +1,7 @@
 // Airports (surfaces, buildings, vehicles, lights), trees and grass.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { U, mod, SOFT, FOG_GLSL } from './gfx.js';
-import { AIRPORTS, PAVED, SIZE, land, onRunway, rng, DEG } from './world.js';
+import { AIRPORTS, PAVED, SIZE, land, onRunway, rng, DEG, swap } from './world.js';
 import { loadModel } from './models.js';
 import { G, HEIGHT_GLSL, pic } from './terrain.js';
 
@@ -10,7 +10,7 @@ const off = (f, u) => ({ polygonOffset: true, polygonOffsetFactor: f, polygonOff
 
 // ---------- tarmac ----------
 // m: a picture in metres with paint in red and tyre rubber in green
-function tarmac(key, m, tint, slabs) {
+export function tarmac(key, m, tint, slabs) {
   return mod(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, map: m || null, ...off(m ? -4 : -3, m ? -40 : -24) }), 'tar' + key, sh => {
     Object.assign(sh.uniforms, G);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;uniform float uWet,uSnow,uTime;float tPaint,tPud,gSn;')
@@ -37,11 +37,11 @@ function tarmac(key, m, tint, slabs) {
         normal=normalize((viewMatrix*vec4(normalize(vec3((f.r-.5)*.5*k*(1.-tPud)+(st.y-.5)*.35*k1*(1.-tPud)+rn.x,1.,(f.g-.5)*.5*k*(1.-tPud)+(st.x-1.)*.18*k1*(1.-tPud)+rn.y)),0.)).xyz);`);
   });
 }
-const paint = (c, o) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, ...off(-6, -60) }); return mod(m, 'paint2', sh => { Object.assign(sh.uniforms, G); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;').replace('#include <map_fragment>', 'vec3 wp=cameraPosition+vRel;diffuseColor.rgb*=.78+.4*texture2D(uDetail,wp.xz/1.9).b;'); }); };
+export const paint = (c, o) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, ...off(-6, -60) }); return mod(m, 'paint2', sh => { Object.assign(sh.uniforms, G); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;').replace('#include <map_fragment>', 'vec3 wp=cameraPosition+vRel;diffuseColor.rgb*=.78+.4*texture2D(uDetail,wp.xz/1.9).b;'); }); };
 
-function runwayPicture(a) {
+export function runwayPicture(a, light) {
   const num = h => String(Math.round(((h % 360) + 360) % 360 / 10) || 36).padStart(2, '0');
-  const big = a.len > 2000, tw = big ? 512 : 256, th = big ? 8192 : 4096, c = document.createElement('canvas'); c.width = tw; c.height = th;
+  const big = a.len > 2000, tw = big && !light ? 512 : 256, th = big && !light ? 8192 : 4096, c = document.createElement('canvas'); c.width = tw; c.height = th;
   const x = c.getContext('2d'), W = a.wid, L = a.len, r = rng(3); x.scale(tw / W, th / L); x.fillStyle = '#000'; x.fillRect(0, 0, W, L);
   // black tyre marks where planes touch down
   x.globalCompositeOperation = 'lighter';
@@ -52,11 +52,11 @@ function runwayPicture(a) {
   const end = (flip, label) => {
     x.save(); if (flip) { x.translate(W, L); x.rotate(Math.PI); }
     const n = big ? 8 : 6, bw = (W - 5) / (n * 2 + 1); for (let i = 0; i < n; i++) x.fillRect(2.5 + (i + (i >= n / 2 ? 0.5 : 0) + 0.25) * bw * 2, L - (big ? 36 : 24), bw, big ? 30 : 18);
-    x.translate(W / 2, L - (big ? 48 : 30)); x.scale(1, 1.9); x.font = `700 ${big ? 14 : 8}px "Barlow Semi Condensed",sans-serif`; x.textAlign = 'center'; x.fillText(label, 0, 0); x.scale(1, 1 / 1.9); x.translate(-W / 2, -(L - (big ? 48 : 30)));
+    x.translate(W / 2, L - (big ? 48 : 30)); x.scale(1, 1.9); x.font = `700 ${big ? 14 : 8}px "Barlow Semi Condensed",sans-serif`; x.textAlign = 'center'; const lt = /[LRC]$/.exec(label), dg = label.replace(/\D/g, ''); if (lt) x.fillText(lt[0], 0, 0); x.fillText(dg, 0, lt ? (big ? -12.6 : -7.4) : 0); x.scale(1, 1 / 1.9); x.translate(-W / 2, -(L - (big ? 48 : 30)));
     if (big) { for (const s of [-1, 1]) { x.fillRect(W / 2 + s * 13.5 - 4.5, L - 460, 9, 60); for (const [d, k] of [[150, 3], [300, 2], [600, 2], [750, 1]]) for (let i = 0; i < k; i++) x.fillRect(W / 2 + s * (10 + i * 3) - 0.9, L - d - 22.5, 1.8, 22.5); } } else for (const s of [-1, 1]) x.fillRect(W / 2 + s * 5 - 1.5, L - 210, 3, 30);
     x.restore();
   };
-  end(false, num(a.hdg)); end(true, num(a.hdg + 180));
+  end(false, a.ids ? a.ids[0] : num(a.hdg)); end(true, a.ids ? a.ids[1] : num(a.hdg + 180));
   const t = new THREE.CanvasTexture(c); t.anisotropy = 16; return t;
 }
 
@@ -89,6 +89,11 @@ function fuse(groups, scene) {
     const m = new THREE.Mesh(g, A.material); m.renderOrder = A.renderOrder; m.castShadow = A.castShadow; m.receiveShadow = A.receiveShadow; m.name = 'port'; m.matrixAutoUpdate = false; scene.add(m);
   }
 }
+// every lamp is at least a pixel or two wide, however far away
+let skin = null; export const lampSkin = () => skin || (skin = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...G, uFog: U.uFog, uFogC: U.uFogC, uCurve: U.uCurve, uH: { value: 800 }, uDark: { value: 0 } },
+    vertexShader: FOG_GLSL + `attribute vec4 c;attribute vec3 d;uniform float uH,uDark,uCurve;varying vec3 v;void main(){vec3 at=(modelMatrix*vec4(position,1.)).xyz;vec2 far=at.xz-cameraPosition.xz;at.y-=uCurve*dot(far,far);vec4 m=viewMatrix*vec4(at,1.);gl_Position=projectionMatrix*m;gl_Position.z-=.0004*gl_Position.w;float z=max(-m.z,1.);vec3 r=cameraPosition-at;float h=length(r.xz);float px=uH*(.32+.05*c.a)/z;gl_PointSize=clamp(px*2.4,2.6,64.);
+      float k=c.a*mix(.45,5.,uDark)*exp(-z/mix(9000.,17000.,uDark))*min(1.,pow(max(px*2.4/2.6,.05),.35));if(dot(d.yz,d.yz)>.1)k*=smoothstep(-.02,.25,dot(normalize(r.xz),d.yz));k*=pow(fogT(at-cameraPosition,cameraPosition.y),.45);v=c.rgb*k;if(d.x>0.)v=mix(vec3(1.,.05,.03),vec3(1.,.95,.88),smoothstep(d.x-.0008,d.x+.0008,atan(r.y,h)))*k;}`,
+    fragmentShader: 'varying vec3 v;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(v*(smoothstep(1.,.0,r)*.35+smoothstep(.45,.1,r)*2.),1.);}' }));
 export async function makeAirports(gfx) {
   const { scene } = gfx, kit = await loadModel('kit'), groups = [], pts = [];
   const asphalt = tarmac('a', null, '.100,.102,.106'), slab = tarmac('s', null, '.245,.24,.228', true), yellow = paint(0xc98a08), white = paint(0xc4c4bd), red = paint(0x9c1f14);
@@ -140,14 +145,14 @@ export async function makeAirports(gfx) {
   // every lamp in one draw: at least a pixel or two wide however far away
   const n = pts.length, P = new Float32Array(n * 3), C = new Float32Array(n * 4), D = new Float32Array(n * 3); pts.forEach((p, i) => { P.set([p[0], p[1], p[2]], i * 3); C.set([...p[3], p[4]], i * 4); D.set([p[5], p[6], p[7]], i * 3); });
   const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(P, 3)); b.setAttribute('c', new THREE.BufferAttribute(C, 4)); b.setAttribute('d', new THREE.BufferAttribute(D, 3));
-  const lamps = new THREE.Points(b, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...G, uFog: U.uFog, uFogC: U.uFogC, uH: { value: 800 }, uDark: { value: 0 } },
-    vertexShader: FOG_GLSL + `attribute vec4 c;attribute vec3 d;uniform float uH,uDark;varying vec3 v;void main(){vec4 m=viewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_Position.z-=.0004*gl_Position.w;float z=max(-m.z,1.);vec3 r=cameraPosition-position;float h=length(r.xz);float px=uH*(.32+.05*c.a)/z;gl_PointSize=clamp(px*2.4,2.6,64.);
-      float k=c.a*mix(.45,5.,uDark)*exp(-z/mix(9000.,17000.,uDark))*min(1.,pow(max(px*2.4/2.6,.05),.35));if(dot(d.yz,d.yz)>.1)k*=smoothstep(-.02,.25,dot(normalize(r.xz),d.yz));k*=pow(fogT(position-cameraPosition,cameraPosition.y),.45);v=c.rgb*k;if(d.x>0.)v=mix(vec3(1.,.05,.03),vec3(1.,.95,.88),smoothstep(d.x-.0008,d.x+.0008,atan(r.y,h)))*k;}`,
-    fragmentShader: 'varying vec3 v;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(v*(smoothstep(1.,.0,r)*.35+smoothstep(.45,.1,r)*2.),1.);}' })); lamps.frustumCulled = false; lamps.renderOrder = 9; scene.add(lamps);
-  return { groups, lamps, update(cam) { groups.forEach((g, i) => { g.visible = Math.hypot(cam.position.x - AIRPORTS[i].x, cam.position.z - AIRPORTS[i].z) < 16000; }); lamps.material.uniforms.uH.value = gfx.renderer.domElement.height * gfx.scale / (2 * Math.tan(cam.fov * DEG / 2)); const e = G.uSunE.value; lamps.material.uniforms.uDark.value = 1 - Math.min(1, (e.r + e.g + e.b) / 5); } };
+  const lamps = new THREE.Points(b, lampSkin()); lamps.frustumCulled = false; lamps.renderOrder = 9; scene.add(lamps); let away = false;
+  return { groups, lamps, show(v) { away = !v; lamps.visible = v; groups.forEach(g => { g.visible = v; }); scene.children.forEach(o => { if (o.name === 'port') o.visible = v; }); },
+    update(cam) { if (!away) groups.forEach((g, i) => { g.visible = Math.hypot(cam.position.x - AIRPORTS[i].x, cam.position.z - AIRPORTS[i].z) < 16000; }); lamps.material.uniforms.uH.value = gfx.renderer.domElement.height * gfx.scale / (2 * Math.tan(cam.fov * DEG / 2)); const e = G.uSunE.value; lamps.material.uniforms.uDark.value = 1 - Math.min(1, (e.r + e.g + e.b) / 5); } };
 }
 
 // ---------- trees ----------
+const none = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); none.needsUpdate = true;
+export const PATCH = { uPat: { value: none }, uPatch: { value: new THREE.Vector4(0, 0, 2, 0) } };      // on the real Earth: [height, how much grass] every 2 m around you
 const KIND = [[17, 8.33], [15, 6.8], [14, 3.84], [16, 5.29], [22, 6.72], [9, 3.9]];   // height and half width of each kind in the pictures
 // light through leaves: they glow when the sun is behind them
 const LEAFY = `#include <lights_fragment_begin>
@@ -160,7 +165,7 @@ const GLOW = sh => { sh.fragmentShader = sh.fragmentShader.replace('irradiance+=
 export async function makeTrees(gfx, cover) {
   const { scene } = gfx, [far, farN, M] = await Promise.all([pic('m/tree-far.webp', { srgb: 1, aniso: 4 }), pic('m/tree-farn.webp', { aniso: 2 }), loadModel('trees')]);
   const cv = document.createElement('canvas'), CS = cv.width = cv.height = 1024, cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(cover.image, 0, 0, CS, CS); const px = cx.getImageData(0, 0, CS, CS).data;
-  const cov = (x, z, ch) => { const i = ((x / SIZE + 0.5) * CS) | 0, j = ((z / SIZE + 0.5) * CS) | 0; return i < 0 || j < 0 || i >= CS || j >= CS ? 0 : px[(j * CS + i) * 4 + ch] / 255; };
+  const cov = (x, z, ch) => { if (swap.cover) return swap.cover(x, z, ch); const i = ((x / SIZE + 0.5) * CS) | 0, j = ((z / SIZE + 0.5) * CS) | 0; return i < 0 || j < 0 || i >= CS || j >= CS ? 0 : px[(j * CS + i) * 4 + ch] / 255; };
   const lv = gfx.level.trees, T = 300, K = lv > 0.8 ? 17 : lv > 0.5 ? 11 : 9, R = K * T / 2 - T * 0.6, STEP = lv > 0.8 ? 12 : lv > 0.5 ? 14 : 17, m = Math.floor(T / STEP), MAX = m * m, NEAR = lv > 0.8 ? 105 : lv > 0.5 ? 60 : 35, MANY = lv > 0.8 ? 110 : 60;
   // far trees: two crossed pictures from the side and one from above, each with its own surface directions, so light falls on them as on the real ones
   const pos = [], uv = [], idx = []; for (let k = 0; k < 3; k++) { for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { pos.push(k === 1 ? 0 : u, k === 2 ? -1 : v, k === 2 ? 1 - 2 * v : k ? -u : 0); uv.push(u * 0.5 + 0.5, k === 2 ? v * 340 / 1365 : (k ? 853 : 341) / 1365 + v * 512 / 1365); } const o = k * 4; idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
@@ -194,12 +199,12 @@ export async function makeTrees(gfx, cover) {
   }
   const clear = AIRPORTS.map(a => a.len / 2 + 900);
   function fill(s, ti, tj) {
-    s.i = ti; s.j = tj; const r = rng(ti * 7919 + tj * 104729 + 5); let n = 0, lo = 1e9, hi = -1e9; const X = ti * T, Z = tj * T;
+    if (swap.cover && !swap.cover.ready(ti * T, tj * T, T)) return; s.i = ti; s.j = tj; const r = rng(ti * 7919 + tj * 104729 + 5); let n = 0, lo = 1e9, hi = -1e9; const X = ti * T, Z = tj * T;
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
       const x = X + (i + r()) * STEP, z = Z + (j + r()) * STEP, p = r(), q = r(), w = r(); const f = cov(x, z, 0); let ok = p < Math.max(0, f - 0.25) * 1.35; const field = cov(x, z, 1);
-      if (!ok && p < 0.012 + field * 0.008) ok = cov(x, z, 2) < 0.4 && !AIRPORTS.some((a, k) => { const e = onRunway(a, x, z); return Math.abs(e.along) < clear[k] + 600 && e.across > -260 && e.across < 520; });
-      if (!ok) continue; const h = land(x, z); if (h < 5 || h > 1050 || cov(x, z, 2) > 0.55) continue;
-      const pine = h + (w - 0.5) * 260 > 210, k = pine ? (q < 0.55 ? 3 : 4) : q < 0.42 ? 0 : q < 0.74 ? 1 : q < 0.86 ? 2 : 5, sc = (0.72 + w * 0.6) * (h > 800 ? 0.7 : 1);
+      if (!ok && !swap.cover && p < 0.012 + field * 0.008) ok = cov(x, z, 2) < 0.4 && !AIRPORTS.some((a, k) => { const e = onRunway(a, x, z); return Math.abs(e.along) < clear[k] + 600 && e.across > -260 && e.across < 520; });
+      if (!ok) continue; const h = land(x, z); if (swap.cover ? cov(x, z, 2) > 0.4 : h < 5 || h > 1050 || cov(x, z, 2) > 0.55) continue;
+      const pine = swap.cover ? w < swap.cover.pines(h) : h + (w - 0.5) * 260 > 210, k = pine ? (q < 0.55 ? 3 : 4) : q < 0.42 ? 0 : q < 0.74 ? 1 : q < 0.86 ? 2 : 5, sc = (0.72 + w * 0.6) * (h > 800 && !swap.cover ? 0.7 : 1);
       s.tr[n * 4] = x; s.tr[n * 4 + 1] = h - 0.25; s.tr[n * 4 + 2] = z; s.tr[n * 4 + 3] = sc; s.kd[n * 2] = k; s.kd[n * 2 + 1] = q * 41 % 6.283; n++; lo = Math.min(lo, h); hi = Math.max(hi, h);
     }
     s.n = n; if (n) { s.c.set(X + T / 2, (lo + hi) / 2 + 9, Z + T / 2); s.r = Math.hypot(T * 0.72, (hi - lo) / 2 + 14); }
@@ -214,7 +219,7 @@ export async function makeTrees(gfx, cover) {
   function update(cam) {
     const p = cam.position; uEye.value.copy(p); const ci = Math.floor(p.x / T - (K - 1) / 2), cj = Math.floor(p.z / T - (K - 1) / 2), todo = [];
     for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) { const ti = ci + i, tj = cj + j, s = slots[((tj % K) + K) % K * K + ((ti % K) + K) % K]; if (s.i !== ti || s.j !== tj) todo.push([Math.hypot((ti + 0.5) * T - p.x, (tj + 0.5) * T - p.z), s, ti, tj]) }
-    todo.sort((a, b) => a[0] - b[0]); for (let k = 0; k < todo.length && (first || k < 2); k++) fill(todo[k][1], todo[k][2], todo[k][3]); first = false;
+    todo.sort((a, b) => a[0] - b[0]); for (let k = 0; k < todo.length && (first || k < (swap.cover ? 6 : 2)); k++) fill(todo[k][1], todo[k][2], todo[k][3]); first = false;
     group.visible = p.y < 5000 && !gfx.off.trees; pack(cam, todo.length > 0);
     if (lastN.distanceToSquared(p) < 9 && !todo.length) return; lastN.copy(p); const cnt = KIND.map(() => 0);
     for (const s of slots) { if (!s.n || Math.hypot((s.i + 0.5) * T - p.x, (s.j + 0.5) * T - p.z) > NEAR + 230) continue; const a = s.tr, d = s.kd; for (let i = 0; i < s.n; i++) { const x = a[i * 4], y = a[i * 4 + 1], z = a[i * 4 + 2]; if ((x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2 > (NEAR + 5) ** 2) continue; const k = d[i * 2]; if (cnt[k] >= MANY) continue; const an = d[i * 2 + 1], fr = v => v - Math.floor(v); mx.compose(pv.set(x, y, z), qq.setFromAxisAngle(Y, an), sv.setScalar(a[i * 4 + 3])); lean.set(1, (fr(an * 3.7) - 0.5) * 0.1, 0, 0, 0, 1, 0, 0, 0, (fr(an * 5.3) - 0.5) * 0.1, 1, 0, 0, 0, 0, 1); mx.multiply(lean); tintOf(fr(an * 7.7), tc); for (const o of close[k]) { o.setMatrixAt(cnt[k], mx); o.setColorAt(cnt[k], tc); } cnt[k]++; } }
@@ -239,20 +244,20 @@ export async function makeTrees(gfx, cover) {
       }
       gg.instanceCount = n >> 1; grass.visible = n > 0; if (n) { cellA.clearUpdateRanges(); cellA.addUpdateRange(0, n); cellA.needsUpdate = true; }
     };
-    const mt = mod(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'grass', sh => { Object.assign(sh.uniforms, G, { uEye, uFwd, uTime: U.uTime }); SOFT(sh);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 cell;uniform vec3 uEye;uniform vec2 uFwd;uniform sampler2D uCover,uDetail;uniform float uTime,uSnow;varying vec3 gc;' + HEIGHT_GLSL)
+    const mt = mod(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'grass', sh => { Object.assign(sh.uniforms, G, PATCH, { uEye, uFwd, uTime: U.uTime }); SOFT(sh);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 cell;uniform vec3 uEye;uniform vec2 uFwd;uniform sampler2D uCover,uDetail;uniform float uTime,uSnow;varying vec3 gc;' + HEIGHT_GLSL + 'uniform highp sampler2D uPat;uniform vec4 uPatch;vec2 pAt(vec2 p){vec2 g=clamp((p-uPatch.xy)/uPatch.z,vec2(0.),vec2(62.999));ivec2 i=ivec2(g);vec2 f=g-vec2(i);return mix(mix(texelFetch(uPat,i,0).rg,texelFetch(uPat,i+ivec2(1,0),0).rg,f.x),mix(texelFetch(uPat,i+ivec2(0,1),0).rg,texelFetch(uPat,i+ivec2(1,1),0).rg,f.x),f.y);} float gAt(vec2 p){return uPatch.w>.5?pAt(p).x:hAt(p);}')
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=normalize(vec3(normal.x*.45,1.,normal.z*.45));')
         .replace('#include <begin_vertex>', `const float GS=${GS.toFixed(2)};vec2 mc=uEye.xz+uFwd*${(RG * 0.7).toFixed(2)};vec2 o=floor(mc/GS)-${(GN / 2).toFixed(1)};vec2 c=o+mod(cell-o,vec2(${GN}.));vec2 cm=mod(c,1021.);vec4 h=fract(sin(vec4(dot(cm,vec2(12.71,31.17)),dot(cm,vec2(26.95,18.33)),dot(cm,vec2(41.92,37.19)),dot(cm,vec2(7.77,15.73))))*43758.5453);vec2 w=(c+h.xy)*GS;
-          float gy=hAt(w);vec2 ev=w-uEye.xz;float dn=length(vec3(ev.x,uEye.y-gy,ev.y));float s=(.17+.31*h.z*h.z)*smoothstep(${RG.toFixed(1)},${(RG * 0.72).toFixed(1)},length(w-mc));vec3 cv=texture2D(uCover,(w+${(SIZE / 2).toFixed(1)})/${SIZE.toFixed(1)}).rgb;s*=step(cv.b,.4)*step(4.,gy)*(1.-smoothstep(6.,18.,uEye.y-hAt(uEye.xz)));
+          bool real=uPatch.w>.5;float gy=gAt(w);vec2 ev=w-uEye.xz;float dn=length(vec3(ev.x,uEye.y-gy,ev.y));float s=(.17+.31*h.z*h.z)*smoothstep(${RG.toFixed(1)},${(RG * 0.72).toFixed(1)},length(w-mc));vec3 cv=real?vec3(0.):texture2D(uCover,(w+${(SIZE / 2).toFixed(1)})/${SIZE.toFixed(1)}).rgb;s*=real?smoothstep(.2,.75,pAt(w).y):step(cv.b,.4)*step(4.,gy);s*=1.-smoothstep(6.,18.,uEye.y-gAt(uEye.xz));
           vec3 big=texture2D(uDetail,w/610.).rgb,mid=texture2D(uDetail,w/47.).rgb;float mixN=smoothstep(.42,.58,big.r*.6+mid.g*.4),wK=smoothstep(.35,.62,cv.r+(mid.r-.5)*.35),fK=smoothstep(.35,.6,cv.g);s*=(1.-.72*wK)*mix(1.,.55,smoothstep(.50,.66,mid.b*.62+big.b*.38));
-          ${AIRPORTS.map((a, k) => `{vec2 d=w-vec2(${a.x.toFixed(1)},${a.z.toFixed(1)});vec2 q=vec2(dot(d,vec2(${a.dx.toFixed(6)},${a.dz.toFixed(6)})),dot(d,vec2(${(-a.dz).toFixed(6)},${a.dx.toFixed(6)})));vec2 e=abs(q)-vec2(${(a.len / 2).toFixed(1)},${(a.wid / 2 + 0.6).toFixed(1)});float in1=max(e.x,e.y);${PAVED.filter(p => p[0] === k).map(p => `in1=min(in1,max(abs(q.x-(${p[1].toFixed(1)}))-${(p[3] / 2 + 0.5).toFixed(1)},abs(q.y-(${p[2].toFixed(1)}))-${(p[4] / 2 + 0.5).toFixed(1)}));`).join('')}s*=step(0.,in1)*mix(.45,1.,smoothstep(0.,60.,in1));}`).join('\n')}
+          if(!real){${AIRPORTS.map((a, k) => `{vec2 d=w-vec2(${a.x.toFixed(1)},${a.z.toFixed(1)});vec2 q=vec2(dot(d,vec2(${a.dx.toFixed(6)},${a.dz.toFixed(6)})),dot(d,vec2(${(-a.dz).toFixed(6)},${a.dx.toFixed(6)})));vec2 e=abs(q)-vec2(${(a.len / 2).toFixed(1)},${(a.wid / 2 + 0.6).toFixed(1)});float in1=max(e.x,e.y);${PAVED.filter(p => p[0] === k).map(p => `in1=min(in1,max(abs(q.x-(${p[1].toFixed(1)}))-${(p[3] / 2 + 0.5).toFixed(1)},abs(q.y-(${p[2].toFixed(1)}))-${(p[4] / 2 + 0.5).toFixed(1)}));`).join('')}s*=step(0.,in1)*mix(.45,1.,smoothstep(0.,60.,in1));}`).join('\n')}}
           float an=h.w*6.283;vec2 rt=vec2(cos(an)*position.x-sin(an)*position.z,sin(an)*position.x+cos(an)*position.z),ld=vec2(cos(an)*normal.x-sin(an)*normal.z,sin(an)*normal.x+cos(an)*normal.z);float t=position.y,H=s*uv.x;
           s*=1.-uSnow*.62;H=s*uv.x;float gust=sin(uTime*1.7+w.x*.31+w.y*.22)+.45*sin(uTime*3.9+w.x*.9-w.y*.7);vec2 vd=normalize(ev+1e-4),sd=normalize(vec2(-ld.y,ld.x)*.55+vec2(-vd.y,vd.x)*.85);
-          vec2 xz=w+rt+(ld*(.18+.55*uv.y)+vec2(.10,.05)*(1.1+gust))*H*t*t+sd*normal.y*.0080*(1.+dn*.09/max(1.,length(uFwd)))*step(.001,s);vec3 transformed=vec3(xz.x,hAt(w+rt)-.015+H*t*(1.-.14*t),xz.y);
+          vec2 xz=w+rt+(ld*(.18+.55*uv.y)+vec2(.10,.05)*(1.1+gust))*H*t*t+sd*normal.y*.0080*(1.+dn*.09/max(1.,length(uFwd)))*step(.001,s);vec3 transformed=vec3(xz.x,gAt(w+rt)-.015+H*t*(1.-.14*t),xz.y);
           vec3 gr=mix(vec3(.112,.150,.044),vec3(.190,.196,.075),mixN)*(.78+.44*big.g);gr=mix(gr,mix(vec3(.17,.17,.065),vec3(.23,.19,.10),mixN)*(.7+.6*mid.r),fK*.55);float dry=step(.86,fract(uv.x*7.3+h.z*3.1));gr=mix(gr*vec3(.92,1.04,.9),vec3(.30,.25,.12),dry*.75);
           gc=mix(gr*(.72+.6*fract(uv.y*5.1+h.x))*mix(.38,1.42,t),vec3(.75,.8,.87),uSnow*(.35+.6*t));`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 gc;').replace('#include <map_fragment>', 'diffuseColor=vec4(gc,1.);').replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;').replace('#include <lights_fragment_begin>', LEAFY); });
     grass = new THREE.Mesh(gg, mt); grass.frustumCulled = false; grass.receiveShadow = true; scene.add(grass);
   }
-  return { group, grass, update(cam) { update(cam); if (grass && (grass.visible = !gfx.off.trees && cam.fov > 24 && cam.position.y - Math.max(0, land(cam.position.x, cam.position.z)) < 18)) { cam.getWorldDirection(pv); uFwd.value.set(pv.x, pv.z); mow(cam); } }, dispose() { scene.remove(group); if (grass) scene.remove(grass); } };
+  return { group, grass, replant() { for (const s of slots) { s.i = s.j = 1e9; s.n = 0; } packP.x = 1e9; lastN.x = 1e9; }, update(cam) { update(cam); if (grass && (grass.visible = !gfx.off.trees && cam.fov > 24 && cam.position.y - Math.max(0, land(cam.position.x, cam.position.z)) < 18)) { cam.getWorldDirection(pv); uFwd.value.set(pv.x, pv.z); mow(cam); } }, dispose() { scene.remove(group); if (grass) scene.remove(grass); } };
 }

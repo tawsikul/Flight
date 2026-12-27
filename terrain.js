@@ -154,7 +154,7 @@ export async function makeTerrain(gfx) {
     order.forEach((k, i) => { const q = puffs[k]; c1.array.set([q[0], q[1], q[2], q[3]], i * 4); c2.array.set([q[4], q[5], q[6]], i * 3); }); c1.needsUpdate = c2.needsUpdate = true;
   }
   return {
-    land, sea, clouds, cover, setPuffs,
-    update(cam, hide) { G.uSunE.value.copy(gfx.suns[0].color).multiplyScalar(gfx.suns[0].intensity > 0.01 ? gfx.suns[0].intensity : 0); sea.position.set(cam.position.x, 0, cam.position.z); sortClouds(cam); mirror(cam, hide); pick(cam); },
+    land, sea, clouds, cover, setPuffs, field, wood, waves, close,
+    update(cam, hide) { G.uSunE.value.copy(gfx.suns[0].color).multiplyScalar(gfx.suns[0].intensity > 0.01 ? gfx.suns[0].intensity : 0); sea.position.set(cam.position.x, 0, cam.position.z); sortClouds(cam); if (!land.visible && !gfx.off.land) return; mirror(cam, hide); pick(cam); },
   };
 }

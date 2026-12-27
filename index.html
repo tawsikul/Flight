@@ -74,6 +74,7 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 #menu button small{display:block;font-weight:500;font-size:12.5px;opacity:.85;max-width:250px;white-space:normal}
 </style>
 <div class="col" id="colL">
+  <button id="bMap">Map<small id="tMap">the island</small></button>
   <button id="bNet">Friends<small id="tNet">solo</small></button>
   <button id="bGear">Gear<small id="tGear">down</small></button>
   <button id="bSpoil">Spoilers<small id="tSpoil">off</small></button>
@@ -94,6 +95,21 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 </div>
 <div id="menu"></div>
 <div id="pals" role="dialog" aria-label="Fly with friends"></div>
+<style>
+#atlas{position:fixed;inset:0;display:none;z-index:7;background:#0b1a26}#atlas.on{display:block}
+#atlas canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#atlas .top{position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));display:flex;gap:8px;justify-content:space-between;pointer-events:none}#atlas .top>*{pointer-events:auto}
+#atlas button,#atlas input{font:inherit;color:#fff;background:rgba(12,18,26,.84);border:1px solid var(--line);border-radius:7px;min-height:40px;padding:4px 14px}
+#atlas input{width:min(270px,58vw);font-size:16px;-webkit-user-select:text;user-select:text}#atlas input::placeholder{color:rgba(255,255,255,.7)}
+#atlas .list{position:absolute;left:max(10px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 48px);width:min(270px,58vw);max-height:calc(100dvh - 210px);overflow:auto;display:flex;flex-direction:column;gap:4px;touch-action:pan-y;overscroll-behavior:contain}
+#atlas .list button{text-align:left;padding:6px 12px;flex:none}#atlas .list small{display:block;font-size:12.5px;font-weight:500;opacity:.85}#atlas .list p{margin:4px 0;padding:8px 12px;border-radius:7px;background:rgba(12,18,26,.84)}#atlas .cur{border-color:var(--warm);box-shadow:inset 0 0 0 1px var(--warm)}
+#atlas .card{position:absolute;display:none;right:max(10px,env(safe-area-inset-right));bottom:30px;width:min(360px,calc(100vw - 20px));padding:12px 14px;border-radius:10px;background:rgba(12,18,26,.92);border:1px solid var(--line)}#atlas .card.on{display:block}#atlas h3{margin:0 0 3px;font-size:19px}#atlas .card p{margin:0 0 10px;font-weight:500;line-height:1.3}#atlas .row{display:flex;gap:8px}#atlas .big{flex:1;background:var(--warm);border:0;color:#1a1206;font-weight:700}
+@media (max-width:640px){#atlas.picked .list{display:none}}
+#atlas .src{position:absolute;right:10px;bottom:6px;left:10px;text-align:right;font-size:11.5px;font-weight:500;text-shadow:0 1px 3px #000;pointer-events:none}
+#trip{position:fixed;inset:0;display:none;z-index:8;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#10202e;font-size:22px;text-align:center;padding:0 20px}#trip.on{display:flex}#trip i{display:block;width:min(260px,60vw);height:4px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden}#trip i b{display:block;height:100%;width:100%;background:var(--warm);transform-origin:0 50%;transform:scaleX(0);transition:transform .25s}#trip small{font-size:14px;font-weight:500;opacity:.85}
+#src{position:fixed;left:max(8px,env(safe-area-inset-left));top:max(6px,env(safe-area-inset-top));font-size:10.5px;line-height:1.2;font-weight:500;opacity:.8;text-shadow:0 1px 2px rgba(0,0,0,.8);pointer-events:none;max-width:max(128px,calc(50vw - 300px))}
+</style>
+<div id="atlas" role="dialog" aria-label="Choose an airport"></div><div id="trip" role="status"><span id="tripT"></span><i><b id="tripB"></b></i><small>Only the part you fly over is loaded</small></div><div id="src"></div>
 <button id="bStick" hidden>Fly the plane</button>
 <div id="feet"><button id="bOut" hidden>Get out</button><button id="bSeat" hidden>Change seat</button><button id="bCtl" hidden></button></div><div id="veil"></div>
 

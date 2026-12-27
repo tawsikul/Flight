@@ -18,6 +18,9 @@ import { makeAudio } from './audio.js';
 import { makeWeather, WEATHER } from './weather.js';
 import { DIRT } from './models.js';
 import { makeCrew, SEATS } from './crew.js';
+import { makeGlobe, openBook, metres } from './globe.js';
+import { makeAtlas } from './atlas.js';
+import { liveWeather } from './livewx.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -54,7 +57,7 @@ const fx = await makeFx(gfx), audio = makeAudio(await fetch('s/loops.json').then
 if (store.get('sound', 'on') === 'off') audio.set(false);
 // the weather is the same for everyone who is flying: whoever changed it last decides
 const weather = makeWeather(gfx, terrain, env, audio); let sky = { id: 'fair', at: 0 };
-const setWeather = (id, at = Date.now(), quick = false) => { sky = { id: WEATHER[id] ? id : 'fair', at }; weather.set(sky.id, quick); store.set('wx', sky.id); };
+const setWeather = (id, at = Date.now(), quick = false) => { sky = { id: WEATHER[id] ? id : 'fair', at }; weather.set(sky.id, quick); if (sky.id !== 'live') store.set('wx', sky.id); };
 const setWet = v => { env.hose = !!v; G.uWet.value = v ? 0.6 : 0; env.wet = !!v; }; setWeather(store.get('wx', 'fair'), 0, true);
 
 // ---------- my plane ----------
@@ -82,7 +85,7 @@ function start(inAir, saved, onFoot) {
   const a = AIRPORTS[0];
   if (inAir) {
     const out = Math.max(2600, P.vApp * 70), p = startPoint(a, true, 0, out);
-    spawn(s, P, p.x, p.z, p.hdg, env, Math.max(140, out * 0.0524), P.vApp * 1.03, { prop: 0.45, airliner: 0.27, fighter: 0.14 }[P.kind], 1);
+    spawn(s, P, p.x, p.z, p.hdg, env, a.real ? Math.max(110, a.elev + out * 0.0524 - env.height(p.x, p.z)) : Math.max(140, out * 0.0524), P.vApp * 1.03, { prop: 0.45, airliner: 0.27, fighter: 0.14 }[P.kind], 1);
     Object.assign(inp, { throttle: s.thr, flaps: P.flaps.length - 1, gear: 1, spoilers: P.kind === 'airliner' ? 2 : 0, brake: 0, trim: P.fbw ? 0 : -0.25 });
   } else {
     let p = startPoint(a, false, Math.max(115, P.length + 45)); for (let k = 1; k < 6 && taken(p.x, p.z, P.length / 2 + 45); k++) p = startPoint(a, false, Math.max(115, P.length + 45) + k * (P.length + 55));
@@ -149,7 +152,7 @@ const act = {
   out() { const by = crew.on && !crew.near() ? beside() : null; if (ride) { if (crew.why()) leave(); else stepOut(); } else if (by) board(idOf(by)); else if (crew.on) { if (crew.near()) crew.in(0); else tell('Walk back to the plane first'); } else crew.out(); },
   controls() { if (ride) { if (ride.have) { ride.back = performance.now() + 1500; } else { ride.ask = performance.now() + 4000; tell('You asked for the controls'); } } else if (gave) takeBack(); else { const d = company()[0]; if (d) { gave = d.r; lastU = null; hp.fill(0); tell(called(d) + ' has the controls'); } } },
   cam(d = 1) { const a = cams.all(); pickCam(a[(a.indexOf(cams.id) + d + a.length) % a.length]); },
-  run() { if (ride) leave(); else start(false); }, air() { if (ride) leave(); start(true); },
+  run() { if (ride) leave(); else again(false); }, air() { if (ride) leave(); again(true); },
   gear() { set.gear(!inp.gear); }, brake() { set.brake(!inp.brake); },
   flapMore() { set.flaps(inp.flaps + 1); }, flapLess() { set.flaps(inp.flaps - 1); },
   spoil() { set.spoilers((inp.spoilers + 1) % 3); },
@@ -200,7 +203,7 @@ async function speedTest() {
   testing = false; gfx.fresh(); openMenu($c('bGfx'), [{ label: `Frames a second at ${gfx.info.w} x ${gfx.info.h}`, note: 'A big jump shows what is slow here', pick() {} }, ...out]);
 }
 $c('bTime').onclick = e => openMenu(e.currentTarget, Object.keys(TIMES).map(id => ({ label: TIMES[id].name, cur: gfx.time === id, pick: () => { store.set('time', id); gfx.setTime(id); } })));
-$c('bWx').onclick = e => openMenu(e.currentTarget, Object.keys(WEATHER).map(id => ({ label: WEATHER[id].name, note: WEATHER[id].note, cur: weather.id === id, pick: () => { setWeather(id); tell(WEATHER[id].name + (WEATHER[id].wind[0] > 6 ? ': wind ' + Math.round(WEATHER[id].wind[0] * KT) + ' knots' : '')); } })));
+$c('bWx').onclick = e => openMenu(e.currentTarget, Object.keys(WEATHER).filter(id => id !== 'live' || globe.on).sort((a, b) => (b === 'live') - (a === 'live')).map(id => ({ label: WEATHER[id].name, note: WEATHER[id].note, cur: weather.id === id, pick: () => { setWeather(id); if (id === 'live') { store.set('wxe', 'live'); liveNow(true); } else if (globe.on) store.set('wxe', ''); tell(WEATHER[id].name + (WEATHER[id].wind[0] > 6 ? ': wind ' + Math.round(WEATHER[id].wind[0] * KT) + ' knots' : '')); } })));
 $c('bSound').onclick = () => { audio.wake(); audio.set(!audio.on); store.set('sound', audio.on ? 'on' : 'off'); };
 $c('bPlane').onclick = e => openMenu(e.currentTarget, PLANE_IDS.map(id => ({ label: PLANES[id].name, note: PLANES[id].note, cur: id === P.id, pick: () => setPlane(id) })).concat([{ label: 'Wash this plane', note: 'Rinse off the dirt', pick: () => { washing = 3; fx.wash(); } }]));
 
@@ -303,12 +306,16 @@ function readControls(dt) {
 // ---------- other players ----------
 const others = new Map();    // peer label -> { plane, tag, type }
 const COLOURS = [0x2f7de1, 0x2faf5b, 0xd43f6a, 0x8a55d6, 0x18a8a8, 0xe0b400];
-const net = startNet(() => ({ s, plane: P.id, sky, ...sharing(), walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx]) { setWeather(d.wx, d.wt); break; } });
+// the real Earth: flying there, and finding friends who are somewhere else on it
+const globe = makeGlobe({ gfx, terrain, airports, trees: () => trees, camera, s, onPorts: () => { for (const t of portTags) t.remove(); portTags = AIRPORTS.map(() => tagFor('ap')); mark(); }, onMove(move) { for (const v of [s.p, pp]) { const [x, z] = move(v[0], v[2]); v[0] = x; v[2] = z; } cams.shift(move); fx.clear(); for (const d of net.peers.values()) settle(d); net.tracks.clear(); } });
+const settle = d => { const real = !!(d.o[0] || d.o[1]); d.w0 = d.w0 || [d.f[0], d.f[2], d.w ? d.w[0] : 0, d.w ? d.w[2] : 0]; d.far = real !== globe.on; if (!real || d.far) return; const [x, z] = globe.toHere(d.o, d.w0[0], d.w0[1]); d.f[0] = x; d.f[2] = z; if (d.w) { const [u, v] = globe.toHere(d.o, d.w0[2], d.w0[3]); d.w[0] = u; d.w[2] = v; } };
+const net = startNet(() => ({ s, plane: P.id, sky, at: globe.at.map(v => Math.round(v * 1e7) / 1e7), ...sharing(), walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx] && !d.far) { setWeather(d.wx, d.wt); if (d.wx === 'live') { if (globe.on) liveNow(true); else setWeather('fair', d.wt); } break; } }, { place: settle });
 const tags = $c('tags'), tagFor = cls => { const t = document.createElement('div'); t.className = 'tag ' + cls; tags.appendChild(t); return t; };
+let portTags = AIRPORTS.map(() => tagFor('ap'));
 const va = new THREE.Vector3(), met = new Set();
 // two planes that start on the same spot: one of them moves to a free place further along
-const taken = (x, z, room) => [...net.peers.values()].some(d => !d.rd && Math.hypot(d.f[0] - x, d.f[2] - z) < room);
-function apart(d) { if (d.rd || ride || sim.manual || flown || !s.wheelsDown || Math.hypot(s.v[0], s.v[2]) > 3 || (crew && crew.on)) return; if (Math.hypot(d.f[0] - s.p[0], d.f[2] - s.p[2]) < P.length / 2 + 25 && net.luck > d.r) start(false); }
+const taken = (x, z, room) => [...net.peers.values()].some(d => !d.far && !d.rd && Math.hypot(d.f[0] - x, d.f[2] - z) < room);
+function apart(d) { if (d.far || d.rd || ride || sim.manual || flown || !s.wheelsDown || Math.hypot(s.v[0], s.v[2]) > 3 || (crew && crew.on)) return; if (Math.hypot(d.f[0] - s.p[0], d.f[2] - s.p[2]) < P.length / 2 + 25 && net.luck > d.r) start(false); }
 function drawOthers(dt) {
   const now = performance.now();
   for (const [id, d] of net.peers) {
@@ -316,7 +323,7 @@ function drawOthers(dt) {
     if (o && o.type !== d.plane) { if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); o = null; }
     if (!o) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const Q = PLANES[d.plane] || PLANES.c172; o = { hash: h, c: [...d.c], plane: makePlane(Q, COLOURS[h % COLOURS.length]), P: Q, tag: tagFor('pl'), fresh: true, type: d.plane, name: Q.name }; o.rig = fx.rig(o.plane, Q.id, Q.span, Q.length); scene.add(o.plane.group); others.set(id, o); if (!met.has(id)) { met.add(id); tell((d.n || 'A friend') + ' joined'); apart(d); } }
     // where they said they were, moved on by their speed for the time since
-    const g = o.plane.group, T = net.tracks.get(id); if (!T || !T.last) continue; if (inside(o, d, dt)) continue; g.visible = true; T.at(now, g.position, g.quaternion); { const e = 1 - Math.exp(-dt * 12); for (let i = 0; i < 6; i++) o.c[i] += (d.c[i] - o.c[i]) * e; const two = [...net.peers.values()].filter(e => e.rd && e.rd === d.r && e.n).map(e => e.n); o.name = d.n ? [d.n, ...two].join(' and ') + ', ' + o.P.short : o.P.name; }
+    const g = o.plane.group, T = net.tracks.get(id); if (!T || !T.last) continue; o.away = d.far; if (d.far) { g.visible = false; o.tag.style.display = 'none'; if (o.crew) o.crew.group.visible = false; continue; } if (inside(o, d, dt)) continue; g.visible = true; T.at(now, g.position, g.quaternion); { const e = 1 - Math.exp(-dt * 12); for (let i = 0; i < 6; i++) o.c[i] += (d.c[i] - o.c[i]) * e; const two = [...net.peers.values()].filter(e => e.rd && e.rd === d.r && e.n).map(e => e.n); o.name = d.n ? [d.n, ...two].join(' and ') + ', ' + o.P.short : o.P.name; }
     const c = o.c, bn = o.P.kind === 'fighter' ? c[5] : 0; o.plane.pose({ thr: d.down ? 0 : d.thr, gear: d.gear, burner: bn, ail: c[0], el: c[1], rud: c[2], flap: c[3], spoil: c[4], speed: Math.hypot(d.f[3], d.f[5]), down: d.f[1] - env.height(d.f[0], d.f[2]) < 7 }, dt); o.rig.pose({ thr: d.thr, burner: bn }, camera, dt); crew.other(o, d, dt, o.hash);
   }
   for (const [id, o] of others) if (!net.peers.has(id)) { met.delete(id); if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); }
@@ -348,7 +355,7 @@ function leave(why) { if (!ride) return; const own = ride.own; ride = null; crow
 function stepOut() { fade(() => { if (!ride || !crew.outNow()) return; const own = ride.own; ride = null; crowded = false; if (P.id !== own) fit(own); crew.seat = 0; start(false, null, true); tell('Your own plane is on the runway'); }); }
 const vv = [0, 0, 0];
 function rideStep(dt) {
-  const d = net.peers.get(ride.id), T = net.tracks.get(ride.id); if (!d || !T || !T.last || d.rd || d.far) { leave(ride.name + ' is gone'); return; }
+  const d = net.peers.get(ride.id), T = net.tracks.get(ride.id); if (!d || d.rd) { leave(ride.name + ' is gone'); return; } if (d.far || Math.hypot(d.f[0], d.f[2]) > 200000) { follow(d); return; } if (!T || !T.last) return;
   if (d.plane !== P.id && PLANES[d.plane]) settleIn(d, SEATS[d.plane][crew.seat] && crew.seat !== d.st ? crew.seat : 1);
   if (d.down && !ride.down) tell(ride.name + ' crashed. Wait for the restart'); ride.down = d.down; if (crew.seat === d.st && cams.panel) { const i = SEATS[P.id].findIndex((q, j) => !sitter(j)); if (i >= 0) pickCam(SEATCAM[i]); }
   readControls(dt); const have = d.gv === net.luck; if (have !== ride.have) { ride.have = have; ride.ask = 0; tell(have ? 'You have the controls' : ride.name + ' has the controls'); }
@@ -382,15 +389,46 @@ const pals = (() => {
   }
   function draw() { if (!status) return; const w = [...net.peers.values()].map(d => d.n || (PLANES[d.plane] || PLANES.c172).short), k = net.sky, t = w.length ? 'With you: ' + w.join(', ') + (k ? (k.direct >= w.length ? '. Straight line, fastest' : '. Through a relay') : '') : net.online ? 'Connected. Waiting for a friend' : net.code ? 'Connecting' : ''; if (status.textContent !== t) status.textContent = t;
     // everyone in the sky, and what you can do with them
-    const L = [...net.peers], key = JSON.stringify([ride && ride.r, gave, L.map(([k, d]) => [k, d.n, d.plane, d.rd, d.down, d.far])]); if (!who || key === whoKey) return; whoKey = key; who.textContent = '';
-    for (const [k, d] of L) { const r = el('div', '', 'row'), nm = el('span', called(d)), mine = ride && d.r === ride.r, h = d.rd ? (d.rd === net.luck ? 'in your plane' : 'in ' + ((byLuck(d.rd) || {}).n || 'another') + "'s plane") : (PLANES[d.plane] || PLANES.c172).name; nm.append(el('small', h)); r.append(nm); const b = (t, fn) => { const x = el('button', t); x.onclick = () => { fn(); api.hide(); }; r.append(x); }; if (mine) b('Leave', () => leave()); else if (d.rd === net.luck) b(gave === d.r ? 'Take the controls' : 'Give the controls', act.controls); else if (!d.rd && !d.down && !d.far) b('Sit with them', () => board(k)); who.append(r); } }
+    const L = [...net.peers], key = JSON.stringify([ride && ride.r, gave, L.map(([k, d]) => [k, d.n, d.plane, d.rd, d.down, d.far, !d.far && Math.hypot(d.f[0] - s.p[0], d.f[2] - s.p[2]) > 30000])]); if (!who || key === whoKey) return; whoKey = key; who.textContent = '';
+    for (const [k, d] of L) { const r = el('div', '', 'row'), nm = el('span', called(d)), mine = ride && d.r === ride.r, h = d.rd ? (d.rd === net.luck ? 'in your plane' : 'in ' + ((byLuck(d.rd) || {}).n || 'another') + "'s plane") : (PLANES[d.plane] || PLANES.c172).name; nm.append(el('small', h)); r.append(nm); const b = (t, fn) => { const x = el('button', t); x.onclick = () => { fn(); api.hide(); }; r.append(x); }; if (mine) b('Leave', () => leave()); else if (d.rd === net.luck) b(gave === d.r ? 'Take the controls' : 'Give the controls', act.controls); else if (!d.rd && d.w0 && (d.far || Math.hypot(d.f[0] - s.p[0], d.f[2] - s.p[2]) > 30000)) b('Go to them', () => { const e = net.peers.get(k); if (e) visitPal(e); }); else if (!d.rd && !d.down) b('Sit with them', () => board(k)); who.append(r); } }
   $c('bNet').onclick = () => (api.open ? api.hide() : api.show()); addEventListener('pointerdown', e => { if (api.open && !box.contains(e.target) && !e.target.closest('#bNet')) api.hide(); }, true);
   if (web) { const h = () => { const m = /^#fly=([A-Za-z0-9]{4,12})$/.exec(location.hash); if (m) { go(tidy(m[1])); return true; } return false; }; addEventListener('hashchange', h); if (!h()) { const c = tidy(store.get('sky', '')); if (c.length >= 4) net.join(c); } }
   return api;
 })();
 
+// ---------- the map, and going to a real airport ----------
+let going = false; const trip = $c('trip'), step1 = k => { $c('tripB').style.transform = `scaleX(${k})`; }, inClaude = !!window.claude;
+// real weather: fetched when you arrive, and again every ten minutes or 60 km
+let wxAt = null, wxT = 0, wxBusy = false;
+async function liveNow(force) {
+  const at = globe.spot; if (!at || sky.id !== 'live' || wxBusy) return; const n = performance.now(); if (!force && wxAt && n - wxT < 6e5 && metres(...at, ...wxAt) < 60000) return; wxBusy = true; wxT = n; wxAt = at;
+  try { await liveWeather(...at); if (sky.id === 'live' && globe.on) weather.set('live', force === 2); } catch (e) { wxT = n - 5.4e5; } wxBusy = false;
+}
+setInterval(() => liveNow(), 15000);
+// where on Earth a friend is
+const placeOf = d => { const k = 40075016.7 * Math.cos(d.o[0] * Math.PI / 180), X = (d.o[1] + 180) / 360 + d.w0[0] / k, Y = (1 - Math.asinh(Math.tan(d.o[0] * Math.PI / 180)) / Math.PI) / 2 + d.w0[1] / k; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180 / Math.PI, X * 360 - 180]; };
+const atlas = makeAtlas({ box: $c('atlas'), onEarth: () => globe.on, where: () => (globe.spot ? [...globe.spot, attitude(s).heading] : null), pals: () => [...net.peers.values()].filter(d => (d.o[0] || d.o[1]) && !d.rd).map(d => ({ name: d.n || (PLANES[d.plane] || PLANES.c172).short, at: placeOf(d) })), go: (p, air) => visit(p, air) });
+$c('bMap').onclick = () => { if (inClaude) { tell('The world map works in the web version'); return; } closeMenu(); atlas.show(); };
+async function visit(p, air = false, quiet = false) {
+  if (going) return false; if (ride) leave(); going = true; atlas.hide(); closeMenu(); $c('tripT').textContent = p ? 'Flying to ' + (p.city || p.name) : 'Back to the island'; step1(0.03); trip.classList.add('on'); let ok = true;
+  try { if (!p) { globe.home(); store.set('place', ''); if (sky.id === 'live') setWeather(store.get('wx', 'fair'), Date.now(), true); start(air); } else { const port = await globe.go(p, step1); if (!port) throw 0; store.set('place', p.icao); start(air); if (store.get('wxe', 'live') === 'live') { if (sky.id !== 'live') setWeather('live', Date.now(), true); wxAt = null; await Promise.race([liveNow(2), new Promise(r => setTimeout(r, 5000))]); } draw(0.016); await globe.settle(step1); } }
+  catch (e) { ok = false; globe.home(); store.set('place', ''); start(false); if (!quiet) setTimeout(() => tell('Could not load the map. Check the internet'), 300); }
+  going = false; trip.classList.remove('on'); last = performance.now(); mark(); return ok;
+}
+
+// go to where a friend is: their airport, or the island. along: I sit in their plane, so stay in it
+async function visitPal(d, along = false) {
+  if (going) return; const real = d.o[0] || d.o[1]; if (!along) { if (!real) { visit(null); return; } const at = placeOf(d), B = await openBook(), L = B.near(at[0], at[1], 400000).filter(e => e[1].len > 1200), p = (L.find(e => e[1].size > 0) || L[0] || B.near(at[0], at[1], 2e6)[0] || [])[1]; if (p) visit(p); return; }
+  going = true; $c('tripT').textContent = 'Flying with ' + called(d); step1(0.05); trip.classList.add('on');
+  try { if (!real) globe.home(); else { const at = placeOf(d), B = await openBook(), p = (B.near(at[0], at[1], 400000)[0] || [])[1]; if (!p || !await globe.go(p, step1)) throw 0; } d = net.peers.get(ride.id); if (!d) throw 0; settle(d); net.tracks.clear(); s.p[0] = d.f[0]; s.p[1] = d.f[1]; s.p[2] = d.f[2]; if (real) await globe.settle(step1, 12000); } catch (e) { going = false; leave('Could not follow ' + called(d)); }
+  going = false; trip.classList.remove('on'); last = performance.now(); mark();
+}
+const follow = d => { visitPal(d, true); };
+// start over at the nearest airport. On the real Earth that may be far from here, so wait for its ground
+async function again(air) { const a = AIRPORTS[0], far = globe.on && Math.hypot(a.x - s.p[0], a.z - s.p[2]) > (air ? 14000 : 6000); start(air); if (!far || going) return; going = true; $c('tripT').textContent = 'To ' + a.name; step1(0.4); trip.classList.add('on'); draw(0.016); await globe.settle(step1); going = false; trip.classList.remove('on'); last = performance.now(); }
+const mark = () => { $c('src').textContent = globe.on ? 'Sentinel-2 cloudless by EOX, USGS, © OpenStreetMap contributors, VersaTiles, Mapterhorn' : ''; txt('tMap', globe.on && AIRPORTS[0].real ? AIRPORTS[0].code || 'the world' : 'the island'); };
+
 // labels that float over airports and players
-const portTags = AIRPORTS.map(() => tagFor('ap'));
 const km = d => (d < 950 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1) + ' km');
 function place(tag, x, y, z, text, minDist) {
   va.set(x, y, z); const d = va.distanceTo(camera.position); va.project(camera);
@@ -479,14 +517,14 @@ function drawNow(dt) {
   if (dt > 0) { fx.update(dt, s, P, me, rig, camera, env, !cams.inside); } fx.draw(dt, camera);
   va.copy(camera.position).sub(g.position); const cd = va.length(); fwd.set(0, 0, 1).applyQuaternion(g.quaternion); audio.update(s, P, cams.inside, cd > 0.1 ? va.dot(fwd) / cd : 0, cd, dt, { paved: env.paved(s.p[0], s.p[2]), brake: inp.brake, run: SYS.run, power: SYS.battery, sys: SYS, flaps: inp.flaps, ap: SYS.ap.on, want: inp.throttle, rain: G.uWet.value > 0.3 ? 0.7 : 0, agl: s.p[1] - env.height(s.p[0], s.p[2]) + (P.wheels[1] ? P.wheels[1].r[1] : 0), kt: s.ias * KT, vr: P.vRotate * KT * 0.96 });
   camera.updateMatrixWorld();
-  AIRPORTS.forEach((a, i) => place(portTags[i], a.x, a.elev + 30, a.z, a.name, 2500));
-  for (const o of others.values()) { if (o.in) continue; const w = o.wk && o.crew && o.crew.group.visible ? o.crew.group.position : null; if (w) place(o.tag, w.x, w.y + 2.1, w.z, 'Pilot', 6); else place(o.tag, o.plane.group.position.x, o.plane.group.position.y + 6, o.plane.group.position.z, o.name, 60); }
-  hud(dt);
+  AIRPORTS.forEach((a, i) => portTags[i] && place(portTags[i], a.x, a.elev + 30, a.z, a.name, 2500));
+  for (const o of others.values()) { if (o.away || o.in) continue; const w = o.wk && o.crew && o.crew.group.visible ? o.crew.group.position : null; if (w) place(o.tag, w.x, w.y + 2.1, w.z, 'Pilot', 6); else place(o.tag, o.plane.group.position.x, o.plane.group.position.y + 6, o.plane.group.position.z, o.name, 60); }
+  hud(dt); globe.draw();
   terrain.update(camera, [terrain.clouds].concat(trees.grass || [])); airports.update(camera); trees.update(camera);
   weather.update(dt, camera, s.v, cams.inside && cams.panel); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4));
 }
 
-const sim = { THREE, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
+const sim = { THREE, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
 let left = 0, last = performance.now();
 // the autopilot flies until you take the stick
 function autopilot(dt) {
@@ -507,7 +545,7 @@ function frame(now) {
   if (sim.manual || !raw) return;
   if (!testing) gfx.pace(raw); let dt = Math.min(raw, 0.1);
   beat += (dt - beat) * 0.1; owed += dt - beat; const pay = clamp(owed * 0.08, -0.0015, 0.0015); owed -= pay; if (Math.abs(owed) > 0.08) { owed = 0; beat = dt; } dt = beat + pay;
-  advance(dt); simT += dt * 1000; net.tick(simT - left * 1000); draw(dt);
+  if (!going) { advance(dt); globe.step(dt); } simT += dt * 1000; net.tick(simT - left * 1000); draw(dt);
 }
 
 // keep the flight going if the page is updated while someone is flying
@@ -516,5 +554,5 @@ if (hot && hot.snapshot) hot.snapshot(() => (ride ? { plane: ride.own } : s.cras
 say('Rolling out the plane'); await Promise.race([me.ready, new Promise(r => setTimeout(r, 15000))]);
 try { say('Warming up'); await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 6000))]); } catch (e) { /* it compiles on first use instead */ }
 if ('serviceWorker' in navigator && /(\.github\.io|^localhost)$/.test(location.hostname) && !/nosw/.test(location.search) && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});      // keeps the game on the device
-const boot = saved => { if (saved && PLANES[saved.plane] && saved.plane !== P.id) { P = PLANES[saved.plane]; scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); } makeCockpit(); start(false, saved); window.__sim = sim; draw(0.016); $('loading').remove(); last = performance.now(); requestAnimationFrame(frame); };
+const boot = saved => { if (saved && PLANES[saved.plane] && saved.plane !== P.id) { P = PLANES[saved.plane]; scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); } makeCockpit(); start(false, saved); window.__sim = sim; draw(0.016); $('loading').remove(); last = performance.now(); requestAnimationFrame(frame); const back = store.get('place', ''); if (back && !inClaude) openBook().then(b => b.code(back)).then(p => p && visit(p, false, true), () => {}); };
 if (hot && hot.ready) hot.ready(d => boot(d || {})); else boot((hot && hot.data) || {});

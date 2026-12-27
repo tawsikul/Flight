@@ -105,7 +105,7 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
     const p = P(), sp = Math.hypot(...s.v), size = Math.max(p.span, p.length), [ai, far] = nearest(), a = AIRPORTS[ai]; spotT += dt;
     const ahead = (secs, side, h) => { const L = Math.max(40, sp * secs), hx = sp > 5 ? s.v[0] / sp : rot(s.q, [0, 0, -1])[0], hz = sp > 5 ? s.v[2] / sp : rot(s.q, [0, 0, -1])[2], hy = sp > 5 ? s.v[1] / sp : 0; spot.set(s.p[0] + hx * L - hz * side, 0, s.p[2] + hz * L + hx * side); const g = ground(spot.x, spot.z); spot.y = h === null ? g + 2 : Math.max(g + 3, s.p[1] + hy * L + h); spotSet = true; spotT = 0; };
     v.set(s.p[0], s.p[1], s.p[2]);
-    if (cur === 'tower') { const T = TOWERS[ai], [x, z] = at(a, T.across, T.along); spot.set(x, a.elev + T.h, z); }
+    if (cur === 'tower') { const T = a.real ? { across: Math.max(260, a.wid * 5), along: 0, h: 42 } : TOWERS[ai], [x, z] = at(a, T.across, T.along); spot.set(x, a.elev + T.h, z); }
     else if (cur === 'spotter' && far < 6500) { const along = (s.p[0] - a.x) * a.dx + (s.p[2] - a.z) * a.dz, end = Math.abs(along) < a.len * 0.12 && spotSet === ai + 1 ? null : Math.sign(along) || 1; if (end !== null || spotSet !== ai + 1) { const [x, z] = at(a, -(a.wid / 2 + 45), (end || 1) * (a.len / 2 - Math.min(450, a.len * 0.25))); spot.set(x, ground(x, z) + 2, z); } spotSet = ai + 1; }
     else if (cur === 'spotter') { const d = spot.distanceTo(v), past = (v.x - spot.x) * s.v[0] + (v.z - spot.z) * s.v[2] > 0; if (spotSet !== true || (past && d > Math.max(1200, sp * 9))) ahead(12, 260, null); }
     else { const d = spot.distanceTo(v), past = (v.x - spot.x) * s.v[0] + (v.y - spot.y) * s.v[1] + (v.z - spot.z) * s.v[2] > 0; if (!spotSet || (past && d > Math.max(size * 3, sp * 3.6)) || d > Math.max(400, sp * 9)) { const side = (Math.random() < 0.5 ? -1 : 1) * (size * 0.75 + 7 + Math.random() * size * 0.5); ahead(3.4, side, (Math.random() - 0.35) * size * 0.45); fresh = true; } }
@@ -147,6 +147,7 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
   }
 
   return {
+    shift(move) { for (const v of [spot, ...(cur === 'drone' ? [] : [fly.p]), camera.position]) { const [x, z] = move(v.x, v.z); v.x = x; v.z = z; } },      // the middle of the real map has moved
     CAMS, set, update, pad, all, film,
     next(d = 1) { const a = all(), i = a.indexOf(id); set(a[(i + d + a.length) % a.length]); },
     peek(d = 1) { const a = all(); return nameOf(a[(a.indexOf(id) + d + a.length) % a.length]); },

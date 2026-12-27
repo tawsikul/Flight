@@ -6,7 +6,8 @@ Play it: https://tawsikul.github.io/Flight/
 
 - Seven aircraft, each flying from its published weight, wing and engine figures: Cessna 172S, Boeing 777-300ER, Airbus A380-800, Airbus A350-900, F-16C, F-22A, F-35A.
 - Working cockpits, moving landing gear, real recorded sounds, weather, and a pilot who can get out and walk.
-- Fly with friends: open the Friends menu and send them your link.
+- Fly with friends: open the Friends menu and send them your link. You can sit in the same plane and hand over the controls.
+- The real Earth: open the Map, pick any of 11,000 airports, and fly over real ground, roads, houses and runways in the weather that is there right now. Only the part around you is loaded. The first island works without internet.
 
 `test_phys.mjs` checks every aircraft against its real stall, take-off and top speeds (`node test_phys.mjs`).
 

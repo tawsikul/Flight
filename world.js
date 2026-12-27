@@ -38,8 +38,11 @@ const raw = typeof document === 'undefined' ? JSON.parse(await (await import('no
 export const N = raw.N, CELL = SIZE / N, heights = new Float32Array((N + 1) * (N + 1));
 { const s = atob(raw.data); for (let i = 0; i < heights.length; i++) heights[i] = (s.charCodeAt(i * 2) + s.charCodeAt(i * 2 + 1) * 256) * raw.k + raw.off; raw.data = null; }
 
+// on the real Earth the ground comes from somewhere else (earth.js); these take over when they are filled in
+export const swap = { ground: null, water: null, paved: null, lift: null, cover: null };
 // height of the land (below 0 means sea bed)
 export function land(x, z) {
+  if (swap.ground) return swap.ground(x, z);
   const gx = (x + SIZE / 2) / CELL, gz = (z + SIZE / 2) / CELL;
   if (gx < 0 || gz < 0 || gx >= N || gz >= N) return -60;
   const i = Math.floor(gx), j = Math.floor(gz), u = gx - i, v = gz - j, k = j * (N + 1) + i;
@@ -57,9 +60,9 @@ function slab(x, z) {
 // what the flight model needs to know about the ground
 export const env = {
   wet: false,
-  height: (x, z) => Math.max(land(x, z), 0) + slab(x, z),
-  isWater: (x, z) => land(x, z) < 0,
-  paved: (x, z) => AIRPORTS.some(a => { const r = onRunway(a, x, z); return Math.abs(r.along) < a.len / 2 && Math.abs(r.across) < a.wid / 2; })
+  height: (x, z) => (swap.ground ? swap.ground(x, z) + (swap.lift ? swap.lift(x, z) : 0) : Math.max(land(x, z), 0) + slab(x, z)),
+  isWater: (x, z) => (swap.water ? swap.water(x, z) : land(x, z) < 0),
+  paved: (x, z) => swap.paved ? swap.paved(x, z) : AIRPORTS.some(a => { const r = onRunway(a, x, z); return Math.abs(r.along) < a.len / 2 && Math.abs(r.across) < a.wid / 2; })
     || PAVED.some(([k, al, ac, l, w]) => { const r = onRunway(AIRPORTS[k], x, z); return Math.abs(r.along - al) < l / 2 && Math.abs(r.across - ac) < w / 2; }),
 };
 

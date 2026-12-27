@@ -43,7 +43,7 @@ export function makeTrack() {
 
 export function startNet(getState, onChange, own = {}) {
   const net = { peers: new Map(), tracks: new Map(), online: false, via: null, code: '', sky: null, luck: LUCK, tick() {}, join() {}, leave() {} }, quiet = () => {}, now = () => performance.now(); let clock = 0;
-  const put = (id, raw) => { const d = read(raw); if (!d) return; let T = net.tracks.get(id); if (!T) net.tracks.set(id, T = makeTrack()); if (T.add(d, now())) net.peers.set(id, d); else if (net.peers.has(id)) net.peers.get(id).at = Date.now(); onChange(net); }, drop = id => { net.peers.delete(id); net.tracks.delete(id); onChange(net); };
+  const put = (id, raw) => { const d = read(raw); if (!d) return; if (own.place) own.place(d); let T = net.tracks.get(id); if (!T) net.tracks.set(id, T = makeTrack()); if (T.add(d, now())) net.peers.set(id, d); else if (net.peers.has(id)) net.peers.get(id).at = Date.now(); onChange(net); }, drop = id => { net.peers.delete(id); net.tracks.delete(id); onChange(net); };
   net.put = put; net.drop = drop;
 
   const c = window.claude;
