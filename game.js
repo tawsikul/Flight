@@ -1,7 +1,7 @@
 // The game: draws the world, reads the controls, runs the flight model,
 // shows the instruments and the other players.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
-import { step, spawn, newState, attitude, rot } from './phys.js';
+import { step, spawn, newState, attitude, rot, rotInv, air } from './phys.js';
 import { PLANES, PLANE_IDS } from './planes.js';
 import { AIRPORTS, land, env, startPoint } from './world.js';
 import { makeTerrain, G } from './terrain.js';
@@ -17,7 +17,7 @@ import { makeFx } from './fx.js';
 import { makeAudio } from './audio.js';
 import { makeWeather, WEATHER } from './weather.js';
 import { DIRT } from './models.js';
-import { makeCrew } from './crew.js';
+import { makeCrew, SEATS } from './crew.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -76,8 +76,9 @@ const set = {
   throttle(v) { inp.throttle = clamp(v, 0, 1); },
 };
 
-function start(inAir, saved) {
-  SYS.fresh(); if (crew) crew.reset();
+let crowded = false;                  // is a friend in the same plane?
+function start(inAir, saved, onFoot) {
+  SYS.fresh(); if (crew && !onFoot) crew.reset();
   const a = AIRPORTS[0];
   if (inAir) {
     const out = Math.max(2600, P.vApp * 70), p = startPoint(a, true, 0, out);
@@ -98,13 +99,15 @@ function start(inAir, saved) {
   $c('over').classList.remove('on'); flown = inAir; fx.clear();
 }
 const camDist = () => 0.75 * (P.span + P.length) + 2;
-const cams = makeCameras({ camera, look, s, env, plane: () => P, camDist, rot }), hudView = makeHud($c('hudc'));
+const cams = makeCameras({ camera, look, s, env, plane: () => P, camDist, rot, crowd: () => crowded }), hudView = makeHud($c('hudc'));
 
-function setPlane(id) {
-  P = PLANES[id] || PLANES.c172; store.set('plane', P.id);
+// swap the plane around me for another type
+function fit(id) {
+  P = PLANES[id] || PLANES.c172;
   scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); fx.clear(); DIRT.uDirt.value = 0;
-  makeCockpit(); start(false);
+  makeCockpit();
 }
+function setPlane(id) { ride = null; fit(id); store.set('plane', P.id); start(false); }
 
 // ---------- cockpit levers (same settings as the buttons) ----------
 // the switches and what hangs on them
@@ -130,19 +133,23 @@ let sticksFly = false;                // free and drone cameras: false = the sti
 // ---------- the pilot ----------
 const veil = $c('veil'); let veilOn = false;
 function fade(go, no) { if (no) { tell(no); return; } if (sim.manual) { go(); return; } if (veilOn) return; veilOn = true; veil.classList.add('on'); setTimeout(() => { go(); draw(0.016); setTimeout(() => { veil.classList.remove('on'); veilOn = false; }, 90); }, 260); }
-const crew = makeCrew({ scene, env, s, inp, set, sys: SYS, look, camera, plane: () => P, model: () => me, cockpit: () => cockpit, cams, audio, tell: t => tell(t), fade }); cams.walker(crew.foot); crew.body = store.get('body', 'on') !== 'off';
+const crew = makeCrew({ scene, env, s, inp, set, sys: SYS, look, camera, plane: () => P, model: () => me, cockpit: () => cockpit, cams, audio, tell: t => tell(t), fade, crowd: () => crowded }); cams.walker(crew.foot); crew.body = store.get('body', 'on') !== 'off';
 // the buttons that belong to the pilot: get out, get in, next seat
 function feet() {
-  const o = $c('bOut'), st = $c('bSeat'), can = !crew.why() && !(cams.moves && !cams.walk), seats = crew.seats(); o.hidden = crew.on ? !crew.near() : !can; txt('bOut', crew.on ? 'Get in' : 'Get out'); st.hidden = crew.on ? !crew.near() || seats.length < 2 : !(cams.panel && seats.length > 1); if (!st.hidden) txt('bSeat', crew.on ? 'Get in the ' + seats[1].name.toLowerCase() + ' seat' : 'Change seat');
+  const o = $c('bOut'), st = $c('bSeat'), can = !crew.why() && !(cams.moves && !cams.walk), seats = crew.seats(); o.hidden = crew.on ? !crew.near() : !can; txt('bOut', crew.on ? 'Get in' : 'Get out'); st.hidden = crew.on ? !crew.near() || seats.length < 2 || !!ride : !(cams.panel && seats.length > 1); if (!st.hidden) txt('bSeat', crew.on ? 'Get in the ' + seats[1].name.toLowerCase() + ' seat' : 'Change seat');
+  // friends: get in beside them, hand the controls over
+  const by = crew.on && !crew.near() ? beside() : null, ct = $c('bCtl'), pal = ride ? null : company()[0]; if (by) { o.hidden = false; txt('bOut', 'Get in with ' + called(by)); } if (ride) { o.hidden = false; txt('bOut', crew.why() ? 'Leave the plane' : 'Get out'); }
+  ct.hidden = !(ride || pal) || crew.on; if (!ct.hidden) txt('bCtl', ride ? (ride.have ? 'Hand the controls back' : 'Ask for the controls') : gave ? 'Take the controls' : 'Give ' + called(pal) + ' the controls');
 }
 const SEATCAM = ['captain', 'first', 'third', 'fourth'];
-$c('bOut').onclick = () => { act.out(); }; $c('bSeat').onclick = () => { if (crew.on) crew.in(1); else { const n = crew.seats().length, i = (cams.seat + 1) % n; fade(() => { pickCam(SEATCAM[i]); tell(crew.seats()[i].name); }); } };
-function pickCam(k) { if (crew && crew.on && k !== 'walk') { crew.inNow(); tell('Back in the plane'); } cams.set(k); sticksFly = false; const v = cams.part && seatView(P.id, cams.part); if (v) { [look.yaw, look.pitch, look.zoom] = v; } hint2 = cams.moves ? 6 : 0; }
+$c('bOut').onclick = () => { act.out(); }; $c('bSeat').onclick = () => { if (crew.on) crew.in(1); else { const n = crew.seats().length; let i = (cams.seat + 1) % n; for (let k = 0; k < n && sitter(i); k++) i = (i + 1) % n; if (sitter(i)) return; fade(() => { pickCam(SEATCAM[i]); tell(crew.seats()[i].name); }); } };
+function pickCam(k) { const c0 = cams.CAMS[k], who = c0 && c0.seat !== undefined && !c0.view ? sitter(c0.seat) : null; if (who) { tell(called(who) + ' sits there'); return; } if (crew && crew.on && k !== 'walk') { crew.inNow(); tell('Back in the plane'); } cams.set(k); sticksFly = false; const v = cams.part && seatView(P.id, cams.part); if (v) { [look.yaw, look.pitch, look.zoom] = v; } hint2 = cams.moves ? 6 : 0; }
 let hint2 = 0;
 const act = {
-  out() { if (crew.on) { if (crew.near()) crew.in(0); else tell('Walk back to the plane first'); } else crew.out(); },
+  out() { const by = crew.on && !crew.near() ? beside() : null; if (ride) { if (crew.why()) leave(); else stepOut(); } else if (by) board(idOf(by)); else if (crew.on) { if (crew.near()) crew.in(0); else tell('Walk back to the plane first'); } else crew.out(); },
+  controls() { if (ride) { if (ride.have) { ride.back = performance.now() + 1500; } else { ride.ask = performance.now() + 4000; tell('You asked for the controls'); } } else if (gave) takeBack(); else { const d = company()[0]; if (d) { gave = d.r; lastU = null; hp.fill(0); tell(called(d) + ' has the controls'); } } },
   cam(d = 1) { const a = cams.all(); pickCam(a[(a.indexOf(cams.id) + d + a.length) % a.length]); },
-  run() { start(false); }, air() { start(true); },
+  run() { if (ride) leave(); else start(false); }, air() { if (ride) leave(); start(true); },
   gear() { set.gear(!inp.gear); }, brake() { set.brake(!inp.brake); },
   flapMore() { set.flaps(inp.flaps + 1); }, flapLess() { set.flaps(inp.flaps - 1); },
   spoil() { set.spoilers((inp.spoilers + 1) % 3); },
@@ -178,7 +185,7 @@ function openCams(anchor) {
 const closeMenu = () => menu.classList.remove('on');
 addEventListener('pointerdown', e => { if (!menu.contains(e.target) && !e.target.closest('.col')) closeMenu(); }, true);
 
-$c('bGear').onclick = act.gear; $c('bPark').onclick = act.brake; $c('bCam').onclick = e => (menu.classList.contains('cams') ? closeMenu() : openCams(e.currentTarget)); $c('bNext').onclick = () => { act.cam(1); if (menu.classList.contains('cams')) openCams($c('bCam')); }; $c('bStick').onclick = () => { sticksFly = !sticksFly; hint2 = 0; }; $c('bRun').onclick = $c('overB').onclick = act.run; $c('bAir').onclick = act.air;
+$c('bGear').onclick = act.gear; $c('bPark').onclick = act.brake; $c('bCam').onclick = e => (menu.classList.contains('cams') ? closeMenu() : openCams(e.currentTarget)); $c('bNext').onclick = () => { act.cam(1); if (menu.classList.contains('cams')) openCams($c('bCam')); }; $c('bStick').onclick = () => { sticksFly = !sticksFly; hint2 = 0; }; $c('bRun').onclick = $c('overB').onclick = act.run; $c('bCtl').onclick = act.controls; $c('bAir').onclick = act.air;
 $c('bFlap').onclick = e => openMenu(e.currentTarget, P.flaps.map(([name], i) => ({ label: 'Flaps ' + name.toLowerCase(), cur: i === inp.flaps, pick: () => set.flaps(i) })));
 $c('bSpoil').onclick = e => openMenu(e.currentTarget, [['Off', 'Tucked away'], ['Flight', 'Slows you down in the air'], ['Armed', 'Pop up by themselves on landing']].map(([label, note], i) => ({ label, note, cur: i === inp.spoilers, pick: () => set.spoilers(i) })));
 $c('bTrim').onclick = e => openMenu(e.currentTarget, [['Nose up', 0.05], ['Centre', 0], ['Nose down', -0.05]].map(([label, d]) => ({ label, stay: true, pick: () => set.trim(d ? inp.trim + d : 0) })));
@@ -296,12 +303,12 @@ function readControls(dt) {
 // ---------- other players ----------
 const others = new Map();    // peer label -> { plane, tag, type }
 const COLOURS = [0x2f7de1, 0x2faf5b, 0xd43f6a, 0x8a55d6, 0x18a8a8, 0xe0b400];
-const net = startNet(() => ({ s, plane: P.id, sky, walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx]) { setWeather(d.wx, d.wt); break; } });
+const net = startNet(() => ({ s, plane: P.id, sky, ...sharing(), walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx]) { setWeather(d.wx, d.wt); break; } });
 const tags = $c('tags'), tagFor = cls => { const t = document.createElement('div'); t.className = 'tag ' + cls; tags.appendChild(t); return t; };
 const va = new THREE.Vector3(), met = new Set();
 // two planes that start on the same spot: one of them moves to a free place further along
-const taken = (x, z, room) => [...net.peers.values()].some(d => Math.hypot(d.f[0] - x, d.f[2] - z) < room);
-function apart(d) { if (sim.manual || flown || !s.wheelsDown || Math.hypot(s.v[0], s.v[2]) > 3 || (crew && crew.on)) return; if (Math.hypot(d.f[0] - s.p[0], d.f[2] - s.p[2]) < P.length / 2 + 25 && net.luck > d.r) start(false); }
+const taken = (x, z, room) => [...net.peers.values()].some(d => !d.rd && Math.hypot(d.f[0] - x, d.f[2] - z) < room);
+function apart(d) { if (d.rd || ride || sim.manual || flown || !s.wheelsDown || Math.hypot(s.v[0], s.v[2]) > 3 || (crew && crew.on)) return; if (Math.hypot(d.f[0] - s.p[0], d.f[2] - s.p[2]) < P.length / 2 + 25 && net.luck > d.r) start(false); }
 function drawOthers(dt) {
   const now = performance.now();
   for (const [id, d] of net.peers) {
@@ -309,17 +316,59 @@ function drawOthers(dt) {
     if (o && o.type !== d.plane) { if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); o = null; }
     if (!o) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const Q = PLANES[d.plane] || PLANES.c172; o = { hash: h, c: [...d.c], plane: makePlane(Q, COLOURS[h % COLOURS.length]), P: Q, tag: tagFor('pl'), fresh: true, type: d.plane, name: Q.name }; o.rig = fx.rig(o.plane, Q.id, Q.span, Q.length); scene.add(o.plane.group); others.set(id, o); if (!met.has(id)) { met.add(id); tell((d.n || 'A friend') + ' joined'); apart(d); } }
     // where they said they were, moved on by their speed for the time since
-    const g = o.plane.group, T = net.tracks.get(id); if (!T || !T.last) continue; T.at(now, g.position, g.quaternion); { const e = 1 - Math.exp(-dt * 12); for (let i = 0; i < 6; i++) o.c[i] += (d.c[i] - o.c[i]) * e; o.name = d.n ? d.n + ', ' + o.P.short : o.P.name; }
+    const g = o.plane.group, T = net.tracks.get(id); if (!T || !T.last) continue; if (inside(o, d, dt)) continue; g.visible = true; T.at(now, g.position, g.quaternion); { const e = 1 - Math.exp(-dt * 12); for (let i = 0; i < 6; i++) o.c[i] += (d.c[i] - o.c[i]) * e; const two = [...net.peers.values()].filter(e => e.rd && e.rd === d.r && e.n).map(e => e.n); o.name = d.n ? [d.n, ...two].join(' and ') + ', ' + o.P.short : o.P.name; }
     const c = o.c, bn = o.P.kind === 'fighter' ? c[5] : 0; o.plane.pose({ thr: d.down ? 0 : d.thr, gear: d.gear, burner: bn, ail: c[0], el: c[1], rud: c[2], flap: c[3], spoil: c[4], speed: Math.hypot(d.f[3], d.f[5]), down: d.f[1] - env.height(d.f[0], d.f[2]) < 7 }, dt); o.rig.pose({ thr: d.thr, burner: bn }, camera, dt); crew.other(o, d, dt, o.hash);
   }
   for (const [id, o] of others) if (!net.peers.has(id)) { met.delete(id); if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); }
+}
+
+// ---------- two in one plane ----------
+// A friend can sit in my plane. Their game then follows mine: the same place, the same instruments, their own eyes.
+// ride: I sit in a friend's plane. gave: I let a friend in my plane fly it.
+let ride = null, gave = 0, lastU = null, askT = 0; const hp = [0, 0, 0], rp = new THREE.Vector3(), rq = new THREE.Quaternion();
+const called = d => d.n || 'Your friend', byLuck = r => [...net.peers.values()].find(d => d.r === r) || null, idOf = d => { for (const [k, e] of net.peers) if (e === d) return k; return ''; };
+const company = () => [...net.peers.values()].filter(d => !d.down || ride ? (ride ? d.r === ride.r || d.rd === ride.r : d.rd === net.luck) : false), sitter = i => company().find(d => d.st === i) || null;
+const sharing = () => ({ rd: ride ? ride.r : 0, st: crew ? crew.seat : 0, gv: gave, k: crowded && !ride ? [inp.throttle, inp.flaps, inp.gear, inp.spoilers, inp.brake, inp.trim] : null, u: ride && ride.have && !(ride.back > performance.now()) ? [inp.pitch, inp.roll, inp.yaw, inp.throttle, inp.flaps, inp.gear, inp.spoilers, inp.brake, inp.trim] : null, ask: !!(ride && ride.ask > performance.now()) });
+const beside = () => { for (const [k, d] of net.peers) if (!d.rd && !d.down && !d.far && Math.hypot(d.f[3], d.f[5]) < 1.5 && crew.beside(others.get(k))) return d; return null; };
+const takeBack = () => { gave = 0; lastU = null; tell('You have the controls'); };
+// draw a friend who shares a plane, in their seat. Gives true when their own plane is not to be drawn
+function inside(o, d, dt) {
+  const mate = ride ? d.r === ride.r || d.rd === ride.r : d.rd === net.luck; if (!mate && !d.rd) { o.in = false; return false; }
+  const h = mate ? null : byLuck(d.rd), ho = h && others.get(idOf(h)); if (!mate && !ho) { o.in = false; return false; } if (!o.in) { o.in = true; o.rig.pose({ thr: 0, burner: 0 }, camera, dt); }
+  o.plane.group.visible = false; o.tag.style.display = 'none'; o.plane.group.position.copy(mate ? me.group.position : ho.plane.group.position); crew.aboard(o, d.st || 0, ho, dt, o.hash); return true;
+}
+function board(id) {
+  const d = net.peers.get(id); if (!d || d.rd || d.down || d.far || !PLANES[d.plane]) return; const busy = new Set([d.st || 0, ...[...net.peers.values()].filter(e => e.rd && e.rd === d.r).map(e => e.st || 0)]), n = SEATS[d.plane].length; let seat = -1; for (let i = 1; i <= n && seat < 0; i++) if (!busy.has(i % n)) seat = i % n; if (seat < 0) { tell('No free seat in that plane'); return; }
+  fade(() => { const own = ride ? ride.own : P.id; if (crew.on) crew.reset(); gave = 0; ride = { id, r: d.r, own, name: called(d), have: false, ask: 0, back: 0, down: false }; settleIn(d, seat); tell('You are in ' + ride.name + "'s plane: " + SEATS[P.id][seat].name.toLowerCase()); });
+}
+function settleIn(d, seat) { crowded = true; if (P.id !== d.plane) fit(d.plane); spawn(s, P, d.f[0], d.f[2], 0, env); s.p = [d.f[0], d.f[1], d.f[2]]; s.v = [d.f[3], d.f[4], d.f[5]]; s.q = d.f.slice(6, 10); SYS.fresh(); hold = apH = null; fx.clear(); $c('over').classList.remove('on'); flown = true; crew.seat = seat; pickCam(SEATCAM[seat]); }
+// back to my own plane on the runway
+function leave(why) { if (!ride) return; const own = ride.own; ride = null; crowded = false; if (P.id !== own) fit(own); crew.seat = 0; if (!crew.on) cams.set('captain'); start(false); if (why) tell(why); }
+// out through the door, on foot beside my friend's plane; my own plane waits on the runway
+function stepOut() { fade(() => { if (!ride || !crew.outNow()) return; const own = ride.own; ride = null; crowded = false; if (P.id !== own) fit(own); crew.seat = 0; start(false, null, true); tell('Your own plane is on the runway'); }); }
+const vv = [0, 0, 0];
+function rideStep(dt) {
+  const d = net.peers.get(ride.id), T = net.tracks.get(ride.id); if (!d || !T || !T.last || d.rd || d.far) { leave(ride.name + ' is gone'); return; }
+  if (d.plane !== P.id && PLANES[d.plane]) settleIn(d, SEATS[d.plane][crew.seat] && crew.seat !== d.st ? crew.seat : 1);
+  if (d.down && !ride.down) tell(ride.name + ' crashed. Wait for the restart'); ride.down = d.down; if (crew.seat === d.st && cams.panel) { const i = SEATS[P.id].findIndex((q, j) => !sitter(j)); if (i >= 0) pickCam(SEATCAM[i]); }
+  readControls(dt); const have = d.gv === net.luck; if (have !== ride.have) { ride.have = have; ride.ask = 0; tell(have ? 'You have the controls' : ride.name + ' has the controls'); }
+  if (!have) { if (d.k) [inp.throttle, inp.flaps, inp.gear, inp.spoilers, inp.brake, inp.trim] = [d.k[0], clamp(Math.round(d.k[1]), 0, P.flaps.length - 1), d.k[2] > 0.5 ? 1 : 0, clamp(Math.round(d.k[3]), 0, 2), d.k[4] > 0.5 ? 1 : 0, d.k[5]]; inp.roll = d.c[0]; inp.pitch = d.c[1]; inp.yaw = d.c[2]; }
+  SYS.tick(dt); T.at(performance.now(), rp, rq); s.p[0] = rp.x; s.p[1] = rp.y; s.p[2] = rp.z; s.q[0] = rq.x; s.q[1] = rq.y; s.q[2] = rq.z; s.q[3] = rq.w; const e = 1 - Math.exp(-dt * 9), up = rot(s.q, [0, 1, 0]); let g = up[1];
+  for (let i = 0; i < 3; i++) { vv[i] = s.v[i]; s.v[i] += (d.f[3 + i] - s.v[i]) * e; if (dt > 0) g += (s.v[i] - vv[i]) / dt * up[i] / 9.81; } s.g += (clamp(g, -4, 10) - s.g) * Math.min(1, dt * 5); s.thr += (d.thr - s.thr) * e; s.gear = d.gear;[s.ail, s.el, s.rud, s.flap, s.spoil, s.burner] = d.c;
+  const V = Math.hypot(...s.v), A = air(s.p[1]), l = rotInv(s.q, s.v), low = s.p[1] - env.height(s.p[0], s.p[2]) < P.gearH + 0.3 && d.gear > 0.5; s.ias = V * Math.sqrt(A.rho / 1.225); s.mach = V / A.sound; s.alpha = V > 15 ? Math.atan2(-l[1], -l[2]) : 0; s.wheelsDown = low ? 3 : 0; s.on = low ? [1, 1, 1] : [0, 0, 0]; s.airT = low ? 0 : 1; s.stall = 0; s.crashed = null; s.t += dt; left = 0; for (let i = 0; i < 3; i++) pp[i] = s.p[i]; for (let i = 0; i < 4; i++) pq[i] = s.q[i];
+}
+// a friend in my plane is flying it: their stick moves mine. Moving my own stick firmly takes it back
+function handOver(dt) {
+  const d = byLuck(gave); if (!d || d.rd !== net.luck || Math.abs(stickR.x) > 0.45 || Math.abs(stickR.y) > 0.45 || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some(k => keys.has(k))) { takeBack(); return; }
+  const u = d.u; if (!u) { if (lastU) takeBack(); return; } for (let i = 0; i < 3; i++) hp[i] += (clamp(u[i], -1, 1) - hp[i]) * (1 - Math.exp(-dt * 16)); [inp.pitch, inp.roll, inp.yaw] = hp;
+  if (lastU) { const ch = i => Math.abs(u[i] - lastU[i]) > 0.003; if (ch(3)) set.throttle(u[3]); if (ch(4)) set.flaps(u[4]); if (ch(5)) set.gear(u[5] > 0.5); if (ch(6)) set.spoilers(u[6]); if (ch(7)) set.brake(u[7] > 0.5); if (ch(8)) set.trim(u[8]); } lastU = u;
 }
 
 // ---------- the friends panel ----------
 const pals = (() => {
   const box = $c('pals'), web = net.via === 'web', ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }, tidy = c => (c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
   const fresh = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => ALPHA[b % ALPHA.length]).join(''), link = () => location.origin + location.pathname + '#fly=' + net.code;
-  const api = { open: false, draw, show() { api.open = true; build(); box.classList.add('on'); }, hide() { api.open = false; box.classList.remove('on'); } }; let status = null;
+  const api = { open: false, draw, show() { api.open = true; build(); box.classList.add('on'); }, hide() { api.open = false; box.classList.remove('on'); } }; let status = null, who = null, whoKey = '';
   function go(code) { store.set('sky', code); if (code) net.join(code); else net.leave(); if (/^#fly=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); if (api.open) build(); }
   function build() {
     box.textContent = ''; const head = el('div', '', 'row'); head.append(el('h3', 'Fly with friends')); const x = el('button', 'Close'); x.onclick = api.hide; head.append(x); box.append(head);
@@ -329,9 +378,12 @@ const pals = (() => {
       box.append(el('p', 'Your code')); box.append(el('div', net.code, 'code')); const r = el('div', '', 'row'), sh = el('button', 'Send the link', 'big'), out = el('button', 'Fly alone');
       sh.onclick = async () => { const u = link(); try { if (navigator.share) { await navigator.share({ title: 'Fly with me', url: u }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(u); sh.textContent = 'Link copied'; } catch (e) { sh.textContent = u; } }; out.onclick = () => go(''); r.append(sh, out); box.append(r); }
     if (web) { const f = el('form', '', 'row'), i = el('input'); i.placeholder = "Friend's code"; i.setAttribute('aria-label', "Friend's code"); i.autocapitalize = 'characters'; i.autocomplete = 'off'; i.maxLength = 12; const b = el('button', 'Join'); b.type = 'submit'; f.append(i, b); f.onsubmit = e => { e.preventDefault(); const c = tidy(i.value); if (c.length >= 4) go(c); else i.focus(); }; box.append(f); }
-    const nm = el('input'); nm.placeholder = 'Your name'; nm.setAttribute('aria-label', 'Your name'); nm.maxLength = 14; nm.value = store.get('name', ''); nm.onchange = () => store.set('name', cleanName(nm.value)); box.append(nm); status = el('p', '', 'st'); box.append(status); draw();
+    const nm = el('input'); nm.placeholder = 'Your name'; nm.setAttribute('aria-label', 'Your name'); nm.maxLength = 14; nm.value = store.get('name', ''); nm.onchange = () => store.set('name', cleanName(nm.value)); box.append(nm); status = el('p', '', 'st'); box.append(status); who = el('div', '', 'who'); whoKey = ''; box.append(who); draw();
   }
-  function draw() { if (!status) return; const w = [...net.peers.values()].map(d => d.n || (PLANES[d.plane] || PLANES.c172).short), k = net.sky, t = w.length ? 'With you: ' + w.join(', ') + (k ? (k.direct >= w.length ? '. Straight line, fastest' : '. Through a relay') : '') : net.online ? 'Connected. Waiting for a friend' : net.code ? 'Connecting' : ''; if (status.textContent !== t) status.textContent = t; }
+  function draw() { if (!status) return; const w = [...net.peers.values()].map(d => d.n || (PLANES[d.plane] || PLANES.c172).short), k = net.sky, t = w.length ? 'With you: ' + w.join(', ') + (k ? (k.direct >= w.length ? '. Straight line, fastest' : '. Through a relay') : '') : net.online ? 'Connected. Waiting for a friend' : net.code ? 'Connecting' : ''; if (status.textContent !== t) status.textContent = t;
+    // everyone in the sky, and what you can do with them
+    const L = [...net.peers], key = JSON.stringify([ride && ride.r, gave, L.map(([k, d]) => [k, d.n, d.plane, d.rd, d.down, d.far])]); if (!who || key === whoKey) return; whoKey = key; who.textContent = '';
+    for (const [k, d] of L) { const r = el('div', '', 'row'), nm = el('span', called(d)), mine = ride && d.r === ride.r, h = d.rd ? (d.rd === net.luck ? 'in your plane' : 'in ' + ((byLuck(d.rd) || {}).n || 'another') + "'s plane") : (PLANES[d.plane] || PLANES.c172).name; nm.append(el('small', h)); r.append(nm); const b = (t, fn) => { const x = el('button', t); x.onclick = () => { fn(); api.hide(); }; r.append(x); }; if (mine) b('Leave', () => leave()); else if (d.rd === net.luck) b(gave === d.r ? 'Take the controls' : 'Give the controls', act.controls); else if (!d.rd && !d.down && !d.far) b('Sit with them', () => board(k)); who.append(r); } }
   $c('bNet').onclick = () => (api.open ? api.hide() : api.show()); addEventListener('pointerdown', e => { if (api.open && !box.contains(e.target) && !e.target.closest('#bNet')) api.hide(); }, true);
   if (web) { const h = () => { const m = /^#fly=([A-Za-z0-9]{4,12})$/.exec(location.hash); if (m) { go(tidy(m[1])); return true; } return false; }; addEventListener('hashchange', h); if (!h()) { const c = tidy(store.get('sky', '')); if (c.length >= 4) net.join(c); } }
   return api;
@@ -366,6 +418,7 @@ function hud(dt) {
   // warnings and first-flight help
   const lowNoGear = !P.fixedGear && !inp.gear && agl < 250 && s.v[1] < -1 && !s.wheelsDown;
   txt('warn', s.stall > 0.35 ? 'Stall: push the nose down' : lowNoGear ? 'Wheels are up' : '');
+  crowded = !!ride || company().length > 0; if (gave && !crowded) takeBack(); { const a = ride ? null : company().find(d => d.ask); if (a && !gave && performance.now() - askT > 5000) { askT = performance.now(); tell(called(a) + ' asks for the controls'); } } if (!crowded && crew.seat && !crew.on && cams.panel && !crew.seats()[crew.seat]) pickCam('captain');
   const n = net.peers.size; txt('tNet', n ? n + (n > 1 ? ' friends' : ' friend') : net.online ? 'waiting' : net.code ? 'joining' : 'solo'); if (pals.open) pals.draw(); txt('nav', net.online ? (n ? `${n + 1} players in the sky` : 'Online. No other players yet') : 'Flying solo');
   if (!s.wheelsDown && agl > 30) flown = true;
   const vr = Math.round(P.vRotate * KT / 5) * 5, power = touchy ? 'push the left stick up for power' : 'hold W for power';
@@ -427,13 +480,13 @@ function drawNow(dt) {
   va.copy(camera.position).sub(g.position); const cd = va.length(); fwd.set(0, 0, 1).applyQuaternion(g.quaternion); audio.update(s, P, cams.inside, cd > 0.1 ? va.dot(fwd) / cd : 0, cd, dt, { paved: env.paved(s.p[0], s.p[2]), brake: inp.brake, run: SYS.run, power: SYS.battery, sys: SYS, flaps: inp.flaps, ap: SYS.ap.on, want: inp.throttle, rain: G.uWet.value > 0.3 ? 0.7 : 0, agl: s.p[1] - env.height(s.p[0], s.p[2]) + (P.wheels[1] ? P.wheels[1].r[1] : 0), kt: s.ias * KT, vr: P.vRotate * KT * 0.96 });
   camera.updateMatrixWorld();
   AIRPORTS.forEach((a, i) => place(portTags[i], a.x, a.elev + 30, a.z, a.name, 2500));
-  for (const o of others.values()) { const w = o.wk && o.crew && o.crew.group.visible ? o.crew.group.position : null; if (w) place(o.tag, w.x, w.y + 2.1, w.z, 'Pilot', 6); else place(o.tag, o.plane.group.position.x, o.plane.group.position.y + 6, o.plane.group.position.z, o.name, 60); }
+  for (const o of others.values()) { if (o.in) continue; const w = o.wk && o.crew && o.crew.group.visible ? o.crew.group.position : null; if (w) place(o.tag, w.x, w.y + 2.1, w.z, 'Pilot', 6); else place(o.tag, o.plane.group.position.x, o.plane.group.position.y + 6, o.plane.group.position.z, o.name, 60); }
   hud(dt);
   terrain.update(camera, [terrain.clouds].concat(trees.grass || [])); airports.update(camera); trees.update(camera);
   weather.update(dt, camera, s.v, cams.inside && cams.panel); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4));
 }
 
-const sim = { THREE, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
+const sim = { THREE, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
 let left = 0, last = performance.now();
 // the autopilot flies until you take the stick
 function autopilot(dt) {
@@ -441,7 +494,7 @@ function autopilot(dt) {
   const lim = P.kind === 'fighter' ? 40 : 25; holdLevel(dt, { alt: A.alt ? A.tAlt / FT : s.p[1], v: A.spd ? A.tSpd / KT : 0, vs: A.vs ? A.tVs / FT / 60 : A.alt ? null : 0, bank: a => (A.hdg ? clamp((((A.tHdg - a.heading + 540) % 360) - 180) * 1.3, -lim, lim) : 0) });
 }
 function advance(dt) {
-  readControls(dt); if (!sim.auto && !(cams.moves && !sticksFly)) autopilot(dt); SYS.tick(dt); left += dt; let n = 0;
+  if (ride) { rideStep(dt); return; } readControls(dt); if (gave) handOver(dt); if (!sim.auto && !(cams.moves && !sticksFly)) autopilot(dt); SYS.tick(dt); left += dt; let n = 0;
   while (left >= STEP && n++ < 20) { for (let i = 0; i < 3; i++) pp[i] = s.p[i]; for (let i = 0; i < 4; i++) pq[i] = s.q[i]; step(s, inp, STEP, env); left -= STEP; }
   if (n >= 20) left = 0;
 }
@@ -459,7 +512,7 @@ function frame(now) {
 
 // keep the flight going if the page is updated while someone is flying
 const hot = window.claude && window.claude.hot;
-if (hot && hot.snapshot) hot.snapshot(() => (s.crashed ? { plane: P.id } : { plane: P.id, p: s.p, v: s.v, q: s.q, w: s.w, inp: { ...inp, pitch: 0, roll: 0, yaw: 0 } }));
+if (hot && hot.snapshot) hot.snapshot(() => (ride ? { plane: ride.own } : s.crashed ? { plane: P.id } : { plane: P.id, p: s.p, v: s.v, q: s.q, w: s.w, inp: { ...inp, pitch: 0, roll: 0, yaw: 0 } }));
 say('Rolling out the plane'); await Promise.race([me.ready, new Promise(r => setTimeout(r, 15000))]);
 try { say('Warming up'); await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 6000))]); } catch (e) { /* it compiles on first use instead */ }
 if ('serviceWorker' in navigator && /(\.github\.io|^localhost)$/.test(location.hostname) && !/nosw/.test(location.search) && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});      // keeps the game on the device

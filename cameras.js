@@ -37,13 +37,13 @@ const MOUNT = {
 };
 const TOWERS = [{ across: 452, along: -190, h: 58 }, { across: 104, along: -330, h: 16 }];      // beside the runway, metres
 
-export function makeCameras({ camera, look, s, env, plane, camDist, rot }) {
+export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd = () => false }) {
   let id = 'chase', cur = 'chase', fresh = true, zoom = 1, t = 0;
   const camDir = new THREE.Vector3(0, 0, -1), off = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(), dir = new THREE.Vector3(), flat = new THREE.Vector3(), up = new THREE.Vector3(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
   const qp = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), P = plane;
   const spot = new THREE.Vector3(); let spotSet = false, fov = 62, spotT = 0;
   const fly = { p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0 }, pad = { lx: 0, ly: 0, rx: 0, ry: 0 };
-  const seatsOf = () => SEATS[P().id] || SEATS.c172, has = k => !(CAMS[k] && CAMS[k].seat && !seatsOf()[CAMS[k].seat]), nameOf = k => (CAMS[k].seat !== undefined && !CAMS[k].view ? seatsOf()[CAMS[k].seat].name : CAMS[k].name); let onFoot = null;
+  const seatsOf = () => SEATS[P().id] || SEATS.c172, has = k => { const c = CAMS[k]; if (!c || !c.seat) return true; const q = seatsOf()[c.seat]; return !!q && (!q.tight || crowd()); }, nameOf = k => (CAMS[k].seat !== undefined && !CAMS[k].view ? seatsOf()[CAMS[k].seat].name : CAMS[k].name); let onFoot = null;
   const all = () => GROUPS.flatMap(g => g[1]).filter(has);
   const C = () => CAMS[cur];
   function use(k) {               // switch the picture to camera k

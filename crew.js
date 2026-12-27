@@ -2,7 +2,7 @@
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { makePerson } from './person.js';
 import { SEATS, HOLDS, REST, DOOR } from './seats.js';
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x, a, b) => (x < a ? a : x > b ? b : x), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), DRESS = { prop: 'ga', fighter: 'jet', airliner: 'cap' };
+const UP = new THREE.Vector3(0, 1, 0), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x, a, b) => (x < a ? a : x > b ? b : x), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), DRESS = { prop: 'ga', fighter: 'jet', airliner: 'cap' };
 export { SEATS };
 
 // A plan of what stands in the way, drawn from the real shapes: every spot where something is between knee and head height.
@@ -24,10 +24,10 @@ function plan(meshes, cx, cz, R, cell, env) {
   return { cx, cz, R, at, hits: () => hit.reduce((a, b) => a + b, 0) };
 }
 
-export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, model, cockpit, cams, audio, tell, fade }) {
+export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, model, cockpit, cams, audio, tell, fade, crowd = () => false }) {
   let mine = null, dress = '', seenKind = ''; const W = { on: false, x: 0, y: 0, z: 0, yaw: 0, cam: 0, speed: 0, vx: 0, vz: 0, step: 0 }, eye = V(), bob = V(), v = V(), v2 = V(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
   let hull = null, town = null, door = 0, body = true, back = 'captain';
-  const seats = () => SEATS[plane().id] || SEATS.c172, moving = () => Math.hypot(s.v[0], s.v[1], s.v[2]);
+  let mySeat = 0; const seats = () => (SEATS[plane().id] || SEATS.c172).filter(q => !q.tight || crowd()), moving = () => Math.hypot(s.v[0], s.v[1], s.v[2]);
   // ---- sitting ----
   const pool = { lean: 0, feet: { L: [0, 0, 0, 0], R: [0, 0, 0, 0] }, hands: null }, hand = { L: { p: [0, 0, 0], f: null, n: null, c: 1 }, R: { p: [0, 0, 0], f: null, n: null, c: 1 } };
   function seated(id, i, pit) {
@@ -36,6 +36,8 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
     pool.hands = hand; for (const f of ['L', 'R']) { const h = (H || REST).hands[f], o = hand[f]; if (H) { live(h.on, h.p).toArray(o.p); o.p[0] -= at[0]; o.p[1] -= at[1]; o.p[2] -= at[2]; } else { o.p[0] = h.p[0]; o.p[1] = h.p[1]; o.p[2] = h.p[2]; } o.f = h.f; o.n = h.n; o.c = h.c; }
     return S;
   }
+  // the head goes to the seat's eye point; whoever squeezes in sits turned sideways
+  const sit = (g, head, S, from) => { const t = S.turn || 0; g.rotation.set(0, t, 0); g.position.set(...(S.body || S.at)).sub(v.copy(head).applyAxisAngle(UP, t)); if (from) g.position.add(v.set(...from)); };
   const put = (p, parent) => { if (p.group.parent !== parent) { if (parent) parent.add(p.group); else p.group.removeFromParent(); } };
 
   // ---- walking ----
@@ -84,12 +86,12 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
     if (want !== dress) { dress = want; if (mine) mine.free(); mine = null; const me = makePerson({ outfit: want }); me.ready.then(() => { if (dress === want) mine = me; }); }
     // seen from close by outside, a fighter shows its real cockpit under the glass
     if (pit && pit.ready) { const g = model().group, near = (P.id === 'f16' || P.id === 'f22') && !cams.panel && camera.position.distanceTo(g.position) < 45, home = near ? g : pit.scene; if (pit.root.parent !== home) { home.add(pit.root); pit.root.traverse(o => { if (!o.isMesh || o.renderOrder === 2 || !o.material.isMeshStandardMaterial) return; const m = o.material; m.polygonOffset = near; m.polygonOffsetFactor = near ? 2 : 0; m.polygonOffsetUnits = near ? 1400 : 0; }); pit.root.position.set(near ? P.eye[0] : 0, near ? P.eye[1] : 0, near ? P.eye[2] : 0); } }
-    if (!mine || !mine.ok) return; const p = mine;
+    if (cams.panel && !cams.part) mySeat = cams.seat; if (!mine || !mine.ok) return; const p = mine;
     if (W.on) { put(p, scene); p.first(true); p.group.visible = true; if (p.mask) p.mask(false); return; }
-    const inside = cams.panel, i = Math.min(cams.panel ? cams.seat : 0, seats().length - 1); if (p.mask) p.mask(true);
+    const inside = cams.panel, i = Math.min(mySeat, seats().length - 1); if (p.mask) p.mask(true);
     const parent = inside ? (body && pit && pit.ready ? pit.scene : null) : P.kind !== 'airliner' ? model().group : null; put(p, parent); if (!parent) return; p.first(inside); p.group.visible = true;
     const S = seated(P.id, i, pit), at = S.at; p.pose({ mode: 'sit', speed: 0, seat: pool, look: inside ? [clamp(look.yaw * -0.3, -0.25, 0.25), 0] : [clamp(-inp.roll * 0.4 - inp.yaw * 0.3, -0.6, 0.6) + Math.sin(performance.now() * 0.0004) * 0.15, -0.05] }, dt);
-    p.group.position.set(at[0], at[1], at[2]).sub(p.sitEye); if (!inside) p.group.position.add(v.set(P.eye[0], P.eye[1], P.eye[2])); p.group.rotation.set(0, 0, 0);
+    sit(p.group, p.sitEye, S, inside ? null : P.eye);
   }
   // another player's pilot. o: their plane, d: what they last said, g: where their plane is drawn
   const SK = ['a', 'b', 'c'];
@@ -99,10 +101,18 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
     if (d.w) {
       const w = d.w, age = clamp((Date.now() - d.at) / 1000, 0, 0.6), x = w[0] - Math.sin(w[3]) * w[4] * age, z = w[2] - Math.cos(w[3]) * w[4] * age; put(c, scene); const g = c.group; if (!o.wk || Math.hypot(g.position.x - x, g.position.z - z) > 12) { g.position.set(x, w[1], z); g.rotation.set(0, w[3], 0); o.wk = true; }
       const k = 1 - Math.exp(-dt * 8), px = g.position.x, pz = g.position.z; g.position.x += (x - px) * k; g.position.z += (z - pz) * k; g.position.y = env.height(g.position.x, g.position.z); g.rotation.y += wrap(w[3] - g.rotation.y) * k; o.vs = (o.vs || 0) + (w[4] - (o.vs || 0)) * k; c.pose({ mode: 'walk', speed: Math.abs(o.vs) < 0.05 ? 0 : o.vs }, dt);
-    } else { o.wk = false; put(c, o.plane.group); const S = seated(o.P.id, 0, null); c.pose({ mode: 'sit', speed: 0, seat: pool }, dt); c.group.position.set(...S.at).sub(c.sitEye).add(v.set(...o.P.eye)); c.group.rotation.set(0, 0, 0); }
+    } else { o.wk = false; put(c, o.plane.group); const S = seated(o.P.id, d.st || 0, null); c.pose({ mode: 'sit', speed: 0, seat: pool }, dt); sit(c.group, c.sitEye, S, o.P.eye); }
   }
+  // a friend who sits in someone's plane. host: the plane they are in, or null for the plane I am in
+  function aboard(o, i, host, dt, hash) {
+    const P = host ? host.P : plane(), pit = cockpit(), inside = !host && cams.panel, parent = inside ? (pit && pit.ready ? pit.scene : null) : P.kind === 'airliner' ? null : host ? host.plane.group : model().group, kind = DRESS[P.kind] || 'ga';
+    if (o.crew && o.dress && o.dress !== kind) { o.crew.free(); o.crew = null; } if (!o.crew) o.crew = makePerson({ outfit: kind, skin: SK[hash % 3] }); o.dress = kind; const c = o.crew; if (!c.ok) return; if (!parent) { c.group.visible = false; return; }
+    c.group.visible = true; if (c.mask) c.mask(true); o.wk = false; put(c, parent); const S = seated(P.id, i, inside ? pit : null); c.pose({ mode: 'sit', speed: 0, seat: pool, look: [Math.sin(performance.now() * 0.0005 + hash) * 0.22, -0.05] }, dt); sit(c.group, c.sitEye, S, inside ? null : P.eye);
+  }
+  // am I standing beside this friend's plane?
+  const beside = o => { if (!W.on || !o) return false; const g = o.plane.group.position, P = o.P, D = DOOR[P.id] || DOOR.c172, d = Math.hypot(W.x - g.x, W.z - g.z); if (P.kind === 'airliner') return d < Math.max(P.span, P.length) / 2 + 4; v.set(D[0], 0, D[1]).applyQuaternion(o.plane.group.quaternion).add(g); return Math.hypot(W.x - v.x, W.z - v.z) < 4.5 || d < 4.5; };
   return {
-    update, other, foot, out: () => (fade ? fade(() => { if (!W.on) out(); }, why()) : out()), outNow: out, inNow: inn, in: seat => (fade ? fade(() => inn(seat), '') : inn(seat)), why, near: reach, seats, get on() { return W.on; }, get walker() { return W; }, get person() { return mine; }, get body() { return body; }, set body(b) { body = b; }, get plans() { return [hull, town]; }, survey,
+    aboard, beside, get seat() { return mySeat; }, set seat(i) { mySeat = i; }, update, other, foot, out: () => (fade ? fade(() => { if (!W.on) out(); }, why()) : out()), outNow: out, inNow: inn, in: seat => (fade ? fade(() => inn(seat), '') : inn(seat)), why, near: reach, seats, get on() { return W.on; }, get walker() { return W; }, get person() { return mine; }, get body() { return body; }, set body(b) { body = b; }, get plans() { return [hull, town]; }, survey,
     reset() { if (W.on) { W.on = false; hull = town = null; cams.set(back === 'walk' ? 'captain' : back); } door = 0; sys.doorL = 0; }, report: () => (W.on ? [W.x, W.y, W.z, W.yaw, W.speed].map((n, i) => Math.round(n * (i < 3 ? 100 : 1000)) / (i < 3 ? 100 : 1000)) : null),
   };
 }

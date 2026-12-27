@@ -5,7 +5,8 @@ const grip = (on, p, side, c = 1.15) => ({ on, p, f: [side * 0.12, 0.28, -1], n:
 const foot = (x, y, z, tilt, on) => [x, y, z, tilt, on];
 export const SEATS = {
   c172: [{ name: 'Pilot', at: [0, 0, 0] }, { name: 'Co-pilot', at: [0.42, 0, 0] }, { name: 'Back seat left', at: [0, 0.0, 0.76] }, { name: 'Back seat right', at: [0.42, 0.0, 0.76] }],
-  f16: [{ name: 'Pilot', at: [0, 0, 0] }], f22: [{ name: 'Pilot', at: [0, 0, 0] }], f35: [{ name: 'Pilot', at: [0, 0, 0] }],
+  // the fighters have one seat. With a friend aboard, the friend squeezes in sideways behind the pilot's shoulder
+  f16: [{ name: 'Pilot', at: [0, 0, 0] }, { name: 'Squeezed in', at: [0.27, 0.06, 0.40], body: [0.08, 0.08, 0.45], tight: 1, turn: 1.25 }], f22: [{ name: 'Pilot', at: [0, 0, 0] }, { name: 'Squeezed in', at: [0.33, 0.06, 0.42], body: [0.13, 0.09, 0.46], tight: 1, turn: 1.25 }], f35: [{ name: 'Pilot', at: [0, 0, 0] }, { name: 'Squeezed in', at: [0.32, 0.05, 0.42], body: [0.17, 0.08, 0.46], tight: 1, turn: 1.25 }],
   a388: [{ name: 'Captain', at: [0, 0, 0] }, { name: 'First officer', at: [1.12, 0, 0] }, { name: 'Observer', at: [0.56, 0.12, 1.05] }],
   b77w: [{ name: 'Captain', at: [0, 0, 0] }, { name: 'First officer', at: [1.14, 0, 0] }, { name: 'Observer', at: [0.57, 0.12, 1.05] }],
 }; SEATS.a359 = SEATS.a388;
