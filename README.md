@@ -14,10 +14,10 @@ Play it: https://tawsikul.github.io/Flight/
 - Things to drive: the push-back tug, the passenger stairs and the jet bridge. A push-back plan lets you place the plane where the tug should leave it.
 - A radio with ready-made calls and spoken answers. A friend can work in the tower, with ready calls or with their own voice.
 - Fly with friends: open the Friends menu and send them your link. You can sit in the same plane and hand over the controls.
-- Fly together: formation behind a friend or a computer leader, coloured smoke, and fuel in the air from a tanker with a boom.
+- Fly together: formation behind a friend or a computer leader, coloured smoke, and fuel in the air from a tanker with a boom. Ask a friend to lead (or offer to lead): once he accepts, both planes fly to each other by themselves and you slide on to his wing.
 - Talk to your friends with your own voice over the radio.
-- A practice range on the island. In a fighter you lock a target, the plane turns to it by itself and you tap Shoot. The B-2 does all of it alone: it flies there, opens its doors, drops and closes them.
-- Music on the plane: pick a song from your own device. Friends near your plane hear it, softer the further away they are. The song stays on your device.
+- A practice range on the island. In a fighter you lock a target, the plane turns to it by itself and you tap Shoot. The B-2 does all of it alone: it flies there, opens its doors, drops and closes them, and it can drop bombs anywhere else too. Friends can lock each other's planes; flares help against their missiles, and anybody can switch it off.
+- Music on the plane: pick a song from your own device. Friends near your plane hear it, softer the further away they are, or you let it play on a friend's plane instead. The song stays on your device.
 - The real Earth: open the Map, pick any of 11,000 airports, and fly over real ground, roads, houses and runways in the weather that is there right now. Only the part around you is loaded. The first island works without internet.
 
 `test_phys.mjs` checks every aircraft against its real stall, take-off and top speeds (`node test_phys.mjs`).
