@@ -131,7 +131,6 @@ export async function makeAirports(gfx) {
       for (const al of [-1750, -900, 0, 900, 1750]) { line(al, 100, 0.35, 200); line(al, 52, 26, 0.35); line(al, 53.2, 26, 0.35); for (let i = 0; i < 9; i++) line(al - 12 + i * 3, 54.6, 1.5, 0.35); }
       line(300, 262, 800, 0.35); for (let i = 0; i < 7; i++) { const al = -30 + i * 110; line(al, 326, 0.35, 128); line(al, 388, 6, 0.5, white); line(al + 52, 345, 0.25, 130, red); }
       const T = terminal(560); T.rotation.y = Math.PI / 2; T.position.set(458, 0, -300); g.add(T);
-      for (let i = 0; i < 6; i++) put('jetway', -30 + i * 110 + 22, 424, 90);
       put('tower', -190, 452, 0, 3.1, 1.5); put('radar2', -330, 470); put('radar', -400, 455); put('fire', -210, 402, 200); put('crash', -224, 404, 200); put('fire', -238, 402, 190); put('hangB', -225, 440, 90);
       for (let i = 0; i < 6; i++) put('hangA', -1470 + i * 62, 356, 90, 0.9, 1.6); put('hall', -640, 432, 90, 5); put('hangD', -480, 420, 0, 0, 1.4);
       put('tank', -760, 440); put('tank', -790, 440); put('tank', -760, 470); put('tank', -790, 470); put('fuel', -1090, 350, 90, 1); put('water', -1060, 420, 0, 0.4); put('tee', -1300, 422, 90, 3.2);

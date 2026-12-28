@@ -1,6 +1,7 @@
 // The pilot. You can sit in any seat, climb out, walk or run about, and climb back in. Other players see your pilot, and you see theirs.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { makePerson } from './person.js';
+import { floorAt, floorBlocks } from './solids.js';
 import { SEATS, HOLDS, REST, DOOR, BOTH, PULL } from './seats.js';
 const UP = new THREE.Vector3(0, 1, 0), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x, a, b) => (x < a ? a : x > b ? b : x), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), DRESS = { prop: 'ga', fighter: 'jet', airliner: 'cap' };
 export { SEATS };
@@ -24,7 +25,7 @@ function plan(meshes, cx, cz, R, cell, env) {
   return { cx, cz, R, at, hits: () => hit.reduce((a, b) => a + b, 0) };
 }
 
-export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, model, cockpit, cams, audio, tell, fade, crowd = () => false, how = () => 'fly', feel = null }) {
+export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, model, cockpit, cams, audio, tell, fade, crowd = () => false, how = () => 'fly', feel = null, yard = null }) {
   let mine = null, dress = '', seenKind = ''; const W = { on: false, x: 0, y: 0, z: 0, yaw: 0, cam: 0, speed: 0, vx: 0, vz: 0, step: 0 }, eye = V(), bob = V(), v = V(), v2 = V(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
   let hull = null, town = null, door = 0, body = true, back = 'captain';
   // ---- up and about in the cockpit ----
@@ -123,6 +124,12 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
     if (hull && hull.prop && sys.run > 0.05) { v2.set(x - s.p[0], 0, z - s.p[2]); q.set(s.q[0], s.q[1], s.q[2], s.q[3]).invert(); v2.applyQuaternion(q); if (Math.abs(v2.x) < 1.25 && v2.z < -1.7 && v2.z > -2.7) return true; }      // the propeller is turning: keep out of it
     return false;
   };
+  // floors that are not the ground: steps, a jet bridge, a cabin, a hall. up: you stand on one, so only floors count and edges hold you
+  const plats = () => (yard ? yard.floors() : []), upOn = () => !!W.fl && W.y - env.height(W.x, W.z) > 0.55;
+  function shut(x, z, L) {
+    const f = floorAt(L, x, z, W.y, 0.48), r = 0.2; let g = env.height(x, z); for (const q of L) if (q.solids.length && q.on && Math.abs((q.sy || 0) + q.y - W.y) < 1.6 && floorBlocks(q, x, z, r)) return true;
+    if (f && f.y > W.y - 0.62 && (f.y > g - 0.02 || W.fl)) { if (f.f.room || upOn() || f.y > g + 0.3) return false; } if (upOn() || (W.fl && W.fl.room)) return !(W.y - g < 0.55 && !blocked(x, z)); return blocked(x, z);
+  }
   const world = (x, z) => { q.set(s.q[0], s.q[1], s.q[2], s.q[3]); return v.set(x, 0, z).applyQuaternion(q).add(v2.set(...s.p)); };
   const why = () => (s.crashed ? 'The plane is wrecked' : !s.wheelsDown ? 'You can only get out on the ground' : moving() > 1 ? 'Stop the plane first' : '');
   function out() {
@@ -133,19 +140,25 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   }
   const reach = () => { if (!W.on) return false; const P = plane(); if (Math.hypot(W.x - s.p[0], W.z - s.p[2]) > Math.max(P.span, P.length) / 2 + 4) return false; if (P.kind !== 'airliner') { const D = DOOR[P.id]; world(D[0], D[1]); return Math.hypot(W.x - v.x, W.z - v.z) < 4.5 || Math.hypot(W.x - s.p[0], W.z - s.p[2]) < 4.5; } return true; };
   function inn(seat = 0) { if (!W.on) return; W.on = false; town = hull = null; if (plane().kind === 'prop') { sys.doorL = 1; door = 1.2; } cams.set(['captain', 'first', 'third', 'fourth'][seat]); }
+  // in the seat of something on wheels. The body stays out of the picture
+  let wc = 0; function behindWheel(dt) {
+    const p = cams.pad, E1 = yard.driving(); look.yaw += p.rx * dt * 2.2; look.pitch = clamp(look.pitch - p.ry * dt * 1.6, -1.2, 1.2); wc = cams.fresh ? E1[3] : wc + wrap(E1[3] - wc) * (1 - Math.exp(-dt * (E1[4] ? 4 : 20))); if (Math.abs(p.rx) < 0.05 && Math.hypot(p.lx, p.ly) > 0.4 && E1[4]) look.yaw *= Math.exp(-dt * 0.7);
+    if (mine && mine.group.parent) mine.group.visible = false; W.speed = 0; const a = wc + look.yaw, b = E1[4]; W.yaw = -E1[3]; [W.x, , W.z] = E1; W.fl = null; camera.position.set(E1[0] - Math.sin(a) * b, E1[1] + (b ? 1.2 - look.pitch * b * 0.8 : 0), E1[2] + Math.cos(a) * b); if (b) camera.position.y = Math.max(camera.position.y, env.height(camera.position.x, camera.position.z) + 0.6); camera.quaternion.setFromEuler(e.set(b ? look.pitch - 0.12 : look.pitch, -a, 0)); return b ? 0.3 : 0.05;
+  }
   // the camera is your own eyes. gives how close things may be drawn
   function foot(dt) {
+    if (yard && yard.driving()) return behindWheel(dt);
     const p = cams.pad; look.yaw += p.rx * dt * 2.4; look.pitch = clamp(look.pitch - p.ry * dt * 1.7, -1.35, 1.3); const cy = W.cam - look.yaw;
     const m = Math.min(1, Math.hypot(p.lx, p.ly)), go = m < 0.12 ? 0 : m < 0.86 ? 0.5 + 1.15 * (m - 0.12) / 0.74 : 1.65 + 2.75 * (m - 0.86) / 0.14, a = Math.atan2(-p.lx, -p.ly), rear = Math.abs(a) > 1.95, sp = go * (rear ? 0.6 : 1), k = 1 - Math.exp(-dt * (go ? 6 : 9));
     const dx = -Math.sin(cy + a) * (go ? sp : 0), dz = -Math.cos(cy + a) * (go ? sp : 0); W.vx += (dx - W.vx) * k; W.vz += (dz - W.vz) * k;
     if (dt > 0) {
-      around(); const n = Math.max(1, Math.ceil(Math.hypot(W.vx, W.vz) * dt / 0.1)), h = dt / n, stuck = blocked(W.x, W.z);
-      for (let i = 0; i < n; i++) { const nx = W.x + W.vx * h, nz = W.z + W.vz * h, steep = (x, z) => env.height(x, z) - W.y > 0.45 + Math.hypot(x - W.x, z - W.z) * 1.4, no = (x, z) => !stuck && (blocked(x, z) || steep(x, z)); if (!no(nx, nz)) { W.x = nx; W.z = nz; } else if (!no(nx, W.z)) { W.x = nx; W.vz *= 0.2; } else if (!no(W.x, nz)) { W.z = nz; W.vx *= 0.2; } else { W.vx = W.vz = 0; } }
+      const Pl = plats(); if (!W.fl) around(); const n = Math.max(1, Math.ceil(Math.hypot(W.vx, W.vz) * dt / 0.1)), h = dt / n, stuck = shut(W.x, W.z, Pl);
+      for (let i = 0; i < n; i++) { const nx = W.x + W.vx * h, nz = W.z + W.vz * h, steep = (x, z) => !W.fl && env.height(x, z) - W.y > 0.45 + Math.hypot(x - W.x, z - W.z) * 1.4, no = (x, z) => !stuck && (shut(x, z, Pl) || steep(x, z)); const L0 = floorAt(Pl, W.x, W.z, W.y, 0.48); if (L0) W.y = Math.max(W.y, L0.y - 0.3); if (!no(nx, nz)) { W.x = nx; W.z = nz; } else if (!no(nx, W.z)) { W.x = nx; W.vz *= 0.2; } else if (!no(W.x, nz)) { W.z = nz; W.vx *= 0.2; } else { W.vx = W.vz = 0; } }
     }
-    const g = env.height(W.x, W.z); W.y += (g - W.y) * (1 - Math.exp(-dt * 16)); if (Math.abs(g - W.y) > 1.5) W.y = g; const real = Math.hypot(W.vx, W.vz); W.speed = rear ? -real : real;
+    const e0 = env.height(W.x, W.z), F0 = floorAt(plats(), W.x, W.z, W.y, 0.6), g = F0 && F0.y > e0 - 0.02 ? F0.y : e0; W.fl = F0 && F0.y > e0 - 0.02 ? F0.f : null; W.y += (g - W.y) * (1 - Math.exp(-dt * 16)); if (Math.abs(g - W.y) > 1.5) W.y = g; const real = Math.hypot(W.vx, W.vz); W.speed = rear ? -real : real;
     // the body turns to where it walks; standing still it follows your eyes only when you look far round
     const aim = go ? cy + clamp(rear ? wrap(a - Math.PI) : a, -1.1, 1.1) : cy, off = wrap(aim - W.yaw), d = wrap(cy - W.yaw); if (go) W.yaw += off * (1 - Math.exp(-dt * 8)); else if (Math.abs(d) > 0.85) W.yaw += (d - Math.sign(d) * 0.85) * (1 - Math.exp(-dt * 10));
-    let ex = 0; eye.set(0, 1.66, -0.12); if (mine && mine.ok) { mine.group.position.set(W.x, W.y, W.z); mine.group.rotation.set(0, W.yaw, 0); mine.pose({ mode: 'walk', speed: W.speed, look: [wrap(cy - W.yaw), look.pitch] }, dt); mine.eye(eye); ex = eye.x; if (mine.steps !== W.step) { if (W.step && real > 0.4) audio.shot((env.paved(W.x, W.z) || (town && env.height(W.x, W.z) > 0 && W.hard) ? 'step' : 'step-grass') + Math.floor(Math.random() * (env.paved(W.x, W.z) ? 4 : 2)), clamp(0.22 + real * 0.11, 0, 0.6), 0.92 + Math.random() * 0.16); W.step = mine.steps; } }
+    let ex = 0; eye.set(0, 1.66, -0.12); if (mine && mine.ok) { mine.group.visible = true; mine.group.position.set(W.x, W.y, W.z); mine.group.rotation.set(0, W.yaw, 0); mine.pose({ mode: 'walk', speed: W.speed, look: [wrap(cy - W.yaw), look.pitch] }, dt); mine.eye(eye); ex = eye.x; if (mine.steps !== W.step) { if (W.step && real > 0.4) audio.shot((W.fl || env.paved(W.x, W.z) || (town && env.height(W.x, W.z) > 0 && W.hard) ? 'step' : 'step-grass') + Math.floor(Math.random() * (W.fl || env.paved(W.x, W.z) ? 4 : 2)), clamp(0.22 + real * 0.11, 0, 0.6), 0.92 + Math.random() * 0.16); W.step = mine.steps; } }
     // a head keeps itself steadier than the body under it
     if (cams.fresh) bob.copy(eye); else { bob.x += (eye.x * 0.6 - bob.x) * (1 - Math.exp(-dt * 18)); bob.y += (eye.y - bob.y) * (1 - Math.exp(-dt * 16)); bob.z += (eye.z - bob.z) * (1 - Math.exp(-dt * 18)); } void ex;
     camera.position.copy(bob).applyAxisAngle(v2.set(0, 1, 0), W.yaw); camera.position.x += W.x; camera.position.y += W.y; camera.position.z += W.z; camera.quaternion.setFromEuler(e.set(look.pitch, cy, 0)); return 0.09;
@@ -197,7 +210,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   // am I standing beside this friend's plane?
   const beside = o => { if (!W.on || !o) return false; const g = o.plane.group.position, P = o.P, D = DOOR[P.id] || DOOR.c172, d = Math.hypot(W.x - g.x, W.z - g.z); if (P.kind === 'airliner') return d < Math.max(P.span, P.length) / 2 + 4; v.set(D[0], 0, D[1]).applyQuaternion(o.plane.group.quaternion).add(g); return Math.hypot(W.x - v.x, W.z - v.z) < 4.5 || d < 4.5; };
   return {
-    I, GR, reaches, rise, down, seatNear, hasDeck, get roaming() { return I.on; }, sway, inside: () => (I.on && I.stand ? [I.x, I.z, I.yaw, I.speed, I.low].map(n => Math.round(n * 100) / 100) : null), press, get busy() { return act ? act.k : 0; }, aboard, beside, get seat() { return mySeat; }, set seat(i) { mySeat = i; }, update, other, foot, out: () => (fade ? fade(() => { if (!W.on) out(); }, why()) : out()), outNow: out, inNow: inn, in: seat => (fade ? fade(() => inn(seat), '') : inn(seat)), why, near: reach, seats, get on() { return W.on; }, get walker() { return W; }, get person() { return mine; }, get body() { return body; }, set body(b) { body = b; }, get plans() { return [hull, town]; }, survey,
+    I, GR, reaches, rise, down, seatNear, hasDeck, get roaming() { return I.on; }, sway, inside: () => (I.on && I.stand ? [I.x, I.z, I.yaw, I.speed, I.low].map(n => Math.round(n * 100) / 100) : null), press, get busy() { return act ? act.k : 0; }, aboard, beside, get seat() { return mySeat; }, set seat(i) { mySeat = i; }, update, other, foot, blocked: (x, z) => blocked(x, z), setAt(x, y, z, yaw) { W.x = x; W.y = y; W.z = z; W.vx = W.vz = 0; if (yaw !== undefined) { W.cam = W.yaw = yaw; look.yaw = 0; } }, out: () => (fade ? fade(() => { if (!W.on) out(); }, why()) : out()), outNow: out, inNow: inn, in: seat => (fade ? fade(() => inn(seat), '') : inn(seat)), why, near: reach, seats, get on() { return W.on; }, get walker() { return W; }, get person() { return mine; }, get body() { return body; }, set body(b) { body = b; }, get plans() { return [hull, town]; }, survey,
     reset() { if (I.on) { I.on = false; cams.set('captain'); } act = null; if (W.on) { W.on = false; hull = town = null; cams.set(back === 'walk' ? 'captain' : back); } door = 0; sys.doorL = 0; }, report: () => (W.on ? [W.x, W.y, W.z, W.yaw, W.speed].map((n, i) => Math.round(n * (i < 3 ? 100 : 1000)) / (i < 3 ? 100 : 1000)) : null),
   };
 }

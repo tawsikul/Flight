@@ -3,6 +3,10 @@
 import { makeCdu } from './cdu.js';
 import { makeCduBox } from './cdubox.js';
 import { makeChute } from './chute.js';
+import { makeGroundMap } from './groundmap.js';
+import { makeVehicles } from './vehicles.js';
+import { makeRadio, makeAtc } from './radio.js';
+import { ROOM } from './solids.js';
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { step, spawn, newState, attitude, rot, rotInv, air, REV_OFF } from './phys.js';
 import { PLANES, PLANE_IDS } from './planes.js';
@@ -99,7 +103,7 @@ let began = false, home = 0, wantRw = '', stand = null; const port0 = () => AIRP
 const startEnd = a => { const L = nav.ends(a); return L.find(q => q.name === wantRw) || nav.best(L, 0, 0, false) || L[0]; };
 function start(inAir, saved, onFoot) {
   const a = port0(), E = startEnd(a); began = inAir; stand = null; if (inAir === 'stand') { stand = ways.pick(a, P, (x, z) => !taken(x, z, P.span / 2 + 35)); if (!stand) inAir = began = false; }
-  SYS.fresh(!!stand); calls.reset(); offPower = false; rolling = false; tug = null; bound = null; pushed = rolled = wentUp = after = flown0 = false; upT = flapT = still = 0; flapWas = 0; oops = {}; ways.hide(); if (guide) guide.reset(); if (crew && !onFoot) crew.reset(); if (bump) bump.rest(); nav.go(trip2 && (inAir === 'stand' || !inAir) && !!trip2.p === globe.on ? trip2 : null);
+  SYS.fresh(!!stand); calls.reset(); offPower = false; rolling = false; tug = null; bound = null; pushed = rolled = wentUp = after = flown0 = false; upT = flapT = still = 0; flapWas = 0; oops = {}; ways.hide(); if (guide) guide.reset(); if (crew && !onFoot) crew.reset(); if (yard) setYard(a); if (atc) atc.reset(); if (bump) bump.rest(); nav.go(trip2 && (inAir === 'stand' || !inAir) && !!trip2.p === globe.on ? trip2 : null);
   if (stand) {
     spawn(s, P, stand.x, stand.z, stand.hdg, env); s.run = 0; Object.assign(inp, { rev: 0, chute: 0, pedal: 0, throttle: 0, flaps: 0, gear: 1, spoilers: 0, brake: 1, trim: 0 }); taxiTo(E); inAir = false;
   } else if (inAir === 'far') {
@@ -149,7 +153,7 @@ const cdu = makeCdu({ s, sys: SYS, plane: () => P, KT, FT, tell: t => tell(t), g
 const ground0 = () => { const L = nav.ends(port0()); const e = L.map(q => [Math.hypot(q.x - s.p[0], q.z - s.p[2]), q]).sort((a, b) => a[0] - b[0])[0]; return e && e[0] < 5000 ? e[1].name : ''; };
 SYS.cdu = cdu;
 let guide = null, trip2 = null, rolling = false, tug = null;      // trip2: where the main menu said to go
-let sayT = 0; const tell = t => { if (!t) return; const e = $('say'); e.textContent = t; e.classList.add('on'); sayT = 2.2; };
+let sayT = 0; const tell = (t, long = 2.2) => { if (!t) return; const e = $('say'); e.textContent = t; e.classList.add('on'); sayT = long; };
 function makeCockpit() {
   if (cockpit) cockpit.dispose();
   setSmall(gfx.level.q < 1); cockpit = buildCockpit(P.id, [
@@ -170,13 +174,14 @@ let sticksFly = false;                // free and drone cameras: false = the sti
 // ---------- the pilot ----------
 const veil = $c('veil'); let veilOn = false;
 function fade(go, no) { if (no) { tell(no); return; } if (sim.manual) { go(); return; } if (veilOn) return; veilOn = true; veil.classList.add('on'); setTimeout(() => { go(); draw(0.016); setTimeout(() => { veil.classList.remove('on'); veilOn = false; }, 90); }, 260); }
-const crew = makeCrew({ scene, env, s, inp, set, sys: SYS, look, camera, plane: () => P, model: () => me, cockpit: () => cockpit, cams, audio, tell: t => tell(t), fade, crowd: () => crowded, how: () => hands(), feel }); cams.walker(crew.foot); crew.body = store.get('body', 'on') !== 'off';
+const crew = makeCrew({ scene, env, s, inp, set, sys: SYS, look, camera, plane: () => P, model: () => me, cockpit: () => cockpit, cams, audio, tell: t => tell(t), fade, crowd: () => crowded, how: () => hands(), feel, yard: { floors: () => yard.floors(), driving: () => yard.eye() } }); cams.walker(crew.foot); crew.body = store.get('body', 'on') !== 'off';
 // the buttons that belong to the pilot: get out, get in, next seat
 function feet() {
   const o = $c('bOut'), st = $c('bSeat'), can = !crew.why() && !(cams.moves && !cams.walk && !cams.roam), seats = crew.seats(); o.hidden = crew.on ? !crew.near() : !can; txt('bOut', crew.on ? 'Get in' : 'Get out'); st.hidden = crew.on ? !crew.near() || seats.length < 2 || !!ride : !(cams.panel && seats.length > 1); if (!st.hidden) txt('bSeat', crew.on ? 'Get in the ' + seats[1].name.toLowerCase() + ' seat' : 'Change seat');
   // up and about in the cockpit, or leaning over from the seat
   { const u = $c('bUp'), near = crew.roaming ? crew.seatNear(i => !!sitter(i)) : -1; u.hidden = crew.on || !cams.panel || !!cams.part || !!tug || (crew.roaming && near < 0); if (!u.hidden) txt('bUp', !crew.roaming ? (crew.hasDeck() ? 'Get up' : 'Lean') : crew.hasDeck() ? 'Sit down: ' + seats[near].name.toLowerCase() : 'Sit back'); if (crew.roaming) st.hidden = true; }
   { const l = $c('bLit'), m = $c('bCdu'); l.hidden = !cams.panel || crew.on; if (!l.hidden) txt('tLit', ['all on', 'panel', 'off'][litNow()]); m.hidden = !cams.panel || P.kind !== 'airliner' || crew.on; m.classList.toggle('on', cduBox.on); if (cduBox.on && (P.kind !== 'airliner' || home1.on)) cduBox.toggle(false); }
+  yardButtons();
   // friends: get in beside them, hand the controls over
   const by = crew.on && !crew.near() ? beside() : null, ct = $c('bCtl'), pal = ride ? null : company()[0]; if (by) { o.hidden = false; txt('bOut', 'Get in with ' + called(by)); } if (ride) { o.hidden = false; txt('bOut', crew.why() ? 'Leave the plane' : 'Get out'); }
   ct.hidden = !(ride || pal) || crew.on; if (!ct.hidden) txt('bCtl', ride ? (ride.have ? 'Hand the controls back' : 'Ask for the controls') : gave ? 'Take the controls' : 'Give ' + called(pal) + ' the controls');
@@ -243,7 +248,7 @@ addEventListener('pointerdown', e => { if (!menu.contains(e.target) && !e.target
 $c('bGear').onclick = act.gear; $c('bPark').onclick = act.brake; $c('bCam').onclick = e => (menu.classList.contains('cams') ? closeMenu() : openCams(e.currentTarget)); $c('bNext').onclick = () => { act.cam(1); if (menu.classList.contains('cams')) openCams($c('bCam')); }; $c('bStick').onclick = () => { sticksFly = !sticksFly; hint2 = 0; }; $c('bRun').onclick = () => { showSheet(false); act.run(); }; $c('overB').onclick = () => { if (ride) leave(); else again(began); }; $c('bCtl').onclick = act.controls; $c('bAir').onclick = () => { showSheet(false); act.air(); };
 $c('bMenu').onclick = () => showSheet(true); $c('bGo').onclick = () => showSheet(false); $c('bStand').onclick = () => { showSheet(false); if (ride) leave(); again('stand'); }; $c('bFar').onclick = () => { showSheet(false); if (ride) leave(); again('far'); }; $c('bHome').onclick = $c('overH').onclick = () => { showSheet(false); goHome(); };
 $c('bEng').onclick = () => { const run = SYS.wantRun() > 0.4, w = cockpit && cockpit.switches.find(q => ['start', 'mags', 'cutL'].includes(q.role)); poke(w || 'thr'); tell(SYS.engines(!run)); if (cockpit) cockpit.agree(); audio.shot('click', 0.5, 1); };
-$c('bPush').onclick = () => pushBack(); $c('bGuide').onclick = () => { guide.toggle(!guide.on); store.set('steps', guide.on ? 'on' : 'off'); hudT = 0; };
+$c('bPush').onclick = () => (tug ? pushBack() : gmap.show('push')); $c('bGuide').onclick = () => { guide.toggle(!guide.on); store.set('steps', guide.on ? 'on' : 'off'); hudT = 0; };
 $c('bAP').onclick = () => panel.toggle();
 $c('bFlap').onclick = e => openMenu(e.currentTarget, P.flaps.map(([name], i) => ({ label: 'Flaps ' + name.toLowerCase(), cur: i === inp.flaps, pick: () => { poke('flaps'); set.flaps(i); } })));
 $c('bSpoil').onclick = e => openMenu(e.currentTarget, [['Off', 'Tucked away'], ['Flight', 'Slows you down in the air'], ['Armed', 'Pop up by themselves on landing']].map(([label, note], i) => ({ label, note, cur: i === inp.spoilers, pick: () => { poke('spoil'); set.spoilers(i); } })));
@@ -418,24 +423,51 @@ const ways = makeStands({ scene }), nav = makeNav({ s, inp, sys: SYS, plane: () 
 let bound = null; function taxiTo(to) { bound = to; if (!to) { ways.hide(); return false; } const a = to.a || port0(), L = ways.way(a, s.p[0], s.p[2], to.dx !== undefined && to.len ? { x: to.x + to.dx * 60, z: to.z + to.dz * 60 } : to); if (!L) { ways.hide(); return false; } if (to.len) { const n = L.length - 1; L.push([to.x + to.dx * 130, to.z + to.dz * 130]); } ways.show([[s.p[0], s.p[2]], ...L]); return true; }
 // the tug: pushes you back off a stand, along the green line, until you can roll forward
 const atStand = () => stand && Math.hypot(s.p[0] - stand.x, s.p[2] - stand.z) < 25 ? stand : null;
-function pushBack() {
-  if (tug) { tug = null; inp.brake = 1; tell('Tug away. Parking brake on'); return; } if (!s.wheelsDown || Math.hypot(...s.v) > 1.2) { tell('Stop first'); return; } const q = ways.path, h = attitude(s).heading * Math.PI / 180, f = [Math.sin(h), -Math.cos(h)];
-  // the tail goes back along the line, then past the corner, so the nose points the way you will taxi
-  let L = [[s.p[0], s.p[2]]]; const len = P.length; if (q && stand && stand.in && q.length > 2) { let i = 1, gone = 0; while (i < q.length - 1) { const a = q[i - 1], b = q[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; if (((b[0] - a[0]) * f[0] + (b[1] - a[1]) * f[1]) / l > -0.5 && gone > len * 0.4) break; gone += l; if (l > 0.5) L.push(b); i++; } const c = L[L.length - 1], n = ways.along(c[0], c[1], len * 0.9); if (n) { const g = [Math.sin(n.hdg * Math.PI / 180), -Math.cos(n.hdg * Math.PI / 180)], far = [c[0] - g[0] * len * 1.15, c[1] - g[1] * len * 1.15]; if (env.paved(c[0] - g[0] * len * 0.6, c[1] - g[1] * len * 0.6)) L.push(far); else L.push([c[0] - f[0] * len * 0.35, c[1] - f[1] * len * 0.35]); } } else L.push([s.p[0] - f[0] * len * 1.6, s.p[2] - f[1] * len * 1.6]);
-  tug = { L, i: 1, v: 0 }; inp.brake = 0; set.throttle(0); audio.shot('lock', 0.6, 0.8); tell('Pushing back');
+// the line the tail follows by itself: back along the green line, then past the corner, so the nose points the way you will taxi
+function pushLine() {
+  const q = ways.path, h = attitude(s).heading * Math.PI / 180, f = [Math.sin(h), -Math.cos(h)]; let L = [[s.p[0], s.p[2]]]; const len = P.length;
+  if (q && stand && stand.in && q.length > 2) { let i = 1, gone = 0; while (i < q.length - 1) { const a = q[i - 1], b = q[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; if (((b[0] - a[0]) * f[0] + (b[1] - a[1]) * f[1]) / l > -0.5 && gone > len * 0.4) break; gone += l; if (l > 0.5) L.push(b); i++; } const c = L[L.length - 1], n = ways.along(c[0], c[1], len * 0.9); if (n) { const g = [Math.sin(n.hdg * Math.PI / 180), -Math.cos(n.hdg * Math.PI / 180)], far = [c[0] - g[0] * len * 1.15, c[1] - g[1] * len * 1.15]; if (env.paved(c[0] - g[0] * len * 0.6, c[1] - g[1] * len * 0.6)) L.push(far); else L.push([c[0] - f[0] * len * 0.35, c[1] - f[1] * len * 0.35]); } } else L.push([s.p[0] - f[0] * len * 1.6, s.p[2] - f[1] * len * 1.6]);
+  return L;
 }
-// the tractor at the nose wheel
-let truck = null; loadModel('kit').then(K => { truck = new THREE.Group(); for (const m of K.meshes) if (m.part === 'tug') { const o = new THREE.Mesh(m.g, K.mats[m.mat]); o.position.set(...m.mn); o.scale.setScalar(m.s); o.castShadow = o.receiveShadow = true; truck.add(o); } truck.visible = false; scene.add(truck); }, () => {});
-function showTug() { if (!truck) return; truck.visible = !!tug; if (!tug) return; const n = P.wheels.find(w => w.steer) || P.wheels[0], big = P.kind === 'airliner' ? 1.5 : 1; va.set(n.r[0], 0, n.r[2] - 2.1 * big).applyQuaternion(me.group.quaternion).add(me.group.position); truck.position.set(va.x, env.height(va.x, va.z), va.z); truck.scale.setScalar(big); truck.rotation.y = -(attitude(s).heading + clamp(inp.yaw, -1, 1) * 25 + TUGYAW) * Math.PI / 180; }
-const TUGYAW = 0;
+function untug(t, brake = 1) { const was = tug; tug = null; if (brake) inp.brake = 1; if (was && !was.by) yard.auto(false); if (t) tell(t); }
+// L: the way for the tail. h: how the plane shall stand at the end (only known for a plan)
+function pushBack(L = null) {
+  if (tug) { untug('Tug away. Parking brake on'); return; } if (!s.wheelsDown || Math.hypot(...s.v) > 1.2) { tell('Stop first'); return; }
+  tug = { L: Array.isArray(L) ? L : pushLine(), i: 1, v: 0 }; inp.brake = 0; set.throttle(0); audio.shot('lock', 0.6, 0.8); yard.auto(true); tell('Pushing back');
+}
+// how the plane is moved while a tug holds its nose wheel: by the plan, by me in the tug, or by a friend in the tug
 function towing(dt) {
-  const a = attitude(s).heading * Math.PI / 180, f = [Math.sin(a), -Math.cos(a)], L = tug.L, to = L[tug.i], from = L[tug.i - 1], ex = to[0] - from[0], ez = to[1] - from[1], l = Math.hypot(ex, ez) || 1, px = s.p[0] - from[0], pz = s.p[2] - from[1], t = (px * ex + pz * ez) / l, last = tug.i === L.length - 1;
-  if (inp.throttle > 0.12 || inp.brake) { tug = null; tell('Tug away'); return; } if (t > l - (last ? 1.5 : Math.min(14, l * 0.4))) { if (last) { tug = null; inp.brake = 1; tell('Push back done. Parking brake is on'); if (bound) taxiTo(bound); return; } tug.i++; }
-  const look = Math.max(12, P.wheelbase || 10), n = Math.min(l, t + look), gx = from[0] + ex / l * n - s.p[0], gz = from[1] + ez / l * n - s.p[2]; let d = Math.atan2(-(f[0]) * gz - -(f[1]) * gx, -(f[0]) * gx + -(f[1]) * gz);      // how far the way back lies off the tail
-  const V = s.v[0] * f[0] + s.v[2] * f[1]; tug.v += (-2.9 - tug.v) * Math.min(1, dt * 0.7); const push = clamp((tug.v - V) * 2.5, -1.2, 1.2) * dt; s.v[0] += f[0] * push; s.v[2] += f[1] * push; if (!hand.r) inp.yaw = clamp(-d * 1.7, -1, 1); inp.pedal = 0;
+  const a = attitude(s).heading * Math.PI / 180, f = [Math.sin(a), -Math.cos(a)], V = s.v[0] * f[0] + s.v[2] * f[1]; let want = 0, steer = 0;
+  if (inp.throttle > 0.12 || inp.brake) { const by = tug.by; if (by === 'me') yard.unhook(); untug(by && by !== 'me' ? 'You let go of the tug' : 'Tug away', 0); noTow = performance.now() + 6000; return; }
+  if (tug.by) { const w = tug.by === 'me' ? yard.pull : tug.pull; if (!w) { untug('Unhooked. Parking brake on'); return; } [want, steer] = w; }
+  else {
+    // look a little ahead along the way back, and turn the nose wheel so that the tail goes there
+    const L = tug.L; let bd = 1e9, bi = tug.i, bt = 0; for (let i = tug.i; i < Math.min(L.length, tug.i + 4); i++) { const p = L[i - 1], q = L[i], ex = q[0] - p[0], ez = q[1] - p[1], l2 = ex * ex + ez * ez || 1, t = clamp(((s.p[0] - p[0]) * ex + (s.p[2] - p[1]) * ez) / l2, 0, 1), d = Math.hypot(p[0] + ex * t - s.p[0], p[1] + ez * t - s.p[2]); if (d < bd - 1e-6) { bd = d; bi = i; bt = t; } } tug.i = bi;
+    let left = -bt * Math.hypot(L[bi][0] - L[bi - 1][0], L[bi][1] - L[bi - 1][1]); for (let i = bi; i < L.length; i++) left += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]);
+    if (left < 0.5 || (left < 2.5 && Math.abs(V) < 0.15 && tug.v < -0.2 && (tug.lag = (tug.lag || 0) + dt) > 4)) { untug('Push back done. Parking brake is on'); if (bound) taxiTo(bound); return; }
+    const wb = P.wheelbase || 6, look = Math.max(6, wb * 0.62); let go = look, i = bi, t = bt, gx, gz; for (;;) { const p = L[i - 1], q = L[i], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, r = l * (1 - t); if (go <= r || i === L.length - 1) { const k = t + go / l; gx = p[0] + (q[0] - p[0]) * k; gz = p[1] + (q[1] - p[1]) * k; break; } go -= r; i++; t = 0; }
+    gx -= s.p[0]; gz -= s.p[2]; const d = Math.atan2(-f[0] * gz + f[1] * gx, -f[0] * gx - f[1] * gz); steer = clamp(-Math.atan(2 * wb * Math.sin(d) / Math.hypot(gx, gz)) / (P.steer * Math.PI / 180), -1, 1); want = -Math.min(2.9, Math.sqrt(0.7 * Math.max(0, left - 0.4)) + 0.25);
+  }
+  tug.v += clamp(want - tug.v, -0.55 * dt, 0.7 * dt); const push = clamp((tug.v - V) * 2.5, -1.2, 1.2) * dt; s.v[0] += f[0] * push; s.v[2] += f[1] * push; if (!hand.r || tug.by) inp.yaw = steer; inp.pedal = 0;
 }
+let noTow = 0;
+// is anybody else moving my plane? a friend in a tug, hooked on to my nose wheel
+function towedBy() {
+  if (ride) return; const d = [...net.peers.values()].find(q => q.vh && q.vh[0] === 0 && q.vh[7] === net.luck && !q.far); if (d && !tug && performance.now() > noTow && s.wheelsDown && Math.hypot(...s.v) < 1.5) { tug = { by: d.r, v: 0, pull: [0, 0] }; inp.brake = 0; set.throttle(0); audio.shot('lock', 0.6, 0.8); tell(called(d) + ' has hooked a tug on to your plane'); }
+  if (tug && tug.by && tug.by !== 'me') tug.pull = d ? [-clamp(d.vh[4], -2.4, 3), clamp(d.vh[8], -1, 1)] : null; if (yard.pull && yard.tug.hook.me && !tug) { tug = { by: 'me', v: 0 }; inp.brake = 0; set.throttle(0); }
+}
+// ---- the yard: tug, stairs and jet bridges round the stand you start from ----
+const others1 = () => [...net.peers.entries()].filter(([, d]) => !d.far && !d.rd && !d.down && Math.hypot(d.f[3], d.f[5]) < 3).map(([k, d]) => ({ id: k, r: d.r, P: PLANES[d.plane] || PLANES.c172, g: others.has(k) ? others.get(k).plane.group : null })).filter(o => o.g);
+const yard = makeVehicles({ scene, env, plane: () => P, model: () => me, tell: t => tell(t), shot: (...a) => audio.shot(...a), stick: () => { const p = cams.pad, k = v => (Math.abs(v) < 0.1 ? 0 : v); return { x: k(p.lx), y: k(-p.ly) }; }, still: () => s.wheelsDown > 0 && Math.hypot(...s.v) < 1 && !s.crashed, planes: others1,
+  free(v, x, z) { if (!crew.on) return true; if (!v) return !crew.blocked(x, z); const c = Math.cos(v.h), n = Math.sin(v.h), w = v.k === 'tug' ? 1.2 : 1, a = v.k === 'tug' ? 2.6 : 3.9; for (const [p, q] of [[-w, a], [w, a], [-w, 0], [w, 0], [-w, -a], [w, -a]]) if (crew.blocked(x + c * p + n * q, z + n * p - c * q)) return false; return true; } });
+// the jet bridges: one at every gate of the island, and one at your own stand on a real airport
+function gatesOf(a, S) {
+  if (!a.real) { const L = ways.all(a).filter(q => q.kind === 'airliner'), h = Math.atan2(a.dz, a.dx); return L.map(q => { const [x, z] = q.at(q.al + 19, 394); return { x, z, out: h, a: h, ext: 16.6, name: q.name.replace('Gate ', ''), pier: 46 }; }); }
+  if (!S || !S.in || P.kind !== 'airliner') return []; const n = P.length * 0.47 + 9, h = Math.atan2(-S.dx, S.dz); return [{ x: S.x + S.dx * n + S.dz * 19, z: S.z + S.dz * n - S.dx * 19, out: h, a: h, ext: 16.6, name: S.name.replace(/^(Stand|Gate) /, '') }];
+}
+function setYard(a) { const S = stand || ways.pick(a, P, () => true, 0.4); if (!S) { yard.list.forEach(v => { v.on = false; yard.pose(v); }); return; } S.dx = Math.sin(S.hdg * Math.PI / 180); S.dz = -Math.cos(S.hdg * Math.PI / 180); yard.atStand(S, P, gatesOf(a, S)); }
 const settle = d => { const real = !!(d.o[0] || d.o[1]); d.w0 = d.w0 || [d.f[0], d.f[2], d.w ? d.w[0] : 0, d.w ? d.w[2] : 0]; d.far = real !== globe.on || d.mn; if (!real || d.far) return; const [x, z] = globe.toHere(d.o, d.w0[0], d.w0[1]); d.f[0] = x; d.f[2] = z; if (d.w) { const [u, v] = globe.toHere(d.o, d.w0[2], d.w0[3]); d.w[0] = u; d.w[2] = v; } };
-const net = startNet(() => ({ s, plane: P.id, sky, at: globe.at.map(v => Math.round(v * 1e7) / 1e7), ...sharing(), mn: home1.on, rm: crew ? crew.inside() : null, walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx] && !d.far) { setWeather(d.wx, d.wt); if (d.wx === 'live') { if (globe.on) liveNow(true); else setWeather('fair', d.wt); } break; } }, { place: settle });
+const net = startNet(() => ({ s, plane: P.id, sky, at: globe.at.map(v => Math.round(v * 1e7) / 1e7), ...sharing(), mn: home1.on, vh: yard.report(), tx: atc ? atc.sent() : null, tw: atWork, rm: crew ? crew.inside() : null, walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx] && !d.far) { setWeather(d.wx, d.wt); if (d.wx === 'live') { if (globe.on) liveNow(true); else setWeather('fair', d.wt); } break; } }, { place: settle, onVoice: (id, st) => radio.onVoice(id, st) });
 const tags = $c('tags'), tagFor = cls => { const t = document.createElement('div'); t.className = 'tag ' + cls; tags.appendChild(t); return t; };
 let portTags = AIRPORTS.map(() => tagFor('ap'));
 const va = new THREE.Vector3(), met = new Set();
@@ -452,7 +484,7 @@ function drawOthers(dt) {
     const g = o.plane.group, T = net.tracks.get(id); if (!T || !T.last) continue; o.away = d.far; if (d.far) { g.visible = false; o.tag.style.display = 'none'; if (o.crew) o.crew.group.visible = false; continue; } if (inside(o, d, dt)) continue; g.visible = true; T.at(now, g.position, g.quaternion); { const e = 1 - Math.exp(-dt * 12); for (let i = 0; i < 6; i++) o.c[i] += (d.c[i] - o.c[i]) * e; const two = [...net.peers.values()].filter(e => e.rd && e.rd === d.r && e.n).map(e => e.n); o.name = d.n ? [d.n, ...two].join(' and ') + ', ' + o.P.short : o.P.name; }
     const c = o.c, bn = o.P.kind === 'fighter' ? c[5] : 0; o.plane.pose({ thr: d.down ? 0 : d.thr, gear: d.gear, burner: bn, ail: c[0], el: c[1], rud: c[2], flap: c[3], spoil: c[4], speed: Math.hypot(d.f[3], d.f[5]), down: d.f[1] - env.height(d.f[0], d.f[2]) < 7 }, dt); o.rig.pose({ thr: d.thr, burner: bn }, camera, dt); crew.other(o, d, dt, o.hash);
   }
-  for (const [id, o] of others) if (!net.peers.has(id)) { met.delete(id); if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); }
+  for (const [id, d] of net.peers) yard.friend(id, d.far ? null : d.vh, dt); for (const [id, o] of others) if (!net.peers.has(id)) { met.delete(id); yard.friend(id, null, dt); if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); }
 }
 
 // ---------- two in one plane ----------
@@ -556,7 +588,14 @@ setInterval(() => liveNow(), 15000);
 // where on Earth a friend is
 const placeOf = d => { const k = 40075016.7 * Math.cos(d.o[0] * Math.PI / 180), X = (d.o[1] + 180) / 360 + d.w0[0] / k, Y = (1 - Math.asinh(Math.tan(d.o[0] * Math.PI / 180)) / Math.PI) / 2 + d.w0[1] / k; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180 / Math.PI, X * 360 - 180]; };
 const atlas = makeAtlas({ box: $c('atlas'), onEarth: () => globe.on, where: () => (globe.spot ? [...globe.spot, attitude(s).heading] : null), pals: () => [...net.peers.values()].filter(d => (d.o[0] || d.o[1]) && !d.rd).map(d => ({ name: d.n || (PLANES[d.plane] || PLANES.c172).short, at: placeOf(d) })), go: (p, air) => { wantRw = ''; trip2 = null; visit(p, air); }, fly: p => { nav.go({ p }); trip2 = { p }; tell('Next stop: ' + townOf(p) + '. Tap Autopilot, then NAV'); panel.toggle(true); } });
-$c('bMap').onclick = () => { if (inClaude) { tell('The world map works in the web version'); return; } closeMenu(); atlas.show(); };
+// the airport from above: small in the corner, large with the push-back plan
+const airNow = () => { const a = attitude(s), agl = s.p[1] - env.height(s.p[0], s.p[2]); return { x: s.p[0], z: s.p[2], h: a.heading * Math.PI / 180, P, air: !s.wheelsDown, agl: Math.max(1, agl), v: Math.hypot(s.v[0], s.v[2]) }; };
+const gmap = makeGroundMap({ mini: $c('mini'), box: $c('gmap'), ways, on: store.get('mini', 'on') === 'on', save: v => store.set('mini', v ? 'on' : 'off'), hide: () => home1.on || atlas.open || going || panel.on || (cams.panel && innerHeight < 520), me: airNow, foot: () => (crew.on ? [crew.walker.x, crew.walker.z] : null),
+  pals: () => [...net.peers.values()].filter(d => !d.far && !d.rd).map(d => { const q = d.f; return { x: q[0], z: q[2], h: Math.atan2(-2 * (q[6] * q[8] + q[9] * q[7]), -(1 - 2 * (q[6] * q[6] + q[7] * q[7]))), P: PLANES[d.plane] || PLANES.c172, name: d.n }; }), route: () => (nav.dest && !s.wheelsDown ? (nav.drawn() || {}).line : null), world: () => !inClaude, onWorld: () => atlas.show(), tell: t => tell(t), ok: (x, z) => env.paved(x, z), push: L => { pushBack(L); }, quick: () => pushBack(), guess() {
+    // on the taxi line behind the plane, nose the way the green line goes, a little past the corner so the tail can swing round
+    const h = attitude(s).heading * Math.PI / 180, b = [-Math.sin(h), Math.cos(h)], q = ways.path, len = P.length, R = Math.max(12, (P.wheelbase || 6) * 1.6); if (q) for (const go of [len * 1.6, len * 2.2, len * 1.1]) { const n = ways.along(s.p[0] + b[0] * len, s.p[2] + b[1] * len, go); if (!n) continue; const t = n.hdg * Math.PI / 180, g = [Math.sin(t), -Math.cos(t)], c = b[0] * g[1] - b[1] * g[0]; if (Math.abs(c) < 0.6) continue; const k = ((n.x - s.p[0]) * g[1] - (n.z - s.p[2]) * g[0]) / c; if (k < len * 0.5 || k > len * 3.2) continue; for (const m of [1, 0.7, 1.4]) { const x = s.p[0] + b[0] * k - g[0] * R * m, z = s.p[2] + b[1] * k - g[1] * R * m; if (env.paved(x, z) && env.paved(x - g[0] * len * 0.3, z - g[1] * len * 0.3)) return [x, z, t]; } }
+    const d = len * 1.5; return [s.p[0] + b[0] * d, s.p[2] + b[1] * d, h]; } });
+$c('bMap').onclick = () => { closeMenu(); gmap.show(); };
 async function visit(p, air = false, quiet = false) {
   if (going) return false; if (home1.on) home1.hide(); if (ride) leave(); going = true; atlas.hide(); closeMenu(); $c('tripT').textContent = p ? 'Flying to ' + (p.city || p.name) : 'Back to the island'; step1(0.03); trip.classList.add('on'); let ok = true;
   try { if (!p) { globe.home(); store.set('place', ''); if (sky.id === 'live') setWeather(store.get('wx', 'fair'), Date.now(), true); start(air); } else { const port = await globe.go(p, step1); if (!port) throw 0; store.set('place', p.icao); start(air); if (store.get('wxe', 'live') === 'live') { if (sky.id !== 'live') setWeather('live', Date.now(), true); wxAt = null; await Promise.race([liveNow(2), new Promise(r => setTimeout(r, 5000))]); } draw(0.016); await globe.settle(step1); } }
@@ -614,6 +653,19 @@ function place(tag, x, y, z, text, minDist) {
 
 // ---------- the voices in the cockpit ----------
 const calls = makeCalls({ audio, show: t => tell(t) });
+// ---------- the radio ----------
+var atWork = false; const radio = makeRadio({ audio, show: t => tell(t, 6) });
+const onRw = () => [...net.peers.values()].some(d => { if (d.far || d.rd || d.f[1] - env.height(d.f[0], d.f[2]) > 12) return false; return AIRPORTS.slice(0, 3).some(a => nav.ends(a).some(q => { const x = d.f[0] - q.x, z = d.f[2] - q.z, al = x * q.dx + z * q.dz; return al > 0 && al < q.len && Math.abs(z * q.dx - x * q.dz) < q.wid / 2 + 3; })); });
+const phaseNow = () => { const a = attitude(s), rw = s.wheelsDown ? onRunway(a.heading) : null; if (s.wheelsDown) return after ? 'landed' : rw && Math.abs(rw.off) < 40 ? 'line' : stand && !rolled && !pushed ? (stand.in ? 'gate' : 'stand') : 'taxi'; const d = nav.end() ? nav.dev() : null; return wentUp ? 'climb' : d && d.dist < 14000 && Math.abs(d.facing) < 60 ? 'final' : 'fly'; };
+const atc = makeAtc({ radio, send: () => {}, x: { id: () => P.id, get luck() { return net.luck; }, phase: phaseNow, rwOut: () => { const r = s.wheelsDown ? onRunway(attitude(s).heading) : null; return (r && r.q.name) || (startEnd(port0()) || {}).name || '36'; }, rwIn: () => (nav.end() || startEnd(port0()) || {}).name || '36', wind: () => WEATHER[weather.id].wind, busyRunway: onRw, towerMan: () => [...net.peers.values()].find(d => d.tw && !d.far) || null, hasWash: () => false, now: () => new Date(),
+  did(k) { if (k === 'push' && atStand() && !tug && !crew.on) gmap.show('push'); if (k === 'taxi' && !after) taxiTo(startEnd(port0())); } } });
+$c('bAtc').onclick = e => { audio.wake(); radio.load(); if (atWork) { const at = e.currentTarget, L = [...net.peers.values()].filter(d => !d.far && !d.mn && !d.rd); if (!L.length) { tell('Nobody is on the radio yet. Friends in your sky show up here'); return; } if (L.length === 1) openMenu(at, atc.desk(L[0])); else openMenu(at, L.map(d => ({ label: called(d), note: (PLANES[d.plane] || PLANES.c172).name, pick: () => setTimeout(() => openMenu(at, atc.desk(d)), 0) }))); return; } openMenu(e.currentTarget, atc.menu()); };
+{ const b = $c('bTalk'); let on = false; const go = async v => { if (v === on) return; on = v; b.classList.toggle('on', v); if (v) { radio.plug(); if (!await radio.talk(true, net.sky)) { on = false; b.classList.remove('on'); } } else radio.talk(false); }; b.onpointerdown = e => { e.preventDefault(); go(true); }; for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, () => go(false)); }
+// buttons for things on wheels
+let vehNow = null, hookNow = null, downNow = null; $c('bDown').onclick = () => { if (!downNow) return; const q = downNow, m = yard.mouthOf(q), c = Math.cos(q.cy), n = Math.sin(q.cy); fade(() => { const X = m.X + c * 2.6, Z = m.Z + n * 2.6; crew.setAt(X, env.height(X, Z), Z); hudT = 0; }); }; $c('bVeh').onclick = () => { if (yard.drive) { const w = yard.leave(); if (w) crew.setAt(w.x, w.y, w.z); look.yaw = look.pitch = 0; hudT = 0; } else if (vehNow) { yard.enter(vehNow); look.yaw = look.pitch = 0; hudT = 0; } }; $c('bHook').onclick = () => { if (yard.drive === yard.tug && yard.tug.hook) { const mine1 = yard.tug.hook.me; yard.unhook(); if (mine1 && tug) untug('Unhooked. Parking brake on'); } else if (hookNow) yard.hook(hookNow); hudT = 0; };
+function yardButtons() {
+  const v = $c('bVeh'), h = $c('bHook'), d = yard.drive; vehNow = crew.on && !d ? yard.near(crew.walker.x, crew.walker.z, crew.walker.y) : null; hookNow = d ? yard.hookable() : null; v.hidden = !(d || vehNow); if (!v.hidden) txt('bVeh', d ? 'Step off' : 'Drive the ' + vehNow.name); h.hidden = !(hookNow || (d === yard.tug && d.hook)); if (!h.hidden) txt('bHook', hookNow ? 'Hook on' : 'Unhook'); if (d) { $c('bOut').hidden = true; $c('bSeat').hidden = true; } { const w = crew.walker, b = crew.on && !d ? yard.bridges.find(q => { const m = yard.mouthOf(q); return Math.hypot(m.X - w.x, m.Z - w.z) < 2.6 && w.y - env.height(w.x, w.z) > 2; }) : null; downNow = b; $c('bDown').hidden = !b; } document.body.classList.toggle('foot', crew.on); $c('bTalk').hidden = !(net.sky && net.sky.canTalk && (atWork || [...net.peers.values()].some(q => q.tw)));
+}
 function speakUp(agl, vs, kt, a) {
   if (going || ride) return; let closing = false; if (!s.wheelsDown && agl < 1500 && s.ias > 40) { const g0 = env.height(s.p[0], s.p[2]); for (const T of [4, 7, 10]) { const g = env.height(s.p[0] + s.v[0] * T, s.p[2] + s.v[2] * T); if (g > s.p[1] + s.v[1] * T - 20 && g > g0 + 70) closing = true; } }
   const nd = !s.wheelsDown && s.gear > 0.9 && agl < 320 && agl > 25 ? nav.dev() : null, low1 = !!nd && nd.dist < 9000 && nd.t > 600 && Math.abs(nd.loc) < 4 && Math.abs(nd.facing) < 40 && nd.gs < -0.9;      // on the way in to a runway, but under the glide path
@@ -692,14 +744,14 @@ function hud(dt) {
   // the buttons say what each thing is doing
   const gearTxt = P.fixedGear ? 'fixed' : s.gear > 0.95 ? 'down' : s.gear < 0.05 ? 'up' : 'moving', flapTxt = P.autoFlap ? 'auto' : P.flaps[inp.flaps][0].toLowerCase();
   const spTxt = !P.spoilers ? 'none' : ['off', 'flight', 'armed'][inp.spoilers], trimTxt = P.fbw ? 'auto' : (inp.trim > 0 ? '+' : '') + Math.round(inp.trim * 100) + '%';
-  txt('tGear', gearTxt); txt('tFlap', flapTxt); txt('tSpoil', spTxt); txt('tTrim', trimTxt); txt('tPark', inp.brake ? 'on' : 'off'); txt('tPlane', P.short); txt('tWx', WEATHER[weather.id].name.replace('Thunderstorm', 'Storm')); txt('tCam', cams.name); txt('tNext', cams.peek(1)); const mv = cams.moves && !sticksFly; txt('capL', cams.walk ? 'Walk / run' : cams.roam ? (crew.hasDeck() ? 'Walk' : 'Lean') : mv ? 'Move camera' : inp.rev > 0 ? `Reverse ${Math.round(inp.rev * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}` : `Power ${Math.round(inp.throttle * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}`); txt('capR', cams.walk || cams.roam ? 'Look' : mv ? 'Turn camera' : `Roll ${share(inp.roll, 'R', 'L')}\u2002 Pitch ${share(inp.pitch, 'up', 'down')}`); $c('bStick').hidden = !cams.moves || cams.walk || cams.roam; feet(); if (cams.moves) txt('bStick', mv ? 'Fly the plane' : 'Move the camera'); txt('tGfx', gfx.level.name.toLowerCase()); txt('tTime', gfx.time === 'live' ? 'live' : TIMES[gfx.time].name.toLowerCase()); txt('tSound', audio.on ? 'on' : 'off');
+  txt('tGear', gearTxt); txt('tFlap', flapTxt); txt('tSpoil', spTxt); txt('tTrim', trimTxt); txt('tPark', inp.brake ? 'on' : 'off'); txt('tPlane', P.short); txt('tWx', WEATHER[weather.id].name.replace('Thunderstorm', 'Storm')); txt('tCam', cams.name); txt('tNext', cams.peek(1)); const mv = cams.moves && !sticksFly; txt('capL', cams.walk ? (yard.drive ? 'Drive' : 'Walk / run') : cams.roam ? (crew.hasDeck() ? 'Walk' : 'Lean') : mv ? 'Move camera' : inp.rev > 0 ? `Reverse ${Math.round(inp.rev * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}` : `Power ${Math.round(inp.throttle * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}`); txt('capR', cams.walk || cams.roam ? 'Look' : mv ? 'Turn camera' : `Roll ${share(inp.roll, 'R', 'L')}\u2002 Pitch ${share(inp.pitch, 'up', 'down')}`); $c('bStick').hidden = !cams.moves || cams.walk || cams.roam; feet(); if (cams.moves) txt('bStick', mv ? 'Fly the plane' : 'Move the camera'); txt('tGfx', gfx.level.name.toLowerCase()); txt('tTime', gfx.time === 'live' ? 'live' : TIMES[gfx.time].name.toLowerCase()); txt('tSound', audio.on ? 'on' : 'off');
   $c('bGear').disabled = !!P.fixedGear; $c('bFlap').disabled = !!P.autoFlap; $c('bSpoil').disabled = !P.spoilers; $c('bTrim').disabled = !!P.fbw;
   $c('bPark').classList.toggle('on', !!inp.brake); $c('bSpoil').classList.toggle('on', inp.spoilers > 0);
   $c('pwFill').style.height = Math.max(inp.throttle, inp.rev) * 100 + '%'; $c('pwFill').className = inp.rev > 0 ? 'rev' : ''; $c('bRev').hidden = !P.reverse && !P.chute; txt('bRev', P.chute ? s.chute > 0 ? 'Drop chute' : 'Chute' : 'Reverse'); $c('bRev').classList.toggle('on', inp.rev > 0 || s.chute > 0); $c('under').hidden = cams.moves && !sticksFly;
   // warnings and first-flight help
   const lowNoGear = !P.fixedGear && !inp.gear && agl < 250 && s.v[1] < -1 && !s.wheelsDown;
   txt('warn', s.stall > 0.35 ? 'Stall: push the nose down' : lowNoGear ? 'Wheels are up' : s.crashed ? '' : (i => (s.dmg[i] > 0.15 ? PARTS[i] + (s.dmg[i] > 0.6 ? ' badly damaged' : ' damaged') : s.belly && s.scrape > 1 ? 'Wheels are up: sliding on the belly' : s.belly ? 'Wheels-up landing. Tap Restart' : ''))(s.dmg.indexOf(Math.max(...s.dmg))));
-  look2(a, kt, vs, agl); panel.draw(); { const r = SYS.run, w = SYS.wantRun(); txt('tEng', w > 0.99 ? (r > 0.97 ? 'on' : 'starting') : w > 0.3 ? 'one off' : r > 0.05 ? 'stopping' : 'off'); $c('bEng').classList.toggle('on', w < 0.99); } txt('tAP', SYS.ap.on ? (SYS.ap.gs === 'on' ? 'landing' : SYS.ap.loc === 'on' ? 'LOC' : SYS.ap.nav ? 'NAV' : 'on') : 'off'); $c('bAP').classList.toggle('on', SYS.ap.on); txt('tGuide', guide.on ? 'on' : 'off'); { const q = atStand(), b = $c('bPush'); b.hidden = !(s.wheelsDown && !ride && !crew.on && !(cams.moves && !cams.walk) && (tug || (q && q.in && !pushed))); txt('bPush', tug ? 'Stop the tug' : 'Push back'); }
+  look2(a, kt, vs, agl); panel.draw(); { const r = SYS.run, w = SYS.wantRun(); txt('tEng', w > 0.99 ? (r > 0.97 ? 'on' : 'starting') : w > 0.3 ? 'one off' : r > 0.05 ? 'stopping' : 'off'); $c('bEng').classList.toggle('on', w < 0.99); } txt('tAP', SYS.ap.on ? (SYS.ap.gs === 'on' ? 'landing' : SYS.ap.loc === 'on' ? 'LOC' : SYS.ap.nav ? 'NAV' : 'on') : 'off'); $c('bAP').classList.toggle('on', SYS.ap.on); txt('tGuide', guide.on ? 'on' : 'off'); { const q = atStand(), b = $c('bPush'); b.hidden = !(s.wheelsDown && !ride && !crew.on && !(cams.moves && !cams.walk) && (tug || (q && !pushed))); txt('bPush', tug ? 'Stop the tug' : 'Push back'); }
   crowded = !!ride || company().length > 0; if (gave && !crowded) takeBack(); { const a = ride ? null : company().find(d => d.ask); if (a && !gave && performance.now() - askT > 5000) { askT = performance.now(); tell(called(a) + ' asks for the controls'); } } if (!crowded && crew.seat && !crew.on && cams.panel && !crew.seats()[crew.seat]) pickCam('captain');
   const n = net.peers.size; txt('tNet', n ? n + (n > 1 ? ' friends' : ' friend') : net.online ? 'waiting' : net.code ? 'joining' : 'solo'); if (pals.open) pals.draw(); txt('nav', n ? `${n + 1} players in the sky` : '');
   if (!s.wheelsDown && agl > 30) flown = true;
@@ -760,13 +812,13 @@ function drawNow(dt) {
   if (glide) { const e = 1 - Math.exp(-dt * 11), L = ['yaw', 'pitch', 'zoom']; let far = 0; L.forEach((k, i) => { look[k] += (glide[i] - look[k]) * e; far = Math.max(far, Math.abs(glide[i] - look[k])); }); if (far < 0.002) { L.forEach((k, i) => { look[k] = glide[i]; }); glide = null; } }
   feel.update(dt); cams.update(dt); const tint = !cams.panel; if (g.userData.tint !== tint) { let n = 0; g.traverse(o => { if (o.userData.glass) { o.visible = tint; n++; } }); if (n) g.userData.tint = tint; }      // from the seat, the canopy glass is out of the way
   if (cams.panel) inCockpit(dt, g); if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on');
-  ringing(dt); showTug(); if (home1.on) parade(dt); crew.update(dt); drawOthers(dt); drawChutes(dt); if (dt > 0) { leaks(dt); scraping(); } camera.updateMatrixWorld();
+  ringing(dt); yard.update(dt, inp.yaw); ROOM.uEx.value = 1 / gfx.exposure; ROOM.uOut.value.copy(U.uAmbUp.value); if (home1.on) parade(dt); crew.update(dt); drawOthers(dt); drawChutes(dt); if (dt > 0) { leaks(dt); scraping(); } camera.updateMatrixWorld();
   if (dt > 0) { fx.update(dt, s, P, me, rig, camera, env, !cams.inside); } fx.draw(dt, camera);
   va.copy(camera.position).sub(g.position); const cd = va.length(); fwd.set(0, 0, 1).applyQuaternion(g.quaternion); audio.update(s, P, cams.inside, cd > 0.1 ? va.dot(fwd) / cd : 0, cd, dt, { paved: env.paved(s.p[0], s.p[2]), brake: Math.max(inp.brake, inp.pedal), rev: s.rev, run: SYS.run, power: SYS.battery, sys: SYS, flaps: inp.flaps, ap: SYS.ap.on, want: inp.throttle, rain: G.uWet.value > 0.3 ? 0.7 : 0, agl: s.p[1] - env.height(s.p[0], s.p[2]) + (P.wheels[1] ? P.wheels[1].r[1] : 0), kt: s.ias * KT, vr: P.vRotate * KT * 0.96 });
   camera.updateMatrixWorld();
   AIRPORTS.forEach((a, i) => portTags[i] && place(portTags[i], a.x, a.elev + 30, a.z, a.name, 2500));
   for (const o of others.values()) { if (o.away || o.in) continue; const w = o.wk && o.crew && o.crew.group.visible ? o.crew.group.position : null; if (w) place(o.tag, w.x, w.y + 2.1, w.z, 'Pilot', 6); else place(o.tag, o.plane.group.position.x, o.plane.group.position.y + 6, o.plane.group.position.z, o.name, 60); }
-  if (dt > 0) blow(dt);
+  if (dt > 0) blow(dt); gmap.small(dt); atc.update(dt); for (const d of net.peers.values()) if (d.tx && !d.far) atc.hear(d);
   hud(dt); globe.draw();
   terrain.update(camera, [terrain.clouds].concat(trees.grass || [])); airports.update(camera); trees.update(camera);
   weather.update(dt, camera, s.v, cams.inside && cams.panel); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4));
@@ -778,7 +830,7 @@ function blow(dt) {
     const push = Q.kind === 'prop' ? 0.12 * thr : (thr ** 1.5 * 0.75 + (burn || 0) * 0.5) * heavy; if (h < 9 + Q.span * 0.12 && push * run > 0.06) { fwd.set(0, 0, 1).applyQuaternion(q); for (const d of [Q.length * 0.5 + 14, Q.length * 0.5 + 48]) L.push([p.x + fwd.x * d, p.z + fwd.z * d, 9 + d * 0.22, Math.min(1, push * run * (d > Q.length * 0.5 + 20 ? 0.6 : 1)), fwd.x, fwd.z]); } };
   one(P, me.group.position, me.group.quaternion, s.v, s.thr, s.burner, SYS.run); for (const [k, d] of net.peers) { const o = others.get(k); if (o && !o.in && !o.away && !d.down && d.f) one(o.P, o.plane.group.position, o.plane.group.quaternion, [d.f[3], d.f[4], d.f[5]], d.thr || 0, d.c ? d.c[5] : 0, 1); } stir(dt, L);
 }
-const sim = { THREE, setTime, SYS, calls, feel, blow, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
+const sim = { THREE, setTime, SYS, calls, feel, blow, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, yard, gmap: () => gmap, radio, atc, work: v => { atWork = v; }, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
 let left = 0, last = performance.now();
 // the autopilot flies until you take the stick
 function autopilot(dt) {
@@ -792,7 +844,7 @@ function autopilot(dt) {
   const o = nav.steer(a); if (o.climb && s.ias < P.vApp * 1.3) o.vs = 9; if (!A.on) { apH = null; return; } holdLevel(dt, { alt: o.alt, v: o.v, vs: o.vs, flare: o.flare, bank: () => o.bank }); if (o.idle) set.throttle(inp.throttle - dt * 0.55 - Math.max(0, dt * 0.4));
 }
 function advance(dt) {
-  if (ride) { rideStep(dt); return; } readControls(dt); if (tug) towing(dt); if (gave) handOver(dt); if (!sim.auto && (SYS.ap.on || !(cams.moves && !sticksFly))) autopilot(dt); SYS.tick(dt); left += dt; let n = 0;
+  if (ride) { rideStep(dt); return; } readControls(dt); towedBy(); if (tug) towing(dt); if (gave) handOver(dt); if (!sim.auto && (SYS.ap.on || !(cams.moves && !sticksFly))) autopilot(dt); SYS.tick(dt); left += dt; let n = 0;
   while (left >= STEP && n++ < 20) { for (let i = 0; i < 3; i++) pp[i] = s.p[i]; for (let i = 0; i < 4; i++) pq[i] = s.q[i]; step(s, inp, STEP, env); left -= STEP; }
   if (n >= 20) left = 0; if (net.peers.size) touch(dt);
 }

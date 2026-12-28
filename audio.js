@@ -48,5 +48,5 @@ export function makeAudio(loopLen) {
   // one word of the cockpit voice; words wait for each other
   function voice(n) { if (!ctx || !VB || !VT || !VT[n]) return; const t0 = Math.max(ctx.currentTime, vEnd); if (t0 - ctx.currentTime > 1.6) return; const [a, d] = VT[n], s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = VB; g.gain.value = inside_ ? 1 : 0.55; s.connect(g); g.connect(out); s.start(t0, a, d); vEnd = t0 + d + 0.05; }
   const weather = (k, inside) => { if (!ctx || !low) return; loop('rain', k * (inside ? 0.35 : 0.8)); loop('rain-glass', inside ? k * 0.75 : 0); };
-  return { shot, voice, weather, update, wake, set(v) { on = v; if (out) out.gain.setTargetAtTime(v ? 0.8 : 0, ctx.currentTime, 0.05); }, get on() { return on; }, get ready() { return Object.keys(L).length; }, get ctx() { return ctx; } };
+  return { shot, voice, weather, update, wake, set(v) { on = v; if (out) out.gain.setTargetAtTime(v ? 0.8 : 0, ctx.currentTime, 0.05); }, get on() { return on; }, get ready() { return Object.keys(L).length; }, get ctx() { return ctx; }, get bus() { return out; } };
 }

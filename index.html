@@ -84,6 +84,7 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
   <button id="bPark">Park brake<small id="tPark">on</small></button>
 </div>
 <div class="col" id="colR">
+  <button id="bAtc">Radio<small id="tAtc">tower</small></button>
   <button id="bMenu">Menu<small id="tMenu">pause</small></button>
   <button id="bAP">Autopilot<small id="tAP">off</small></button>
   <button id="bCam">Camera<small id="tCam">Chase</small></button>
@@ -126,6 +127,14 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 <div id="menu"></div>
 <div id="pals" role="dialog" aria-label="Fly with friends"></div>
 <style>
+#mini{position:fixed;top:max(8px,env(safe-area-inset-top));right:calc(max(8px,env(safe-area-inset-right)) + var(--col) + 10px);width:clamp(104px,21vmin,178px);height:clamp(104px,21vmin,178px);border-radius:10px;border:1px solid var(--line);z-index:1;cursor:pointer}#mini[hidden]{display:none}
+#gmap{position:fixed;inset:0;display:none;z-index:7;background:#22332b}#gmap.on{display:block}#gmap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#gmap .tp,#gmap .ft{position:absolute;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));display:flex;gap:8px;align-items:center;pointer-events:none}#gmap .tp{top:max(10px,env(safe-area-inset-top))}#gmap .tp b{flex:1;font-size:20px;text-shadow:0 1px 3px #000}#gmap .ft{bottom:max(12px,env(safe-area-inset-bottom));justify-content:center;flex-wrap:wrap}#gmap .ft[hidden]{display:none}#gmap .ft p{flex-basis:100%;margin:0;text-align:center;font-size:16px;text-shadow:0 1px 3px #000}
+#gmap button{pointer-events:auto;font:inherit;color:#fff;background:rgba(12,18,26,.84);border:1px solid var(--line);border-radius:7px;min-height:44px;min-width:48px;padding:4px 16px}#gmap button[hidden]{display:none}#gmap button.big{background:var(--warm);border:0;color:#1a1206;font-weight:700;padding:4px 26px}#gmap button.no{opacity:.5}
+body.foot #bEng,body.foot #bGear,body.foot #bSpoil,body.foot #bTrim,body.foot #bFlap,body.foot #bPark,body.foot #bAP,body.foot #pw{display:none!important}
+#bTalk.on{border:2px solid var(--warm)!important;background:rgba(255,138,42,.4)!important}#bTalk{touch-action:none}
+</style>
+<style>
 #atlas{position:fixed;inset:0;display:none;z-index:7;background:#0b1a26}#atlas.on{display:block}
 #atlas canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 #atlas .top{position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));display:flex;gap:8px;justify-content:space-between;pointer-events:none}#atlas .top>*{pointer-events:auto}
@@ -141,7 +150,7 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 </style>
 <div id="atlas" role="dialog" aria-label="Choose an airport"></div><div id="trip" role="status"><span id="tripT"></span><i><b id="tripB"></b></i></div><div id="src"></div>
 <button id="bStick" hidden>Fly the plane</button>
-<div id="feet"><button id="bOut" hidden>Get out</button><button id="bUp" hidden>Get up</button><button id="bSeat" hidden>Change seat</button><button id="bLit" hidden>Lights<small id="tLit">off</small></button><button id="bCdu" hidden>MCDU</button><button id="bCtl" hidden></button><button id="bPush" hidden>Push back</button></div><div id="veil"></div>
+<div id="feet"><button id="bOut" hidden>Get out</button><button id="bUp" hidden>Get up</button><button id="bSeat" hidden>Change seat</button><button id="bLit" hidden>Lights<small id="tLit">off</small></button><button id="bCdu" hidden>MCDU</button><button id="bCtl" hidden></button><button id="bPush" hidden>Push back</button><button id="bVeh" hidden></button><button id="bHook" hidden></button><button id="bDown" hidden>Go down</button><button id="bTalk" hidden>Hold to talk</button></div><canvas id="mini" hidden aria-label="Small map. Tap for the airport map"></canvas><div id="gmap" role="dialog" aria-label="Airport map"></div><div id="veil"></div>
 
 <style>
 .stick{display:none;transition:transform .16s ease-out;position:fixed;bottom:calc(var(--bar) + 20px + var(--btn));width:var(--stick);height:var(--stick);border-radius:50%;background:var(--glass);border:1px solid var(--line)}
