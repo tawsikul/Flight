@@ -24,7 +24,7 @@ function plan(meshes, cx, cz, R, cell, env) {
   return { cx, cz, R, at, hits: () => hit.reduce((a, b) => a + b, 0) };
 }
 
-export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, model, cockpit, cams, audio, tell, fade, crowd = () => false, how = () => 'fly' }) {
+export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, model, cockpit, cams, audio, tell, fade, crowd = () => false, how = () => 'fly', feel = null }) {
   let mine = null, dress = '', seenKind = ''; const W = { on: false, x: 0, y: 0, z: 0, yaw: 0, cam: 0, speed: 0, vx: 0, vz: 0, step: 0 }, eye = V(), bob = V(), v = V(), v2 = V(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
   let hull = null, town = null, door = 0, body = true, back = 'captain';
   // ---- up and about in the cockpit ----
@@ -50,14 +50,29 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   // the seat you could sit down in from here. taken(i): somebody sits there
   function seatNear(taken = () => false) { if (!I.on) return -1; if (!I.stand) return mySeat; let b = -1, bd = 1.05; seats().forEach((q, i) => { const d = Math.hypot(q.at[0] - I.x, q.at[2] + 0.25 - I.z); if (d < bd && !taken(i)) { bd = d; b = i; } }); return b; }
   function down(i) { if (!I.on) return; I.on = false; mySeat = i; cams.set(['captain', 'first', 'third', 'fourth'][i]); }
+  // ---- keeping your feet while the plane moves ----
+  // A turn or a brake pushes you: you tip, take a step to catch yourself, and if it is strong a hand goes to the nearest seat until it is over.
+  const GR = { on: false, f: 'L', k: 0, rest: 0, at: V(), from: { w: [0, 0, 0], f: [0, 0, -1], n: [0, -1, 0] }, o: { w: [0, 0, 0], f: [0, 0, -1], n: [0, -1, 0], g: new Array(20).fill(0), most: 1.2 } }, HOLD = [30, 4, 18, 22, 28, 40, 26, 30, 42, 28, 30, 42, 28, 32, 40, 26, 4, 1, -2, -6], tip2 = [0, 0, 0], g1 = V();
+  function balance(dt) {
+    const p = feel ? feel.push : NONE, m = Math.hypot(p[0], p[1]), over = clamp((m - 0.9) / Math.max(m, 0.01), 0, 1), c = Math.cos(I.yaw), n = Math.sin(I.yaw), hold = GR.on ? 0.15 : 1;
+    I.vx += clamp(p[0], -6, 6) * over * 3.6 * hold * dt; I.vz += clamp(p[1], -6, 6) * over * 3.6 * hold * dt;
+    // tipping, seen from the body: right and forward
+    const r = p[0] * c - p[1] * n, f = -(p[0] * n + p[1] * c), e2 = 1 - Math.exp(-dt * 7), q = GR.on ? 0.045 : 0.075; tip2[0] += (clamp(f * q, -0.22, 0.34) - tip2[0]) * e2; tip2[1] += (clamp(r * q, -0.3, 0.3) - tip2[1]) * e2;
+    if (!GR.on && !act && m > 1.5 && mine && mine.ok) { let b = null, bd = 0.98; for (const S of seats()) for (const sd of [-0.12, 0.12]) { const x = S.at[0] + sd, z = S.at[2] + 0.2, d = Math.hypot(x - I.x, z - I.z); if (d < bd && d > 0.16) { bd = d; b = [x, S.at[1] - 0.05, z]; } } if (b) { GR.on = true; GR.rest = 0; GR.at.set(...b); const lx = (b[0] - I.x) * c - (b[2] - I.z) * n; GR.f = lx < 0 ? 'L' : 'R'; mine.handNow(GR.f, GR.from); audio.shot('step0', 0.25, 0.7); } }
+    if (GR.on) { GR.rest = m < 0.75 ? GR.rest + dt : 0; if (GR.rest > 0.9 || act || Math.hypot(GR.at.x - I.x, GR.at.z - I.z) > 1.05) GR.on = false; } GR.k = clamp(GR.k + (GR.on ? dt * 4.2 : -dt * 2.6), 0, 1); if (GR.k > 0) grip();
+  }
+  function grip() {
+    const D = deckOf(cockpit()), k = GR.k * GR.k * (3 - 2 * GR.k), o = GR.o, a = GR.from; g1.copy(GR.at).sub(v.set(I.x, D.y, I.z)).applyAxisAngle(UP, -I.yaw); const l = Math.hypot(g1.x, g1.z) || 1, fx = g1.x / l, fz = g1.z / l;
+    const F = [fx, -0.25, fz], N = [0, -1, 0]; for (let i = 0; i < 3; i++) { const w1 = g1.getComponent(i) - F[i] * 0.075 - N[i] * 0.03; o.w[i] = a.w[i] + (w1 - a.w[i]) * k; o.f[i] = a.f[i] + (F[i] - a.f[i]) * k; o.n[i] = a.n[i] + (N[i] - a.n[i]) * k; } o.w[1] += Math.sin(Math.PI * k) * 0.06; for (let j = 0; j < 20; j++) o.g[j] = LAP[j] + (HOLD[j] - LAP[j]) * k;
+  }
   // one step of walking or leaning. Same feel as outside, only slower
   function roam(dt, p) {
     const P = cams.pad; look.yaw += P.rx * dt * 2.4; look.pitch = clamp(look.pitch - P.ry * dt * 1.7, -1.35, 1.3); const cy = -look.yaw;
     if (!I.stand) { const e2 = 1 - Math.exp(-dt * 5), M = LEAN[plane().kind]; I.lx += (P.lx - I.lx) * e2; I.ly += (P.ly - I.ly) * e2; return [I.ly < 0 ? -I.ly * M.fwd : -I.ly * M.back, I.lx * M.side, 0]; }
-    const D = deckOf(cockpit()), m = Math.min(1, Math.hypot(P.lx, P.ly)), go = act ? 0 : m < 0.12 ? 0 : 0.35 + 0.95 * (m - 0.12) / 0.88, a = Math.atan2(-P.lx, -P.ly), rear = Math.abs(a) > 1.95, k = 1 - Math.exp(-dt * (go ? 7 : 10)); I.vx += (-Math.sin(cy + a) * go - I.vx) * k; I.vz += (-Math.cos(cy + a) * go - I.vz) * k;
+    const D = deckOf(cockpit()), m = Math.min(1, Math.hypot(P.lx, P.ly)), go = act ? 0 : m < 0.12 ? 0 : 0.35 + 0.95 * (m - 0.12) / 0.88, a = Math.atan2(-P.lx, -P.ly), rear = Math.abs(a) > 1.95, k = 1 - Math.exp(-dt * (go ? 7 : 10)); I.vx += (-Math.sin(cy + a) * go - I.vx) * k; I.vz += (-Math.cos(cy + a) * go - I.vz) * k; balance(dt);
     if (dt > 0) { const n = Math.max(1, Math.ceil(Math.hypot(I.vx, I.vz) * dt / 0.03)), h = dt / n; for (let i = 0; i < n; i++) { const X = I.x + I.vx * h, Z = I.z + I.vz * h; if (!D.blocked(X, Z)) { I.x = X; I.z = Z; } else if (!D.blocked(X, I.z)) { I.x = X; I.vz *= 0.3; } else if (!D.blocked(I.x, Z)) { I.z = Z; I.vx *= 0.3; } else I.vx = I.vz = 0; } }
     const real = Math.hypot(I.vx, I.vz); I.speed = rear ? -real : real; const want = clamp(1.84 - D.room(I.x, I.z), 0, 0.5); I.low += (want - I.low) * (1 - Math.exp(-dt * 6));
-    const aim = I.face !== null ? I.face : go ? cy + clamp(rear ? wrap(a - Math.PI) : a, -1.1, 1.1) : cy, d = wrap(aim - I.yaw); if (go || I.face !== null) I.yaw += d * (1 - Math.exp(-dt * 8)); else if (Math.abs(d) > 0.7) I.yaw += (d - Math.sign(d) * 0.7) * (1 - Math.exp(-dt * 9)); return [0, 0, 0];
+    const aim = I.face !== null ? I.face : go ? cy + clamp(rear ? wrap(a - Math.PI) : a, -1.1, 1.1) : cy, d = wrap(aim - I.yaw); if (go || I.face !== null) I.yaw += d * (1 - Math.exp(-dt * 8)); else if (Math.abs(d) > 0.7) I.yaw += (d - Math.sign(d) * 0.7) * (1 - Math.exp(-dt * 9)); return tip2;
   }
 
   let mySeat = 0; const seats = () => (SEATS[plane().id] || SEATS.c172).filter(q => !q.tight || crowd()), moving = () => Math.hypot(s.v[0], s.v[1], s.v[2]);
@@ -151,7 +166,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
     for (let j = 0; j < 3; j++) bend[j] += ((inside ? want2[j] + (act ? act.b[j] * act.k : 0) : 0) - bend[j]) * (dt > 0 ? kb : 0);
     if (up) {
       // on your feet between the seats
-      const D = deckOf(pit), low = I.low + (act ? (act.low - I.low) * act.k : 0); for (const k in only) delete only[k]; if (act) only[act.f] = wh[act.f]; p.group.rotation.set(0, I.yaw, 0); p.group.position.set(I.x, D.y, I.z); p.pose({ mode: 'walk', speed: I.speed, look: [wrap(-look.yaw - I.yaw), look.pitch], bend, low, seat: act ? { hands: only } : null }, dt); p.eye(eye);
+      const D = deckOf(pit), low = I.low + (act ? (act.low - I.low) * act.k : 0); for (const k in only) delete only[k]; if (GR.k > 0 && !act) only[GR.f] = GR.o; if (act) only[act.f] = wh[act.f]; p.group.rotation.set(0, I.yaw, 0); p.group.position.set(I.x, D.y, I.z); p.pose({ mode: 'walk', speed: I.speed, look: [wrap(-look.yaw - I.yaw), look.pitch], bend, low, seat: act || GR.k > 0 ? { hands: only } : null }, dt); p.eye(eye);
       if (p.steps !== I.step) { if (I.step && Math.abs(I.speed) > 0.3) audio.shot('step' + Math.floor(Math.random() * 4), 0.2, 0.8 + Math.random() * 0.12); I.step = p.steps; }
       if (!I.bob) I.bob = eye.clone(); else { I.bob.x += (eye.x * 0.7 - I.bob.x) * (1 - Math.exp(-dt * 18)); I.bob.y += (eye.y - I.bob.y) * (1 - Math.exp(-dt * 14)); I.bob.z += (eye.z - I.bob.z) * (1 - Math.exp(-dt * 18)); } v.copy(I.bob).applyAxisAngle(UP, I.yaw); sway[0] = I.x + v.x; sway[1] = D.y + v.y; sway[2] = I.z + v.z; return;
     }
@@ -180,7 +195,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   // am I standing beside this friend's plane?
   const beside = o => { if (!W.on || !o) return false; const g = o.plane.group.position, P = o.P, D = DOOR[P.id] || DOOR.c172, d = Math.hypot(W.x - g.x, W.z - g.z); if (P.kind === 'airliner') return d < Math.max(P.span, P.length) / 2 + 4; v.set(D[0], 0, D[1]).applyQuaternion(o.plane.group.quaternion).add(g); return Math.hypot(W.x - v.x, W.z - v.z) < 4.5 || d < 4.5; };
   return {
-    I, reaches, rise, down, seatNear, hasDeck, get roaming() { return I.on; }, sway, inside: () => (I.on && I.stand ? [I.x, I.z, I.yaw, I.speed, I.low].map(n => Math.round(n * 100) / 100) : null), press, get busy() { return act ? act.k : 0; }, aboard, beside, get seat() { return mySeat; }, set seat(i) { mySeat = i; }, update, other, foot, out: () => (fade ? fade(() => { if (!W.on) out(); }, why()) : out()), outNow: out, inNow: inn, in: seat => (fade ? fade(() => inn(seat), '') : inn(seat)), why, near: reach, seats, get on() { return W.on; }, get walker() { return W; }, get person() { return mine; }, get body() { return body; }, set body(b) { body = b; }, get plans() { return [hull, town]; }, survey,
+    I, GR, reaches, rise, down, seatNear, hasDeck, get roaming() { return I.on; }, sway, inside: () => (I.on && I.stand ? [I.x, I.z, I.yaw, I.speed, I.low].map(n => Math.round(n * 100) / 100) : null), press, get busy() { return act ? act.k : 0; }, aboard, beside, get seat() { return mySeat; }, set seat(i) { mySeat = i; }, update, other, foot, out: () => (fade ? fade(() => { if (!W.on) out(); }, why()) : out()), outNow: out, inNow: inn, in: seat => (fade ? fade(() => inn(seat), '') : inn(seat)), why, near: reach, seats, get on() { return W.on; }, get walker() { return W; }, get person() { return mine; }, get body() { return body; }, set body(b) { body = b; }, get plans() { return [hull, town]; }, survey,
     reset() { if (I.on) { I.on = false; cams.set('captain'); } act = null; if (W.on) { W.on = false; hull = town = null; cams.set(back === 'walk' ? 'captain' : back); } door = 0; sys.doorL = 0; }, report: () => (W.on ? [W.x, W.y, W.z, W.yaw, W.speed].map((n, i) => Math.round(n * (i < 3 ? 100 : 1000)) / (i < 3 ? 100 : 1000)) : null),
   };
 }

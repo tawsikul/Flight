@@ -76,7 +76,7 @@ export async function makeTerrain(gfx) {
       .replace('#include <normal_fragment_maps>', `{ vec3 n=gN; n.xz+=(vec2(mid.r,mid.g)-.5)*.28*midK*(.4+gRock)+(vec2(fine.r,fine.g)-.5)*.55*nearK; normal=normalize((viewMatrix*vec4(normalize(n),0.)).xyz); }`)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=landAO; reflectedLight.indirectDiffuse+=uAmbUp*landAO*(.002+.010*pow(1.-saturate(dot(geometryNormal,geometryViewDir)),4.));      // faint sky sheen');
   });
-  const mat = landMat(0), matClip = landMat(1), land = new THREE.Mesh(geo, mat); land.frustumCulled = false; land.receiveShadow = true; land.renderOrder = 5; scene.add(land);
+  const mat = landMat(0), matClip = landMat(1); for (const m of [mat, matClip]) { m.polygonOffset = true; m.polygonOffsetFactor = 6; m.polygonOffsetUnits = 60; } const land = new THREE.Mesh(geo, mat); land.frustumCulled = false; land.receiveShadow = true; land.renderOrder = 5; scene.add(land);
   // choose patches: split a square while you are close to it
   const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), box = new THREE.Box3(), ROOT = SIZE / 4;
   function pick(cam, geo_ = geo, inst_ = inst) {
@@ -95,7 +95,7 @@ export async function makeTerrain(gfx) {
   // ---- sea ----
   const RS = 512, refl = new THREE.WebGLRenderTarget(RS, RS, { type: THREE.HalfFloatType, samples: 0, generateMipmaps: false }), rm = new THREE.Matrix4(), uRefl = { value: refl.texture }, uReflM = { value: rm }, uReflK = { value: 0 };
   const sg = new THREE.RingGeometry(0.5, 240000, 72, 56); { const p = sg.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), r = Math.hypot(x, y), k = r < 1 ? 0 : (r / 240000) ** 3; p.setXY(i, x * k, y * k); } } sg.rotateX(-Math.PI / 2);
-  const sea = new THREE.Mesh(sg, mod(new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), 'sea', sh => {
+  const sea = new THREE.Mesh(sg, mod(new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: 5, polygonOffsetUnits: 56 }), 'sea', sh => {
     Object.assign(sh.uniforms, G, { tWave: { value: waves }, uRefl, uReflM, uReflK });
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tWave,uRefl,uHgtF; uniform mat4 uReflM; uniform float uReflK,uTime; uniform vec3 uSunE;')
       .replace('#include <opaque_fragment>', `

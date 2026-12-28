@@ -156,11 +156,11 @@ body.touchy #pw{display:block}
 #pwFill{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--warm)}#pwFill.rev{bottom:auto;top:0;background:#fff}
 /* under the power stick */
 #under{display:none;position:fixed;bottom:calc(var(--bar) + 9px);left:calc(max(8px,env(safe-area-inset-left)) + var(--col) + 10px);width:calc(var(--stick) + 30px);gap:6px}body.touchy #under:not([hidden]){display:flex}
-#under button{flex:1 1 0;min-width:0;min-height:var(--btn);padding:0 4px;background:var(--glass);border:1px solid var(--line);border-radius:7px;touch-action:none}#under button.on{border:2px solid var(--warm);background:rgba(255,138,42,.32)}#under button[hidden]{display:none}
+#under button{flex:1 1 0;min-width:0;min-height:var(--btn);padding:0 4px;background:var(--glass);border:1px solid var(--line);border-radius:7px;touch-action:none}#under button.on{border:2px solid var(--warm);background:rgba(255,138,42,.32)}#under button[hidden]{display:none}#under small{display:block;font-size:11px;opacity:.85}#bPed{background:linear-gradient(to top,rgba(255,138,42,.75) var(--b,0%),var(--glass) var(--b,0%))!important}
 </style>
 <div class="stick" id="stL"><span class="cap" id="capL">Power 0%</span><div class="knob" id="knL"></div></div>
 <div id="pw"><div id="pwFill"></div></div>
-<div id="under"><button id="bRev" hidden>Reverse</button><button id="bPed">Brake</button></div>
+<div id="under"><button id="bRev" hidden>Reverse</button><button id="bPed">Brake<small id="tPed">slide up for more</small></button></div>
 <div class="stick" id="stR"><span class="cap" id="capR">Roll 0%</span><div class="knob" id="knR"></div></div>
 
 <style>

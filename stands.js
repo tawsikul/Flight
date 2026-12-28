@@ -101,7 +101,7 @@ export function makeStands({ scene }) {
   function way(a, x, z, to) { const w = webOf(a); if (!w) return null; const [x0, z0] = into(a, x, z), [x1, z1] = into(a, to.x, to.z), f = w.nearest(x0, z0, 700), t = w.nearest(x1, z1, 900); if (f < 0 || t < 0) return null; const L = w.way(f, t); if (!L) return null; L.push([x1, z1]); return L.map(p => out(a, p[0], p[1])); }
 
   // ---- the green line ----
-  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 2.6, 0.7), transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -90, depthWrite: false, side: THREE.DoubleSide }); let mesh = null, path = null;
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 2.6, 0.7), transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -30, depthWrite: false, side: THREE.DoubleSide }); let mesh = null, path = null;
   function hide() { if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; } path = null; }
   function show(L, w = 0.5) {
     hide(); if (!L || L.length < 2) return; path = round(L); const P = [], I = [], step = 12, pts = [path[0]]; for (let i = 1; i < path.length; i++) { const a = path[i - 1], b = path[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(l / step)); for (let k = 1; k <= n; k++) pts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }

@@ -3,6 +3,7 @@
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { AIRPORTS } from './world.js';
 import { SEATS } from './seats.js';
+import { neck } from './feel.js';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const GROUPS = [
@@ -37,7 +38,8 @@ const MOUNT = {
 };
 const TOWERS = [{ across: 452, along: -190, h: 58 }, { across: 104, along: -330, h: 16 }];      // beside the runway, metres
 
-export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd = () => false }) {
+export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd = () => false, feel = null }) {
+  const nk = [0, 0, 0];
   let id = 'chase', cur = 'chase', fresh = true, zoom = 1, t = 0;
   const camDir = new THREE.Vector3(0, 0, -1), off = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(), dir = new THREE.Vector3(), flat = new THREE.Vector3(), up = new THREE.Vector3(), v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
   const qp = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), P = plane;
@@ -138,8 +140,10 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
       const m = (MOUNT[p.id] || MOUNT.c172)[cur]; camera.position.set(m[0], m[1], m[2]).applyQuaternion(qp); camera.position.x += s.p[0]; camera.position.y += s.p[1]; camera.position.z += s.p[2];
       e.set(clamp(m[4] * DEG + look.pitch, -1.5, 1.5), -m[3] * DEG - look.yaw, 0); camera.quaternion.copy(qp).multiply(q2.setFromEuler(e)); setFov(zoomed(62, zoom));
     } else {                      // in a seat, or the head-up display
-      const sa = seatsOf()[api.seat].at, sw = api.sway, eye = rot(s.q, [p.eye[0] + sa[0] + sw[0], p.eye[1] + sa[1] + sw[1], p.eye[2] + sa[2] + sw[2]]); camera.position.set(s.p[0] + eye[0], s.p[1] + eye[1], s.p[2] + eye[2]);
-      e.set(look.pitch, -look.yaw, 0); camera.quaternion.copy(qp).multiply(q2.setFromEuler(e)); setFov(zoomed(62, zoom)); near = 0.2;
+      // the head: the seat's eye point, turned on its neck, plus what the plane's movement does to it. The cockpit is drawn from this very same spot
+      const sa = seatsOf()[api.seat].at, sw = api.sway, h = api.head, on = feel && !c.hud, up = c.roam && p.kind === 'airliner'; if (up || c.hud) nk[0] = nk[1] = nk[2] = 0; else neck(-look.yaw, look.pitch, nk); for (let i = 0; i < 3; i++) h.at[i] = sa[i] + sw[i] + nk[i] + (on ? feel.x[i] * (up ? 0.5 : 1) : 0);
+      const eye = rot(s.q, [p.eye[0] + h.at[0], p.eye[1] + h.at[1], p.eye[2] + h.at[2]]); camera.position.set(s.p[0] + eye[0], s.p[1] + eye[1], s.p[2] + eye[2]);
+      e.set(look.pitch + (on ? feel.nod[0] : 0), -look.yaw, on ? feel.nod[2] : 0); h.q.setFromEuler(e); camera.quaternion.copy(qp).multiply(q2.setFromEuler(e)); setFov(zoomed(62, zoom)); near = 0.2;
     }
     // start drawing a little further from the eye when nothing is close: far hills and shores then stop flickering
     if (near === null) near = clamp(Math.min(gap(p) * 0.45, (camera.position.y - env.height(camera.position.x, camera.position.z)) * 0.8), 0.12, 9);
@@ -148,7 +152,7 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
   }
 
   const api = {
-    sway: [0, 0, 0], leanSeat: 0,      // how far the head is from the seat's eye point; which seat you lean from
+    head: { at: [0, 0, 0], q: new THREE.Quaternion() }, sway: [0, 0, 0], leanSeat: 0,      // how far the head is from the seat's eye point; which seat you lean from
     shift(move) { for (const v of [spot, ...(cur === 'drone' ? [] : [fly.p]), camera.position]) { const [x, z] = move(v.x, v.z); v.x = x; v.z = z; } },      // the middle of the real map has moved
     CAMS, set, update, pad, all, film,
     next(d = 1) { const a = all(), i = a.indexOf(id); set(a[(i + d + a.length) % a.length]); },

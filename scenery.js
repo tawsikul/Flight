@@ -6,7 +6,9 @@ import { loadModel } from './models.js';
 import { G, HEIGHT_GLSL, pic } from './terrain.js';
 
 const at = (a, along, across) => [a.x + a.dx * along - a.dz * across, a.z + a.dz * along + a.dx * across];
-const off = (f, u) => ({ polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: u });
+// Flat things that lie on each other are kept apart by pushing the lower ones a hair further away: land furthest, then taxiway, runway, paint.
+// Nothing is pulled towards you, or it would cut through the tyres that stand on it.
+const off = (f, u) => ({ polygonOffset: true, polygonOffsetFactor: f + 6, polygonOffsetUnits: u + 60 });
 
 // ---------- tarmac ----------
 // m: a picture in metres with paint in red and tyre rubber in green

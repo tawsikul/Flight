@@ -6,7 +6,7 @@
 // A state is plain numbers: position p, velocity v (world, metres and m/s),
 // orientation q (quaternion x,y,z,w) and turn rates w (body axes, rad/s).
 
-export const DEG = Math.PI / 180;
+export const DEG = Math.PI / 180, REV_OFF = 14, REV_FULL = 31;      // metres a second along the runway: reverse thrust fades from 60 knots and is gone at 30
 const RHO0 = 1.225, GRAV = 9.81;
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -51,7 +51,7 @@ function liftCurve(a, CL0, CLa, CLmax, CLmaxNeg) {
 
 export function newState(P) {
   return { P, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], thr: 0, flap: 0, gear: 1, spoil: 0, el: 0, ail: 0, rud: 0,
-    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0, rev: 0, scrape: 0, belly: false, felt: false, dmg: [0, 0, 0, 0], fall: false, again: false };      // dmg: left wing, right wing, tail, engine, from 0 (whole) to 1 (gone)
+    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), feel: [0, GRAV, 0], hard: 0, cushion: 0, touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0, rev: 0, scrape: 0, belly: false, felt: false, dmg: [0, 0, 0, 0], fall: false, again: false };      // dmg: left wing, right wing, tail, engine, from 0 (whole) to 1 (gone)
 }
 
 // Put the plane at x,z facing a compass heading (0 = north = -Z, 90 = east = +X).
@@ -112,7 +112,8 @@ export function step(s, inp, dt, env) {
   s.thr = approach(s.thr, clamp(inp.throttle, 0, 1), dt * P.spool);
   const gearWant = P.fixedGear || onGround ? 1 : s.belly ? s.gear : inp.gear ? 1 : 0;
   // reverse thrust: doors behind the fan turn the air forwards. Only on the ground, with the levers at idle
-  s.rev = approach(s.rev || 0, P.reverse && onGround && s.thr < 0.12 ? clamp(inp.rev || 0, 0, 1) : 0, dt * 0.9);
+  // and only while it rolls fast: at taxi speed the engines go back to idle and the doors close, so it can slow a plane down but never push it backwards
+  const roll = -rotInv(q, s.v)[2]; s.rev = approach(s.rev || 0, P.reverse && onGround && s.thr < 0.12 ? clamp(inp.rev || 0, 0, 1) * smooth(REV_OFF, REV_FULL, roll) : 0, dt * (roll < REV_OFF ? 2.5 : 0.9));
   s.gear = approach(s.gear, gearWant, dt / (P.kind === 'airliner' ? 9 : 4));
   const flapWant = P.autoFlap ? (gearWant ? 1 : 0) : P.flaps[clamp(inp.flaps | 0, 0, P.flaps.length - 1)][1];
   s.flap = approach(s.flap, flapWant, dt * (P.kind === 'airliner' ? 0.07 : 0.2));
@@ -130,11 +131,14 @@ export function step(s, inp, dt, env) {
 
   const f = s.flap, CL0 = P.CL0 + f * P.dCL0, CLmax = P.CLmaxClean + f * (P.CLmaxLand - P.CLmaxClean);
   const spLift = 1 - 0.45 * s.spoil * (P.kind === 'airliner' ? 1 : 0.3);
-  const [CLc, sig] = liftCurve(alpha, CL0, P.CLa, CLmax, 0.75 * P.CLmaxClean);
+  // Close to the ground the air under the wing cannot get out of the way: the swirl at the wing tips is squeezed, so making lift costs
+  // less drag, and the wing lifts a little more. It fades out about one wingspan up. (McCormick's formula for the drag.)
+  const up = Math.max(0.3, s.p[1] - env.height(s.p[0], s.p[2]) + P.wingY), gq = (16 * up / P.span) ** 2, free = gq / (1 + gq), near = 1 - free; s.cushion = near;
+  const [CLc, sig] = liftCurve(alpha, CL0 * (1 + 0.11 * near), P.CLa * (1 + 0.11 * near), CLmax, 0.75 * P.CLmaxClean);
   const H = s.dmg, CL = CLc * spLift * (1 - 0.3 * (H[0] + H[1]));
   const sa = Math.sin(alpha), sb = Math.sin(beta);
   const wv = mach <= P.mcrit ? 0 : Math.min(1, ((mach - P.mcrit) / 0.1) ** 2) / (mach > 1.1 ? 1 + 0.6 * (mach - 1.1) : 1);
-  const CDa = P.CD0 + P.CDgear * s.gear + P.CDflap * f + 0.06 * s.spoil + P.K * CLc * CLc + P.kwave * wv;
+  const CDa = P.CD0 + P.CDgear * s.gear + P.CDflap * f + 0.06 * s.spoil + P.K * free * CLc * CLc + P.kwave * wv;
   const CD = lerp(CDa, P.CD0 + 1.9 * sa * sa, sig) + 0.6 * sb * sb + 0.035 * (H[0] + H[1] + H[2]);
 
   const Fb = [0, 0, 0];
@@ -204,13 +208,15 @@ export function step(s, inp, dt, env) {
   let down = 0;
   const speed = Math.hypot(s.v[0], s.v[1], s.v[2]), brake = clamp(Math.max(inp.brake || 0, inp.pedal || 0), 0, 1);
   if (s.gear > 0.95) for (let i = 0; i < P.wheels.length; i++) {
-    const wh = P.wheels[i], leg = s.legs[i], rw = rot(q, wh.r), px = s.p[0] + rw[0], pz = s.p[2] + rw[2], gy0 = env.height(px, pz);
+    const wh = P.wheels[i], leg = s.legs[i], rw = rot(q, wh.r), px = s.p[0] + rw[0], pz = s.p[2] + rw[2], gy0 = env.height(px, pz) + (env.rough ? env.rough(px, pz) : 0);      // no runway is perfectly smooth
     const pen = gy0 - (s.p[1] + rw[1]);                  // how far the fully stretched wheel would be below the ground
     const vp = rot(q, cross(s.w, wh.r)); vp[0] += s.v[0]; vp[1] += s.v[1]; vp[2] += s.v[2];
     if (pen > 0) {
       if (env.isWater(px, pz)) { s.crashed = 'You went into the water'; return; }
-      if (vp[1] < -P.crashVz * 1.45 * (wh.steer ? 1.6 : 1) && !s.on[i]) { s.crashed = 'Landed too hard'; return; }
-      if (pen > wh.S + wh.t0 * 6 + 0.9) { s.crashed = 'You hit the ground'; return; }
+      // legs are built for about 3 m/s and hold well past that. Harder than HURT the leg and the wing roots suffer, harder than BREAK it is a crash
+      const hit = -vp[1], hurt = P.crashVz * 1.25, brk = P.crashVz * (wh.steer ? 2.6 : 2.05);
+      if (!s.on[i] && s.airT > 0.2) { if (hit > brk) { s.crashed = 'Landed too hard: ' + Math.round(hit * 197 / 10) * 10 + ' feet a minute'; return; } if (hit > hurt) { const k = 0.18 + 0.5 * (hit - hurt) / (brk - hurt); s.dmg[3] = Math.min(1, s.dmg[3] + k * 0.6); s.dmg[wh.r[0] < 0 ? 0 : 1] = Math.min(1, s.dmg[wh.r[0] < 0 ? 0 : 1] + k * 0.5); s.hard = hit; } }
+      if (pen > wh.S + wh.t0 * 6 + 1.5) { s.crashed = 'You hit the ground'; return; }
     }
     // leg and tyre in four small steps: x = how far the leg is pressed in, d = how far the tyre is squashed
     let Fs = 0, N = 0, d = 0; const hs = dt / 4;
@@ -240,7 +246,7 @@ export function step(s, inp, dt, env) {
       s.skid[i] = Math.max(s.skid[i], smooth(3, 9, side) * 0.7);
       const mu = (hard ? 0.02 : 0.07) + (wh.brake ? brake * 0.5 * grip : 0);
       const Ff = -clamp(vf * (9 + (wh.brake ? 60 * brake : 0)) * wh.share * m, -mu * Fn, mu * Fn);
-      const Fr = -clamp(dot(vp, rt) * 24 * wh.share * m, -0.85 * grip * Fn, 0.85 * grip * Fn);
+      const ms = Math.min(0.85 * grip, P.sideGrip), Fr = -clamp(dot(vp, rt) * 24 * wh.share * m, -ms * Fn, ms * Fn);      // sideways a tyre slides before it can tip the plane over
       Fw[0] += fw[0] * Ff + rt[0] * Fr; Fw[2] += fw[2] * Ff + rt[2] * Fr;
     }
     push(rw, Fw); down++;
@@ -254,9 +260,9 @@ export function step(s, inp, dt, env) {
     if (env.isWater(px, pz)) { s.crashed = 'You went into the water'; return; }
     const vp = rot(q, cross(s.w, h)); vp[0] += s.v[0]; vp[1] += s.v[1]; vp[2] += s.v[2];
     let nx = (env.height(px - 1.5, pz) - env.height(px + 1.5, pz)) / 3, nz = (env.height(px, pz - 1.5) - env.height(px, pz + 1.5)) / 3; const nl = Math.hypot(nx, 1, nz); nx /= nl; nz /= nl; const ny = 1 / nl;
-    const into = -(vp[0] * nx + vp[1] * ny + vp[2] * nz), along = Math.sqrt(Math.max(0, dot(vp, vp) - into * into)), wing = i === 1 || i === 2, pod = i > 5 && i < all, tail = i === all || i === 3, most = wing ? 12 : pod ? 7 : tail ? 9 : i === 4 ? 3 : 7;
-    if (into > most || pen > 2.2 || (i === 4 && along > 12)) { s.crashed = s.gear < 0.95 && into < 10 && env.paved(px, pz) && !wing ? 'You landed too hard with the wheels up' : 'You hit the ground'; return; }
-    const part = wing ? (i === 1 ? 1 : 0) : tail ? 2 : 3, knock = clamp((into - most * 0.45) / most, 0, 1), rub = along > 4 ? dt * along * (wing ? 0.00035 : 0.0007) : 0;
+    const into = -(vp[0] * nx + vp[1] * ny + vp[2] * nz), along = Math.sqrt(Math.max(0, dot(vp, vp) - into * into)), wing = i === 1 || i === 2, pod = i > 5 && i < all, tail = i === all || i === 3, most = wing ? 13 : pod ? 9 : tail ? 11 : i === 4 ? 8 : 9;
+    if (into > most || pen > (wing ? 4 : 2.6) || (i === 4 && along > 12)) { s.crashed = i === 4 ? 'You turned over' : s.gear < 0.95 && into < 10 && env.paved(px, pz) && !wing ? 'You landed too hard with the wheels up' : 'You hit the ground'; return; }
+    const part = wing ? (i === 1 ? 1 : 0) : tail ? 2 : 3, knock = clamp((into - most * 0.5) / most, 0, 1), rub = along > 4 ? dt * along * (wing ? 0.00025 : 0.0006) : 0;
     s.dmg[part] = Math.min(1, s.dmg[part] + (s.dmg[part] < 0.35 ? rub : 0) + (s.airT > 0 || !s.felt ? knock * 0.3 : 0)); s.felt = knock > 0;
     if (along > 2) { s.scrape = Math.max(s.scrape, along); s.at = [px, gy0, pz]; s.rub = part; } if (!wing && !tail) s.belly = s.belly || s.gear < 0.95;
     // it carries as much weight as it can at that distance from the middle
@@ -279,6 +285,8 @@ export function step(s, inp, dt, env) {
   q[3] = qw - h * (x * w[0] + y * w[1] + z * w[2]);
   const ql = Math.hypot(q[0], q[1], q[2], q[3]); q[0] /= ql; q[1] /= ql; q[2] /= ql; q[3] /= ql;
 
+  // what a person inside feels: the push on the body, without gravity (body axes, m/s2)
+  { const a = rotInv(q, [F[0] / m, F[1] / m + GRAV, F[2] / m]), k = Math.min(1, dt * 60); for (let i = 0; i < 3; i++) s.feel[i] += (a[i] - s.feel[i]) * k; }
   s.alpha = alpha; s.beta = beta; s.ias = V * Math.sqrt(rho / RHO0); s.mach = mach; s.wheelsDown = down;
   s.stall = down === 0 && V > 5 ? sig : 0; s.alphaK = CLc / CLmax; s.g = lift / W;
 }

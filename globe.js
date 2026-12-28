@@ -32,7 +32,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
   const low = new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType); low.needsUpdate = true;
 
   // ---------- one real airport ----------
-  const asphalt = tarmac('a', null, '.100,.102,.106'), slab = tarmac('s', null, '.245,.24,.228', true), yellow = paint(0xc98a08); slab.polygonOffsetFactor *= 0.5; slab.polygonOffsetUnits *= 0.5;      // where they overlap, the taxiway shows
+  const asphalt = tarmac('a', null, '.100,.102,.106'), slab = tarmac('s', null, '.245,.24,.228', true), yellow = paint(0xc98a08); slab.polygonOffsetFactor += 1.5; slab.polygonOffsetUnits += 12;      // where they overlap, the taxiway shows
   // a strip laid over the ground: middle line, width, height above the ground
   function ribbon(out, pts, w, up, high, step = 30, square = false) {
     const P = []; for (let i = 0; i < pts.length; i += 2) { const x = pts[i], z = pts[i + 1], n = P.length; if (n && Math.hypot(P[n - 1][0] - x, P[n - 1][1] - z) < 0.4) continue; if (n) { const [a, b] = P[n - 1], l = Math.hypot(x - a, z - b), m = Math.floor(l / step); for (let k = 1; k <= m; k++) if (l - k * step > step * 0.3) P.push([a + (x - a) * k * step / l, b + (z - b) * k * step / l]); } P.push([x, z]); }

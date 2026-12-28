@@ -77,7 +77,7 @@ export function buildCockpit(id, controls, sys) {
       const k = 1 / exposure, up = sys ? (sys.power() ? 1 : 0) : 1; lit += (up - lit) * 0.12; for (const s of screens) s.mat.color.setScalar((s.page === 'hud' ? 2.2 : 0.62) * k * lit);
       const day = Math.min(1, 1.2 / exposure), e = (0.05 * day + 0.16 * (sys ? sys.panel * lit : 0.5) * (1 - 0.55 * day)) / Math.min(exposure, 3) * 1.6; for (const m of glow) m.emissive.setRGB(e, e * 0.96, e * 0.88); fill.intensity += (sys ? sys.dome * lit : 0) * 0.9 / exposure;
     },
-    look(yaw, pitch, seat = 0, zoom = 1, sway) { const at = (api.seats[seat] || api.seats[0]).at; camera.position.set(at[0] + (sway ? sway[0] : 0), at[1] + (sway ? sway[1] : 0), at[2] + (sway ? sway[2] : 0)); camera.rotation.set(pitch, yaw, 0); const f = 2 * Math.atan(Math.tan(base * DEG / 2) / zoom) / DEG; if (Math.abs(f - camera.fov) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } },
+    look(head, zoom = 1) { camera.position.set(...head.at); camera.quaternion.copy(head.q); const f = 2 * Math.atan(Math.tan(base * DEG / 2) / zoom) / DEG; if (Math.abs(f - camera.fov) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } },
     resize(aspect) { camera.aspect = aspect; camera.fov = base = 62; camera.updateProjectionMatrix(); },
     // the switch under the finger
     find(x, y) {

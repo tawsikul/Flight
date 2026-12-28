@@ -2,7 +2,7 @@
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { U, mod } from './gfx.js';
 import { G } from './terrain.js';
-import { rng } from './world.js';
+import { rng, AIRPORTS } from './world.js';
 
 // cover: how much of the sky is one grey layer. light: how much daylight gets through. see: how far you can see, in metres.
 // low: how high the murk reaches. puffs: how many of the single clouds. fall: rain or snow in the air. wind: metres a second, gusts, and where from
@@ -55,19 +55,38 @@ export function makeWeather(gfx, terrain, env, audio) {
 
   // ---- wind: the same gusts for the same place and time, so it feels like air and not like noise ----
   const out = [0, 0, 0, 0];
+  // How rough the air is here, from the weather itself: gusts, warm air rising on a sunny day, wind tumbling over hills, and the inside of cloud.
+  const air = { hill: 0, heat: 0, at: [1e9, 0, 0], total: 0 };
+  function roughAir(p, up) {
+    if (Math.hypot(p[0] - air.at[0], p[2] - air.at[2]) > 60) { air.at[0] = p[0]; air.at[2] = p[2]; let lo = 1e9, hi = -1e9; for (let i = 0; i < 6; i++) { const a = i * 1.047, h = Math.max(0, env.height(p[0] + Math.cos(a) * 900, p[2] + Math.sin(a) * 900)); lo = Math.min(lo, h); hi = Math.max(hi, h); } air.hill = clamp((hi - lo) / 500, 0, 1.4); air.heat = env.isWater(p[0], p[2]) ? 0 : clamp(U.uSunDir.value.y * 1.3, 0, 1) * (1 - U.uNight.value) * (1 - (W.cover || 0)); }
+    const mean = W.wind[0], hill = mean * 0.13 * air.hill * (1 - smooth(500, 2200, up)), heat = 0.75 * air.heat * smooth(20, 250, up) * (1 - smooth(1300, 2300, p[1])), cloud = (W.cover || 0) > 0.5 && Math.abs(p[1] - DECK) < THICK * 1.4 ? 1.1 + (W.bolt ? 2.6 : 0) : 0; return hill + heat + cloud;
+  }
+  // ---- wind shear: under a thunderstorm, or with really strong gusts, a column of cold air falls on the approach and spreads out along the ground.
+  // First it pushes you up from the front, then it presses you down, then the wind comes from behind. Everyone in the sky gets the same one.
+  const cell = { on: false, x: 0, z: 0, R: 850, A: 0, key: '' };
+  function shearNow(p) {
+    const bad = W.bolt || W.wind[1] > 4.6; if (!bad) { cell.on = false; return; } let a = null, bd = 9000; for (const q of AIRPORTS) { const d = Math.hypot(q.x - p[0], q.z - p[2]); if (d < bd) { bd = d; a = q; } } if (!a) { cell.on = false; return; }
+    const slot = Math.floor(Date.now() / 6e5), r = rng((slot * 7919 + Math.round(a.len) * 31) >>> 0), key = slot + a.name + Math.round(a.x); if (key === cell.key) return; cell.key = key; const h1 = r(), h2 = r(), h3 = r(); cell.on = W.bolt ? h1 < 0.8 : h1 < 0.4;
+    // on the side you land from: against the wind
+    const wx = -Math.sin(W.wind[2] * Math.PI / 180), wz = Math.cos(W.wind[2] * Math.PI / 180), sg = a.dx * wx + a.dz * wz > 0 ? -1 : 1, al = sg * (a.len / 2 + 900 + h2 * 1500), ac = (h3 - 0.5) * 900; cell.x = a.x + a.dx * al - a.dz * ac; cell.z = a.z + a.dz * al + a.dx * ac; cell.A = W.bolt ? 15 : 10;
+  }
   env.wind = (p, t) => {
-    const [mean, gust, from] = W.wind, up = p[1] - Math.max(0, env.height(p[0], p[2])), k = (0.45 + 0.55 * smooth(0, 300, up)) * (above && W.cover ? 0.7 : 1), a = from * Math.PI / 180, g = gust * (0.35 + 0.65 * smooth(4, 90, up)) * (above ? 0.3 : 1), q = p[0] * 0.011 + p[2] * 0.009, h = p[1] * 0.013;
+    const [mean, gust, from] = W.wind, up = p[1] - Math.max(0, env.height(p[0], p[2])), k = (0.45 + 0.55 * smooth(0, 300, up)) * (above && W.cover ? 0.7 : 1), a = from * Math.PI / 180, rA = roughAir(p, up), g = gust * (0.35 + 0.65 * smooth(4, 90, up)) * (above ? 0.3 : 1) + rA, q = p[0] * 0.011 + p[2] * 0.009, h = p[1] * 0.013;
     const gx = Math.sin(q + t * 0.9) + 0.6 * Math.sin(q * 2.3 - t * 1.7 + h) + 0.35 * Math.sin(q * 5.1 + t * 3.1), gz = Math.sin(q * 0.8 - t * 0.7 + 2) + 0.6 * Math.sin(q * 2.9 + t * 1.3 + 1) + 0.35 * Math.sin(q * 4.7 - t * 2.7), gy = Math.sin(q * 1.4 + t * 0.6 + 4) + 0.7 * Math.sin(q * 3.7 - t * 2.1 + h * 2);
-    out[0] = -Math.sin(a) * mean * k + gx * g * 0.5; out[1] = gy * g * 0.42 * smooth(3, 60, up); out[2] = Math.cos(a) * mean * k + gz * g * 0.5; out[3] = (Math.sin(q * 1.9 + t * 1.6 + 1.3) + 0.6 * Math.sin(q * 4.3 - t * 2.9)) * g * 0.05 * smooth(3, 40, up); return out;
+    out[0] = -Math.sin(a) * mean * k + gx * g * 0.5; out[1] = gy * g * 0.42 * smooth(3, 60, up); out[2] = Math.cos(a) * mean * k + gz * g * 0.5; out[3] = (Math.sin(q * 1.9 + t * 1.6 + 1.3) + 0.6 * Math.sin(q * 4.3 - t * 2.9)) * g * 0.05 * smooth(3, 40, up);
+    // short sharp bumps on top of the long swells
+    { const b = g * 0.2 * smooth(3, 40, up); out[0] += Math.sin(q * 13 + t * 4.1) * b * 0.6; out[1] += (Math.sin(q * 17 - t * 5.3 + h * 5) + 0.7 * Math.sin(q * 29 + t * 7.7)) * b * 0.7; } air.total = g;
+    if (cell.on) { const dx = p[0] - cell.x, dz = p[2] - cell.z, r = Math.hypot(dx, dz) / cell.R; if (r < 3) { const e = Math.exp(-r * r), low = 1 - smooth(120, 700, up); const vr = cell.A * 1.9 * r * e * low / Math.max(r * cell.R, 1); out[0] += dx * vr; out[2] += dz * vr; out[1] -= cell.A * 0.62 * e * smooth(5, 220, up) * (1 - smooth(900, 1700, up)); } }
+    return out;
   };
 
   const light = () => { const c = above ? 0 : W.cover || 0; gfx.setSky({ cover: c * (W.cover === 1 ? 1 : 0.86), light: above ? 1 : W.light || 1, fog: id === 'fog' || W.foggy ? 1 : 0 }); gfx.setTime(gfx.time); };
   function set(n, quick) {
     id = WEATHER[n] ? n : 'fair'; W = WEATHER[id]; above = false; terrain.setPuffs(W.puffs ?? 1); U.uCloudP.value.w = (W.cover || 0) > 0.9 ? 0 : 0.72 * (id === 'cloudy' ? 0.5 : 1); if (quick) { wetNow = W.wet || 0; snowNow = W.snow || 0; fallNow = W.rain || W.snow || 0; murk = W.see ? 3 / W.see : 0; } light();
   }
-  const cv = new THREE.Vector3(), lastC = new THREE.Vector3(), off = [0, 0, 0]; let had = false;
+  let tick = 0; const cv = new THREE.Vector3(), lastC = new THREE.Vector3(), off = [0, 0, 0]; let had = false;
   function update(dt, cam, vel, inside) {
-    clock += dt; const y = cam.position.y, hi = (W.cover || 0) > 0.5; if (hi && (above ? y < DECK - 25 : y > DECK + 25)) { above = !above; light(); }
+    clock += dt; tick -= dt; if (tick < 0) { tick = 2; shearNow([cam.position.x, cam.position.y, cam.position.z]); } const y = cam.position.y, hi = (W.cover || 0) > 0.5; if (hi && (above ? y < DECK - 25 : y > DECK + 25)) { above = !above; light(); }
     const k = 1 - Math.exp(-dt / 2.5); wetNow += ((W.wet || 0) - wetNow) * k * 0.4; snowNow += ((W.snow || 0) - snowNow) * k * 0.4; fallNow += ((above ? 0 : W.rain || W.snow || 0) - fallNow) * Math.min(1, k * 3); G.uWet.value = Math.max(wetNow, env.hose ? 0.6 : 0); G.uSnow.value = snowNow; env.wet = G.uWet.value > 0.35; env.grip = snowNow > 0.4 ? 0.42 : env.wet ? 0.62 : 1;
     // the murk, and the white-out inside the grey layer
     const inCloud = hi ? 1 - smooth(THICK * 0.35, THICK, Math.abs(y - DECK)) : 0, want = above ? 0 : W.see ? 3.0 / W.see : 0; murk += (want - murk) * k; const f = U.uFog.value; f.set(Math.max(murk, inCloud * 0.022 * (W.cover || 0)), inCloud > 0.02 ? 9000 : W.low || 2400, 0, 0); if (f.x < 2e-6) f.x = 0;
@@ -82,5 +101,5 @@ export function makeWeather(gfx, terrain, env, audio) {
     for (let i = claps.length - 1; i >= 0; i--) if ((claps[i][0] -= dt) < 0) { audio.shot('thunder' + claps[i][2], claps[i][1], 0.85 + Math.random() * 0.25); claps.splice(i, 1); }
     audio.weather(kind ? 0 : fallNow, inside);
   }
-  return { set, update, strike, get id() { return id; }, get above() { return above; }, get wind() { return W.wind; } };
+  return { set, update, strike, cell, get rough() { return air.total; }, get id() { return id; }, get above() { return above; }, get wind() { return W.wind; } };
 }

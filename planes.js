@@ -31,7 +31,7 @@ const RAW = {
     fbw: false, gmax: 3.8, gmin: -1.5, rollRate: 55, rollAt: 100,
     Cma: -0.9, Cmq: -12, Cm0: 0.025, Cme: 0.26, Clp: -0.47, Clb: -0.07, Cnb: 0.07, Cnr: -0.1, Cnd: 0.02, Cna: -0.008, CYb: -0.9,
     gyr: [0.25, 0.38, 0.39],
-    wheelbase: 1.65, track: 2.53, gearH: 1.2, noseShare: 0.18, fixedGear: true, tailStrike: 14, crashVz: 5, steer: 30, steerV: 14,
+    wheelbase: 1.65, track: 2.53, gearH: 1.2, noseShare: 0.18, fixedGear: true, tailStrike: 14, xwind: 15, crashVz: 5, steer: 30, steerV: 14,
     flaps: [['Up', 0], ['10°', 0.45], ['20°', 0.8], ['30°', 1]], takeoffFlap: 0, CDflap: 0.05, CDgear: 0,
     spoilers: false, mcrit: 0.6, kwave: 0.05,
     eye: [-0.21, 0.489, 0.13], wingY: 0.75, dihedral: 1.7,
@@ -45,7 +45,7 @@ const RAW = {
     fbw: true, protect: 1, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 20,
     Cmq: -22, margin: 0.25, Clp: -0.38, Clb: -0.08, Cnb: 0.12, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.9,
     gyr: [0.24, 0.36, 0.45],
-    reverse: 0.38, wheelbase: 31.22, track: 10.97, gearH: 5.5, noseShare: 0.08, tailStrike: 9.5, crashVz: 4.5, steer: 55, steerV: 8,
+    reverse: 0.38, wheelbase: 31.22, track: 10.97, gearH: 5.5, noseShare: 0.08, tailStrike: 9.5, xwind: 38, crashVz: 4.5, steer: 55, steerV: 8,
     flaps: [['Up', 0], ['1', 0.15], ['5', 0.3], ['15', 0.5], ['20', 0.62], ['25', 0.82], ['30', 1]], takeoffFlap: 3, CDflap: 0.075, CDgear: 0.018,
     spoilers: true, mcrit: 0.87, kwave: 0.25,
     eye: [-0.53, 0.45, -29.6], wingY: -1.5, dihedral: 6,
@@ -59,7 +59,7 @@ const RAW = {
     fbw: true, protect: 0.9, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 15,
     Cmq: -22, margin: 0.25, Clp: -0.36, Clb: -0.08, Cnb: 0.12, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.9,
     gyr: [0.24, 0.36, 0.45],
-    reverse: 0.24, wheelbase: 31.9, track: 12.46, gearH: 6.3, noseShare: 0.08, tailStrike: 12, crashVz: 4.5, steer: 55, steerV: 8,
+    reverse: 0.24, wheelbase: 31.9, track: 12.46, gearH: 6.3, noseShare: 0.08, tailStrike: 12, xwind: 35, crashVz: 4.5, steer: 55, steerV: 8,
     flaps: [['0', 0], ['1', 0.3], ['2', 0.55], ['3', 0.78], ['Full', 1]], takeoffFlap: 2, CDflap: 0.075, CDgear: 0.018,
     spoilers: true, mcrit: 0.88, kwave: 0.25,
     eye: [-0.6, 0.9, -30.6], wingY: -1.9, dihedral: 5.6,
@@ -73,7 +73,7 @@ const RAW = {
     fbw: true, protect: 0.9, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 15,
     Cmq: -22, margin: 0.25, Clp: -0.38, Clb: -0.08, Cnb: 0.12, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.9,
     gyr: [0.24, 0.36, 0.45],
-    reverse: 0.38, wheelbase: 28.66, track: 10.6, gearH: 5.2, noseShare: 0.08, tailStrike: 11, crashVz: 4.5, steer: 55, steerV: 8,
+    reverse: 0.38, wheelbase: 28.66, track: 10.6, gearH: 5.2, noseShare: 0.08, tailStrike: 11, xwind: 40, crashVz: 4.5, steer: 55, steerV: 8,
     flaps: [['0', 0], ['1', 0.3], ['2', 0.55], ['3', 0.78], ['Full', 1]], takeoffFlap: 2, CDflap: 0.075, CDgear: 0.018,
     spoilers: true, mcrit: 0.88, kwave: 0.43,
     eye: [-0.55, 0.5, -27.9], wingY: -1.5, dihedral: 6,
@@ -86,7 +86,7 @@ const RAW = {
     fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 300,
     Cmq: -12, margin: 0.1, Clp: -0.3, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
     gyr: [0.23, 0.38, 0.52],
-    wheelbase: 4.0, track: 2.36, gearH: 1.75, noseShare: 0.1, tailStrike: 14, crashVz: 5.5, steer: 32, steerV: 12,
+    wheelbase: 4.0, track: 2.36, gearH: 1.75, noseShare: 0.1, tailStrike: 14, xwind: 25, crashVz: 5.5, steer: 32, steerV: 12,
     autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
     spoilers: true, mcrit: 0.92, kwave: 0.041, machMax: 2.0, fins: 1,
     eye: [0, 1.046, -4.266], wingY: 0, dihedral: 0,
@@ -99,7 +99,7 @@ const RAW = {
     fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 240,       // roll rate: estimate
     Cmq: -12, margin: 0.1, Clp: -0.28, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
     gyr: [0.23, 0.38, 0.52],
-    wheelbase: 6.04, track: 3.23, gearH: 1.9, noseShare: 0.1, tailStrike: 15, crashVz: 5.5, steer: 32, steerV: 12,
+    wheelbase: 6.04, track: 3.23, gearH: 1.9, noseShare: 0.1, tailStrike: 15, xwind: 25, crashVz: 5.5, steer: 32, steerV: 12,
     autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
     spoilers: true, mcrit: 0.92, kwave: 0.031, machMax: 2.25, fins: 2,
     eye: [0, 1.19, -6.9], wingY: 0, dihedral: 0,
@@ -114,7 +114,7 @@ const RAW = {
     fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 200,       // Lockheed's Code One magazine: "around 200 degrees per second" in flight testing
     Cmq: -12, margin: 0.1, Clp: -0.3, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
     gyr: [0.23, 0.38, 0.52],
-    wheelbase: 6.08, track: 4.28, gearH: 2.15, noseShare: 0.1, tailStrike: 14, crashVz: 5.5, steer: 32, steerV: 12,
+    wheelbase: 6.08, track: 4.28, gearH: 2.15, noseShare: 0.1, tailStrike: 14, xwind: 25, crashVz: 5.5, steer: 32, steerV: 12,
     autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
     spoilers: true, mcrit: 0.92, kwave: 0.043, machMax: 1.6, fins: 2,
     eye: [0, 1.05, -6.337], wingY: 0, dihedral: 0,
@@ -167,7 +167,7 @@ function derive(id, r) {
   // (how far it can travel) is what sets how soft the landing is. Gas law: force grows as
   // the gas is squeezed, F = F0 (H / (H - x))^1.25. The Cessna's main legs are bent steel.
   const zn = -(1 - r.noseShare) * r.wheelbase, zm = r.noseShare * r.wheelbase, h = r.gearH, sag = 0.1 + 0.02 * h, LEG = LEGS[id];
-  P.sag = sag;
+  P.sag = sag; P.sideGrip = 0.72 * r.track / 2 / h;
   P.wheels = [[0, zn, true, false, r.noseShare], [-r.track / 2, zm, false, true, (1 - r.noseShare) / 2], [r.track / 2, zm, false, true, (1 - r.noseShare) / 2]]
     .map(([x, z, steer, brake, share], i) => {
       const load = share * m * GRAV, S = i ? LEG.main : LEG.nose, x0 = S * LEG.rest, steel = i > 0 && LEG.steel, F0 = load * (steel ? 0 : LEG.pre), H = steel ? 0 : x0 / (1 - LEG.pre ** 0.8), t0 = LEG.tyre, Kt = load / t0;
