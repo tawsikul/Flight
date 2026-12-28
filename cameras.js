@@ -161,7 +161,7 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
     // after a restart: point the same way as the plane and jump there at once
     reset() { const f = rot(s.q, [0, 0, -1]); camDir.set(f[0], 0, f[2]).normalize(); fresh = true; spotSet = false; if (!has(id)) set('captain'); if (cur === 'free') { fly.p.set(s.p[0] - f[0] * camDist(), s.p[1] + camDist() * 0.3, s.p[2] - f[2] * camDist()); fly.yaw = Math.atan2(-f[0], -f[2]); fly.pitch = -0.18; } },
     get id() { return id; }, get shown() { return cur; }, get name() { return nameOf(id); }, nameOf, walker(fn) { onFoot = fn; }, get walk() { return !!C().walk; }, get fresh() { return fresh; }, get zoom() { return zoom; }, get fov() { return fov; },
-    get panel() { return C().seat !== undefined; }, get seat() { return C().roam ? api.leanSeat : C().seat || 0; }, get part() { return C().view; }, get mounted() { return !!C().mount || !!C().free; }, get inside() { return C().seat !== undefined || !!C().inside; }, get hud() { return !!C().hud; }, get roam() { return !!C().roam; }, get moves() { return !!C().free || !!C().walk || !!C().roam; },
+    again() { fresh = true; }, get panel() { return C().seat !== undefined; }, get seat() { return C().roam ? api.leanSeat : C().seat || 0; }, get part() { return C().view; }, get mounted() { return !!C().mount || !!C().free; }, get inside() { return C().seat !== undefined || !!C().inside; }, get hud() { return !!C().hud; }, get roam() { return !!C().roam; }, get moves() { return !!C().free || !!C().walk || !!C().roam; },
   };
   return api;
 }
