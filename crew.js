@@ -27,6 +27,39 @@ function plan(meshes, cx, cz, R, cell, env) {
 export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, model, cockpit, cams, audio, tell, fade, crowd = () => false, how = () => 'fly' }) {
   let mine = null, dress = '', seenKind = ''; const W = { on: false, x: 0, y: 0, z: 0, yaw: 0, cam: 0, speed: 0, vx: 0, vz: 0, step: 0 }, eye = V(), bob = V(), v = V(), v2 = V(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
   let hull = null, town = null, door = 0, body = true, back = 'captain';
+  // ---- up and about in the cockpit ----
+  // Airliners have a real floor behind the seats: you get up and walk. In small planes and fighters you stay seated and lean.
+  const FLOOR = { b77w: -1.18, a388: -1.18, a359: -1.18 }, LEAN = { airliner: { fwd: 0.85, back: 0.14, side: 0.78 }, prop: { fwd: 0.62, back: 0.12, side: 0.56 }, fighter: { fwd: 0.22, back: 0.06, side: 0.22 } }, STAND = { fwd: 1.15, back: 0.12, side: 0.6, low: 0.48 };
+  const I = { on: false, stand: false, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0, low: 0, step: 0, face: null, bob: null, lx: 0, ly: 0 }, bend = [0, 0, 0], sway = cams.sway, decks = new Map(); let mover = 0;
+  // the floor, what stands on it, and how low the ceiling is, all from the real shapes of the cockpit. Squares of 5 cm
+  function deckOf(pit) {
+    if (decks.has(pit)) return decks.get(pit); decks.clear(); const fl = FLOOR[pit.id], c = 0.05, x0 = -1.5, z0 = -1.7, nx = 84, nz = 96, hit = new Uint8Array(nx * nz), flo = new Uint8Array(nx * nz), top = new Float32Array(nx * nz).fill(9), T = [V(), V(), V()]; pit.root.updateMatrixWorld(true);
+    pit.root.traverse(o => { if (!o.isMesh || !o.geometry.attributes.position) return; const p = o.geometry.attributes.position, ix = o.geometry.index ? o.geometry.index.array : null, n = ix ? ix.length : p.count; for (let t = 0; t < n; t += 3) { for (let k = 0; k < 3; k++) T[k].fromBufferAttribute(p, ix ? ix[t + k] : t + k).applyMatrix4(o.matrixWorld); const hi = Math.max(T[0].y, T[1].y, T[2].y) - fl, lo = Math.min(T[0].y, T[1].y, T[2].y) - fl; if (hi < -0.08 || lo > 2.1) continue; const L = Math.max(T[0].distanceTo(T[1]), T[1].distanceTo(T[2]), T[2].distanceTo(T[0])); if (!(L < 12)) continue; const q = clamp(Math.ceil(L / 0.045), 1, 90);
+      for (let i = 0; i <= q; i++) for (let j = 0; j <= q - i; j++) { const a = i / q, b = j / q, d = 1 - a - b, X = Math.floor((T[0].x * d + T[1].x * a + T[2].x * b - x0) / c), Z = Math.floor((T[0].z * d + T[1].z * a + T[2].z * b - z0) / c); if (X < 0 || Z < 0 || X >= nx || Z >= nz) continue; const h = T[0].y * d + T[1].y * a + T[2].y * b - fl, k = Z * nx + X; if (h > -0.08 && h < 0.08) flo[k] = 1; else if (h > 0.28 && h < 1.30) hit[k] = 1; else if (h >= 1.30) top[k] = Math.min(top[k], h); } } });
+    const at = (m, x, z, no) => { const X = Math.floor((x - x0) / c), Z = Math.floor((z - z0) / c); return X < 0 || Z < 0 || X >= nx || Z >= nz ? no : m[Z * nx + X]; }, near = (x, z) => { for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (at(flo, x + a * c, z + b * c, 0)) return true; return false; };
+    const D = { y: fl, blocked(x, z) { if (!near(x, z) || at(hit, x, z, 1)) return true; for (let i = 0; i < 10; i++) if (at(hit, x + Math.cos(i * 0.628) * 0.15, z + Math.sin(i * 0.628) * 0.15, 1)) return true; return false; }, room(x, z) { let m = 9; for (let a = -3; a <= 3; a++) for (let b = -4; b <= 2; b++) m = Math.min(m, at(top, x + a * c, z + b * c, 9)); return m; },
+      // the free spot closest to somewhere
+      spot(x, z) { let b = null, bd = 1e9; for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) { const X = x0 + (i + 0.5) * c, Z = z0 + (k + 0.5) * c, d = Math.hypot(X - x, Z - z); if (d < bd && X > -0.95 && X < 2.1 && !D.blocked(X, Z)) { bd = d; b = [X, Z]; } } return b; } };
+    decks.set(pit, D); return D;
+  }
+  const hasDeck = () => plane().kind === 'airliner';
+  function rise() {
+    const pit = cockpit(); if (I.on || !cams.panel || !pit || !pit.ready || !mine || !mine.ok) return false; const S = seats()[mySeat], y = look.yaw; I.stand = hasDeck(); I.face = null; I.vx = I.vz = I.speed = I.low = I.lx = I.ly = 0; I.bob = null;
+    if (I.stand) { const D = deckOf(pit), q = D.spot(S.at[0] + (S.at[0] < 0.5 ? 0.42 : S.at[0] > 0.6 ? -0.42 : 0), S.at[2] + 0.5); if (!q) return false; I.x = q[0]; I.z = q[1]; I.yaw = -y; } I.on = true; cams.leanSeat = I.stand ? 0 : mySeat; cams.set('roam'); look.yaw = I.stand ? clamp(wrap(y), -1.2, 1.2) : y; I.yaw = -look.yaw; return true;
+  }
+  // the seat you could sit down in from here. taken(i): somebody sits there
+  function seatNear(taken = () => false) { if (!I.on) return -1; if (!I.stand) return mySeat; let b = -1, bd = 1.05; seats().forEach((q, i) => { const d = Math.hypot(q.at[0] - I.x, q.at[2] + 0.25 - I.z); if (d < bd && !taken(i)) { bd = d; b = i; } }); return b; }
+  function down(i) { if (!I.on) return; I.on = false; mySeat = i; cams.set(['captain', 'first', 'third', 'fourth'][i]); }
+  // one step of walking or leaning. Same feel as outside, only slower
+  function roam(dt, p) {
+    const P = cams.pad; look.yaw += P.rx * dt * 2.4; look.pitch = clamp(look.pitch - P.ry * dt * 1.7, -1.35, 1.3); const cy = -look.yaw;
+    if (!I.stand) { const e2 = 1 - Math.exp(-dt * 5), M = LEAN[plane().kind]; I.lx += (P.lx - I.lx) * e2; I.ly += (P.ly - I.ly) * e2; return [I.ly < 0 ? -I.ly * M.fwd : -I.ly * M.back, I.lx * M.side, 0]; }
+    const D = deckOf(cockpit()), m = Math.min(1, Math.hypot(P.lx, P.ly)), go = act ? 0 : m < 0.12 ? 0 : 0.35 + 0.95 * (m - 0.12) / 0.88, a = Math.atan2(-P.lx, -P.ly), rear = Math.abs(a) > 1.95, k = 1 - Math.exp(-dt * (go ? 7 : 10)); I.vx += (-Math.sin(cy + a) * go - I.vx) * k; I.vz += (-Math.cos(cy + a) * go - I.vz) * k;
+    if (dt > 0) { const n = Math.max(1, Math.ceil(Math.hypot(I.vx, I.vz) * dt / 0.03)), h = dt / n; for (let i = 0; i < n; i++) { const X = I.x + I.vx * h, Z = I.z + I.vz * h; if (!D.blocked(X, Z)) { I.x = X; I.z = Z; } else if (!D.blocked(X, I.z)) { I.x = X; I.vz *= 0.3; } else if (!D.blocked(I.x, Z)) { I.z = Z; I.vx *= 0.3; } else I.vx = I.vz = 0; } }
+    const real = Math.hypot(I.vx, I.vz); I.speed = rear ? -real : real; const want = clamp(1.84 - D.room(I.x, I.z), 0, 0.5); I.low += (want - I.low) * (1 - Math.exp(-dt * 6));
+    const aim = I.face !== null ? I.face : go ? cy + clamp(rear ? wrap(a - Math.PI) : a, -1.1, 1.1) : cy, d = wrap(aim - I.yaw); if (go || I.face !== null) I.yaw += d * (1 - Math.exp(-dt * 8)); else if (Math.abs(d) > 0.7) I.yaw += (d - Math.sign(d) * 0.7) * (1 - Math.exp(-dt * 9)); return [0, 0, 0];
+  }
+
   let mySeat = 0; const seats = () => (SEATS[plane().id] || SEATS.c172).filter(q => !q.tight || crowd()), moving = () => Math.hypot(s.v[0], s.v[1], s.v[2]);
   // ---- sitting ----
   const pool = { lean: 0, feet: { L: [0, 0, 0, 0], R: [0, 0, 0, 0] }, hands: null }, hand = { L: { p: [0, 0, 0], c: 1 }, R: { p: [0, 0, 0], c: 1 } }; for (const f of ['L', 'R']) Object.assign(hand[f], { f: [0, 0, -1], n: [0, -1, 0], g: new Array(20).fill(0), W: [0, 0, 0], G: [] });
@@ -41,15 +74,22 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
     return S;
   }
   // ---- pressing things: the nearer hand lets go, puts its first finger on the spot, presses, and goes back ----
-  const POINT = [34, 6, 26, 30, 3, 7, 4, 60, 84, 44, 66, 88, 46, 68, 88, 46, 0, 0, 0, 0], w0 = V(), w1 = V(), fd = V(), pn = V(), tip = V(), ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }; let act = null;
+  const POINT = [34, 6, 26, 30, 3, 7, 4, 60, 84, 44, 66, 88, 46, 68, 88, 46, 0, 0, 0, 0], w0 = V(), w1 = V(), fd = V(), pn = V(), tip = V(), ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }; let act = null; const wh = { L: { w: [0, 0, 0], f: [0, 0, -1], n: [0, -1, 0], c: 1 }, R: { w: [0, 0, 0], f: [0, 0, -1], n: [0, -1, 0], c: 1 } }, hold0 = { L: { w: [0, 0, 0], f: [0, 0, -1], n: [0, -1, 0] }, R: { w: [0, 0, 0], f: [0, 0, -1], n: [0, -1, 0] } }, only = {};
+  // where a spot in the cockpit is, measured from the seat's eye point, or from your feet when you are up
+  const mineOf = (t, S, yaw = I.yaw) => (I.on && I.stand ? t.sub(v.set(I.x, deckOf(cockpit()).y, I.z)).applyAxisAngle(UP, -yaw) : t.sub(v.set(...S.at)));
   function press(get, done, hold) {
     if (act && act.done) { act.done(); act.done = null; } const S = seats()[mySeat], pit = cockpit(); if (!cams.panel || !body || !mine || !mine.ok || !pit || !pit.ready || !S || !get(tip)) { if (done) done(); return false; }
-    const x = tip.x - S.at[0], right = mySeat % 2 === 1, f = right ? (x > 0.16 ? 'R' : 'L') : x < -0.16 ? 'L' : 'R', far = tip.sub(v.set(...S.at)).length(); act = { f, get, done, hold, t: act && act.f === f && act.k > 0.3 ? act.go * act.k * 0.6 : 0, go: 0.20 + far * 0.14, stay: 0.20, back: 0.34, k: 0 }; return true;
+    const up = I.on && I.stand, x = tip.x - S.at[0], right = mySeat % 2 === 1, yaw = up ? Math.atan2(-(tip.x - I.x), -(tip.z - I.z)) : 0, M = up ? STAND : LEAN[plane().kind], lean = up ? 0 : (HOLDS[plane().id] || HOLDS.c172)[mySeat]?.lean ?? REST.lean; mineOf(tip, S, yaw); const far = up ? 0.7 : tip.length(); let f = up ? (tip.x < -0.02 ? 'L' : 'R') : right ? (x > 0.16 ? 'R' : 'L') : x < -0.16 ? 'L' : 'R';
+    // the smallest lean that gets there; if this hand cannot, maybe the other one can
+    let r = mine.stretch(f, tip, !up, lean, M, up ? I.low : 0); if (r.miss > 0.02) { const g = f === 'L' ? 'R' : 'L', q2 = mine.stretch(g, tip, !up, lean, M, up ? I.low : 0); if (q2.miss < r.miss - 0.02) { f = g; r = q2; } } const effort = Math.abs(r.b[0]) + Math.abs(r.b[1]) + (r.low - (up ? I.low : 0)), short = r.miss > 0.075 && !cams.part; if (short && !done) return false;      // a button beside the picture works all the same
+    if (up) { I.face = yaw; mine.handNow(f, hold0[f]); } act = { f, get, done, hold, up, b: r.b, low: r.low, short, t: act && act.f === f && act.k > 0.3 ? act.go * act.k * 0.6 : 0, go: 0.20 + Math.min(far, 1) * 0.14 + effort * 0.42 + (up ? 0.12 : 0), stay: short ? 0.55 : 0.20, back: 0.34 + effort * 0.25, k: 0 }; return !short;
   }
+  // could this pilot touch that spot from here?
+  function reaches(get) { const S = seats()[mySeat], pit = cockpit(); if (!cams.panel || cams.part || !body && !I.on || !mine || !mine.ok || !pit || !pit.ready || !S || !get(tip)) return true; const up = I.on && I.stand, yaw = up ? Math.atan2(-(tip.x - I.x), -(tip.z - I.z)) : 0, M = up ? STAND : LEAN[plane().kind]; mineOf(tip, S, yaw); return ['L', 'R'].some(f => mine.stretch(f, tip, !up, up ? 0 : REST.lean, M, up ? I.low : 0).miss < 0.09); }
   function pressing(p, S, dt) {
-    const a = act, o = hand[a.f], sd = a.f === 'L' ? -1 : 1; a.t += dt; if (a.hold && a.t > a.go + 0.1) { if (a.hold()) a.t = a.go + 0.1; else a.hold = null; } if (!o.w || a.t > a.go + a.stay + a.back) { if (a.done) a.done(); act = null; return; }
-    const k = a.k = a.t < a.go ? ease(a.t / a.go) : a.t < a.go + a.stay ? 1 : 1 - ease((a.t - a.go - a.stay) / a.back); if (a.t >= a.go && a.done) { a.done(); a.done = null; }
-    if (!a.get(tip)) return; tip.sub(v.set(...S.at)); fd.copy(tip).sub(v.set(sd * 0.17, -0.22, -0.02)).normalize(); const poke = a.t < a.go ? 0.012 * (1 - k) + 0.004 : -0.002; tip.addScaledVector(fd, -poke); pn.set(-sd * 0.45, -1, 0.1); if (fd.y > 0.45) pn.set(-sd * 0.5, -0.2, -1); pn.addScaledVector(fd, -pn.dot(fd)).normalize();
+    const a = act, o = a.up ? wh[a.f] : hand[a.f], sd = a.f === 'L' ? -1 : 1; if (a.up) { o.W = o.W || [0, 0, 0]; o.G = o.G || new Array(20); o.w = o.W; o.g = o.G; const h0 = hold0[a.f]; for (let j = 0; j < 3; j++) { o.W[j] = h0.w[j]; o.f[j] = h0.f[j]; o.n[j] = h0.n[j]; } for (let j = 0; j < 20; j++) o.G[j] = LAP[j]; } o.most = a.short ? 1.08 : 1.24; a.t += dt; if (a.hold && a.t > a.go + 0.1) { if (a.hold()) a.t = a.go + 0.1; else a.hold = null; } if (!o.w || a.t > a.go + a.stay + a.back) { if (a.done && !a.short) a.done(); act = null; I.face = null; return; }
+    const k = a.k = a.t < a.go ? ease(a.t / a.go) : a.t < a.go + a.stay ? 1 : 1 - ease((a.t - a.go - a.stay) / a.back); if (a.t >= a.go && a.done) { if (a.short) tell(I.on && I.stand ? 'Just out of reach. Go a little closer' : hasDeck() ? 'Too far from this seat. Tap Get up and go closer' : 'Too far from this seat'); else a.done(); a.done = null; }
+    if (!a.get(tip)) return; mineOf(tip, S); { const g = 0.52, q0 = a.b[0] * k, q1 = a.b[1] * k; v.set(sd * 0.17 + Math.sin(q1) * g, (a.up ? 1.47 - (a.low * k + I.low * (1 - k)) : -0.22) - g * (2 - Math.cos(q0) - Math.cos(q1)), -0.02 - Math.sin(q0) * g); } fd.copy(tip).sub(v).normalize(); const poke = a.t < a.go ? 0.012 * (1 - k) + 0.004 : -0.002; tip.addScaledVector(fd, -poke); pn.set(-sd * 0.45, -1, 0.1); if (fd.y > 0.45) pn.set(-sd * 0.5, -0.2, -1); pn.addScaledVector(fd, -pn.dot(fd)).normalize();
     p.wristFor(a.f, tip, fd, pn, POINT, w1); w0.set(...o.w); const lift2 = Math.sin(Math.PI * k) * 0.035; w0.lerp(w1, k); w0.y += lift2; w0.z += lift2 * 0.8; w0.toArray(o.W); v.set(...o.f).lerp(fd, k).normalize().toArray(o.f); v.set(...o.n).lerp(pn, k).normalize().toArray(o.n); const h = ease(k * 1.5); for (let j = 0; j < 20; j++) o.G[j] += (POINT[j] - o.G[j]) * h;
   }
   // the head goes to the seat's eye point; whoever squeezes in sits turned sideways
@@ -102,15 +142,26 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
     if (want !== dress) { dress = want; if (mine) mine.free(); mine = null; const me = makePerson({ outfit: want }); me.ready.then(() => { if (dress === want) mine = me; }); }
     // seen from close by outside, a fighter shows its real cockpit under the glass
     if (pit && pit.ready) { const g = model().group, near = (P.id === 'f16' || P.id === 'f22') && !cams.panel && camera.position.distanceTo(g.position) < 45, home = near ? g : pit.scene; if (pit.root.parent !== home) { home.add(pit.root); pit.root.traverse(o => { if (!o.isMesh || o.renderOrder === 2 || !o.material.isMeshStandardMaterial) return; const m = o.material; m.polygonOffset = near; m.polygonOffsetFactor = near ? 2 : 0; m.polygonOffsetUnits = near ? 1400 : 0; }); pit.root.position.set(near ? P.eye[0] : 0, near ? P.eye[1] : 0, near ? P.eye[2] : 0); } }
-    if (cams.panel && !cams.part) mySeat = cams.seat; if (!mine || !mine.ok) return; const p = mine;
+    if (cams.panel && !cams.part && !cams.roam) mySeat = cams.seat; if (!cams.panel) sway[0] = sway[1] = sway[2] = 0; if (!mine || !mine.ok) return; const p = mine;
     if (W.on) { put(p, scene); p.first(true); p.group.visible = true; if (p.mask) p.mask(false); return; }
     const inside = cams.panel, i = Math.min(mySeat, seats().length - 1); if (p.mask) p.mask(true);
-    const parent = inside ? (body && pit && pit.ready ? pit.scene : null) : P.kind !== 'airliner' ? model().group : null; put(p, parent); if (!parent) return; p.first(inside); p.group.visible = true;
-    const S = seated(P.id, i, pit, how(), p.mem || (p.mem = {}), dt); if (act && inside) pressing(p, S, dt); else if (act) { if (act.done) act.done(); act = null; } p.pose({ mode: 'sit', speed: 0, seat: pool, look: inside ? [clamp(look.yaw * -0.3, -0.25, 0.25), 0] : [clamp(-inp.roll * 0.4 - inp.yaw * 0.3, -0.6, 0.6) + Math.sin(performance.now() * 0.0004) * 0.15, -0.05] }, dt);
+    if (inside && !body && !I.on) sway[0] = sway[1] = sway[2] = 0; const parent = inside ? ((body || I.on) && pit && pit.ready ? pit.scene : null) : P.kind !== 'airliner' ? model().group : null; put(p, parent); if (!parent) return; p.first(inside); p.group.visible = true;
+    if (I.on && !cams.roam) I.on = false; const want2 = I.on && inside ? roam(dt, p) : NONE, kb = 1 - Math.exp(-dt * (act ? 22 : 11)), up = I.on && I.stand && inside, S = seated(P.id, i, pit, I.on ? 'rest' : how(), p.mem || (p.mem = {}), dt);
+    if (act && inside) { if (act.up !== up) { if (act.done && !act.short) act.done(); act = null; I.face = null; } else pressing(p, S, dt); } else if (act) { if (act.done && !act.short) act.done(); act = null; }
+    for (let j = 0; j < 3; j++) bend[j] += ((inside ? want2[j] + (act ? act.b[j] * act.k : 0) : 0) - bend[j]) * (dt > 0 ? kb : 0);
+    if (up) {
+      // on your feet between the seats
+      const D = deckOf(pit), low = I.low + (act ? (act.low - I.low) * act.k : 0); for (const k in only) delete only[k]; if (act) only[act.f] = wh[act.f]; p.group.rotation.set(0, I.yaw, 0); p.group.position.set(I.x, D.y, I.z); p.pose({ mode: 'walk', speed: I.speed, look: [wrap(-look.yaw - I.yaw), look.pitch], bend, low, seat: act ? { hands: only } : null }, dt); p.eye(eye);
+      if (p.steps !== I.step) { if (I.step && Math.abs(I.speed) > 0.3) audio.shot('step' + Math.floor(Math.random() * 4), 0.2, 0.8 + Math.random() * 0.12); I.step = p.steps; }
+      if (!I.bob) I.bob = eye.clone(); else { I.bob.x += (eye.x * 0.7 - I.bob.x) * (1 - Math.exp(-dt * 18)); I.bob.y += (eye.y - I.bob.y) * (1 - Math.exp(-dt * 14)); I.bob.z += (eye.z - I.bob.z) * (1 - Math.exp(-dt * 18)); } v.copy(I.bob).applyAxisAngle(UP, I.yaw); sway[0] = I.x + v.x; sway[1] = D.y + v.y; sway[2] = I.z + v.z; return;
+    }
+    p.pose({ mode: 'sit', speed: 0, seat: pool, bend, up: act && inside ? -act.low * act.k : 0, look: inside ? [clamp(look.yaw * -0.3, -0.25, 0.25), 0] : [clamp(-inp.roll * 0.4 - inp.yaw * 0.3, -0.6, 0.6) + Math.sin(performance.now() * 0.0004) * 0.15, -0.05] }, dt);
     sit(p.group, p.sitEye, S, inside ? null : P.eye);
+    // the head goes along when you lean, so what you see goes along too
+    if (inside && Math.abs(bend[0]) + Math.abs(bend[1]) > 0.002) { p.eye(eye).sub(p.sitEye).applyAxisAngle(UP, S.turn || 0); const k = Math.min(1, (Math.abs(bend[0]) + Math.abs(bend[1])) * 12); sway[0] = eye.x * k; sway[1] = eye.y * k; sway[2] = eye.z * k; } else sway[0] = sway[1] = sway[2] = 0;
   }
   // another player's pilot. o: their plane, d: what they last said, g: where their plane is drawn
-  const SK = ['a', 'b', 'c'];
+  const SK = ['a', 'b', 'c'], NONE = [0, 0, 0];
   function other(o, d, dt, hash) {
     const far = d.w ? Math.hypot(d.w[0] - camera.position.x, d.w[1] - camera.position.y, d.w[2] - camera.position.z) : camera.position.distanceTo(o.plane.group.position), show = far < 450 && !d.down && (d.w || o.P.kind !== 'airliner');
     if (!show) { if (o.crew) o.crew.group.visible = false; return; } if (!o.crew) o.crew = makePerson({ outfit: DRESS[o.P.kind] || 'ga', skin: SK[hash % 3] }); const c = o.crew; if (!c.ok) return; c.group.visible = true; if (c.mask) c.mask(!d.w);
@@ -120,15 +171,16 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
     } else { o.wk = false; put(c, o.plane.group); const S = seated(o.P.id, d.st || 0, null, d.gv ? 'rest' : 'fly', c.mem || (c.mem = {}), dt); c.pose({ mode: 'sit', speed: 0, seat: pool }, dt); sit(c.group, c.sitEye, S, o.P.eye); }
   }
   // a friend who sits in someone's plane. host: the plane they are in, or null for the plane I am in
-  function aboard(o, i, host, dt, hash, flies) {
+  function aboard(o, i, host, dt, hash, flies, rm) {
     const P = host ? host.P : plane(), pit = cockpit(), inside = !host && cams.panel, parent = inside ? (pit && pit.ready ? pit.scene : null) : P.kind === 'airliner' ? null : host ? host.plane.group : model().group, kind = DRESS[P.kind] || 'ga';
     if (o.crew && o.dress && o.dress !== kind) { o.crew.free(); o.crew = null; } if (!o.crew) o.crew = makePerson({ outfit: kind, skin: SK[hash % 3] }); o.dress = kind; const c = o.crew; if (!c.ok) return; if (!parent) { c.group.visible = false; return; }
+    if (rm && inside && FLOOR[P.id]) { c.group.visible = true; put(c, parent); const g = c.group, k = o.rm ? 1 - Math.exp(-dt * 8) : 1; o.rm = true; g.position.x += (rm[0] - g.position.x) * k; g.position.z += (rm[1] - g.position.z) * k; g.position.y = FLOOR[P.id]; g.rotation.set(0, g.rotation.y + wrap(rm[2] - g.rotation.y) * k, 0); c.pose({ mode: 'walk', speed: Math.abs(rm[3]) < 0.05 ? 0 : rm[3], low: rm[4] }, dt); return; } o.rm = false;
     c.group.visible = true; if (c.mask) c.mask(true); o.wk = false; put(c, parent); const S = seated(P.id, i, inside ? pit : null, flies ? 'fly' : 'rest', c.mem || (c.mem = {}), dt); c.pose({ mode: 'sit', speed: 0, seat: pool, look: [Math.sin(performance.now() * 0.0005 + hash) * 0.22, -0.05] }, dt); sit(c.group, c.sitEye, S, inside ? null : P.eye);
   }
   // am I standing beside this friend's plane?
   const beside = o => { if (!W.on || !o) return false; const g = o.plane.group.position, P = o.P, D = DOOR[P.id] || DOOR.c172, d = Math.hypot(W.x - g.x, W.z - g.z); if (P.kind === 'airliner') return d < Math.max(P.span, P.length) / 2 + 4; v.set(D[0], 0, D[1]).applyQuaternion(o.plane.group.quaternion).add(g); return Math.hypot(W.x - v.x, W.z - v.z) < 4.5 || d < 4.5; };
   return {
-    press, get busy() { return act ? act.k : 0; }, aboard, beside, get seat() { return mySeat; }, set seat(i) { mySeat = i; }, update, other, foot, out: () => (fade ? fade(() => { if (!W.on) out(); }, why()) : out()), outNow: out, inNow: inn, in: seat => (fade ? fade(() => inn(seat), '') : inn(seat)), why, near: reach, seats, get on() { return W.on; }, get walker() { return W; }, get person() { return mine; }, get body() { return body; }, set body(b) { body = b; }, get plans() { return [hull, town]; }, survey,
-    reset() { if (W.on) { W.on = false; hull = town = null; cams.set(back === 'walk' ? 'captain' : back); } door = 0; sys.doorL = 0; }, report: () => (W.on ? [W.x, W.y, W.z, W.yaw, W.speed].map((n, i) => Math.round(n * (i < 3 ? 100 : 1000)) / (i < 3 ? 100 : 1000)) : null),
+    I, reaches, rise, down, seatNear, hasDeck, get roaming() { return I.on; }, sway, inside: () => (I.on && I.stand ? [I.x, I.z, I.yaw, I.speed, I.low].map(n => Math.round(n * 100) / 100) : null), press, get busy() { return act ? act.k : 0; }, aboard, beside, get seat() { return mySeat; }, set seat(i) { mySeat = i; }, update, other, foot, out: () => (fade ? fade(() => { if (!W.on) out(); }, why()) : out()), outNow: out, inNow: inn, in: seat => (fade ? fade(() => inn(seat), '') : inn(seat)), why, near: reach, seats, get on() { return W.on; }, get walker() { return W; }, get person() { return mine; }, get body() { return body; }, set body(b) { body = b; }, get plans() { return [hull, town]; }, survey,
+    reset() { if (I.on) { I.on = false; cams.set('captain'); } act = null; if (W.on) { W.on = false; hull = town = null; cams.set(back === 'walk' ? 'captain' : back); } door = 0; sys.doorL = 0; }, report: () => (W.on ? [W.x, W.y, W.z, W.yaw, W.speed].map((n, i) => Math.round(n * (i < 3 ? 100 : 1000)) / (i < 3 ? 100 : 1000)) : null),
   };
 }

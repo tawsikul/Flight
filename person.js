@@ -66,16 +66,17 @@ export function makePerson({ outfit = 'ga', skin = 'a' } = {}) {
     const L1 = R[b].distanceTo(R[a]) * ln, L2 = R[c].distanceTo(R[b]) * ln; d.copy(goal).sub(P[a]); const D = clamp(d.length(), Math.abs(L1 - L2) + 0.01, (L1 + L2) * 0.9985); d.normalize(); const k = (D * D + L1 * L1 - L2 * L2) / (2 * D), h = Math.sqrt(Math.max(0, L1 * L1 - k * k)); n.copy(pole).addScaledVector(d, -d.dot(pole)).normalize();
     P[b].copy(P[a]).addScaledVector(d, k).addScaledVector(n, h); u.copy(P[a]).addScaledVector(d, D); t.copy(R[b]).sub(R[a]); aim(t, bend, k1.copy(P[b]).sub(P[a]), n, Q[a]); t.copy(R[c]).sub(R[b]); P[c].copy(u); aim(t, bend, k1.copy(u).sub(P[b]), n, Q[b]);
   }
-  const BACK = V(0, 0, 1), FRONT = V(0, 0, -1), goal = V(), pole = V(), hd = V(), hn = V(), off = V();
+  const NOBEND = [0, 0, 0], BACK = V(0, 0, 1), FRONT = V(0, 0, -1), goal = V(), pole = V(), hd = V(), hn = V(), off = V();
   // s: { mode: walk | sit, speed, look: [yaw, pitch], seat }. A seat is measured from the pilot's eye: { lean, feet: { L, R }: ankles [x, y, z, tilt], hands: { L, R }: { p: point held, f: way the fingers point, n: way the palm faces, c: curl } }
   api.pose = (s, dt) => {
     if (!B) return; clock += dt; const v = s.speed || 0, sit = s.mode === 'sit'; amt += ((sit ? 0 : smooth(0.05, 0.5, Math.abs(v))) - amt) * (1 - Math.exp(-dt * 9)); const run = smooth(2.2, 3.4, Math.abs(v)), T = clamp(1.30 - 0.17 * Math.abs(v), 0.66, 1.25); const was = phase; phase = (phase + dt / T * Math.sign(v || 1) * (Math.abs(v) > 0.02 ? 1 : 0) + 1) % 1; if ((was < 0.5) !== (phase < 0.5)) api.steps++; const c2 = Math.cos(phase * 2 * TAU), s1 = Math.sin(phase * TAU), c1 = Math.cos(phase * TAU), br = Math.sin(clock * 1.5), sway = Math.sin(clock * 0.43);
     const ly = s.look ? s.look[0] : Math.sin(clock * 0.31) * 0.25 * (1 - amt), lp = s.look ? s.look[1] : 0; lookY += (clamp(ly, -1.25, 1.25) - lookY) * (1 - Math.exp(-dt * 8)); lookP += (clamp(lp, -0.8, 0.6) - lookP) * (1 - Math.exp(-dt * 8));
-    const S = s.seat, lean = sit ? (S.lean ?? 0.16) : -0.035 * amt - 0.20 * run;
+    // bend: [forward, to the right, twist to the right] in radians. low: metres the hips are lowered, for a low ceiling or a low switch
+    const b = s.bend || NOBEND, low = sit ? 0 : s.low || 0; const S = s.seat, lean = sit ? (S.lean ?? 0.16) : -0.035 * amt - 0.20 * run;
     // hips
-    if (sit) { if (api.lean !== lean) { api.lean = lean; settle(lean); } off.copy(sitEye); P.hips.copy(R.hips); Q.hips.setFromEuler(e.set(lean + 0.10, 0, 0)); }
-    else { P.hips.copy(R.hips); P.hips.y += -0.012 - amt * (0.026 + run * 0.05) - c2 * amt * (0.016 + run * 0.022) ; P.hips.x += amt * s1 * 0.022 * (1 - run * 0.6) + (1 - amt) * sway * 0.012; Q.hips.setFromEuler(e.set(lean * 0.5, amt * c1 * 0.11, amt * s1 * 0.035)); }
-    child('spine', 'hips'); Q.spine.setFromEuler(e.set(lean, amt * c1 * 0.02, -amt * s1 * 0.02)); child('chest', 'spine'); Q.chest.setFromEuler(e.set(lean + (sit ? -0.05 : 0) + br * 0.008, -amt * c1 * 0.13 + lookY * 0.10, -amt * s1 * 0.02)); child('neck', 'chest'); Q.neck.setFromEuler(e.set(lean * 0.4 + lookP * 0.35, lookY * 0.45, 0)); child('head', 'neck'); Q.head.setFromEuler(e.set(lookP * 0.95, lookY, -amt * s1 * 0.01));
+    if (sit) { if (api.lean !== lean) { api.lean = lean; settle(lean); } off.copy(sitEye); P.hips.copy(R.hips); P.hips.y += s.up || 0; P.hips.z -= (s.up || 0) * 0.5; Q.hips.setFromEuler(e.set(lean + 0.10, 0, -b[1] * 0.12)); }
+    else { off.set(0, 0, 0); P.hips.copy(R.hips); P.hips.z += b[0] * 0.17; P.hips.x -= b[1] * 0.10; P.hips.y += -low - 0.012 - amt * (0.026 + run * 0.05) - c2 * amt * (0.016 + run * 0.022) ; P.hips.x += amt * s1 * 0.022 * (1 - run * 0.6) + (1 - amt) * sway * 0.012; Q.hips.setFromEuler(e.set(lean * 0.5 - b[0] * 0.4 - low * 0.3, amt * c1 * 0.11, amt * s1 * 0.035 - b[1] * 0.25)); }
+    child('spine', 'hips'); Q.spine.setFromEuler(e.set(lean - b[0] * 0.62 - low * 0.5, amt * c1 * 0.02 - b[2] * 0.5, -amt * s1 * 0.02 - b[1] * 0.62)); child('chest', 'spine'); Q.chest.setFromEuler(e.set(lean + (sit ? -0.05 : 0) + br * 0.008 - b[0] - low * 0.5, -amt * c1 * 0.13 + lookY * 0.10 - b[2], -amt * s1 * 0.02 - b[1])); child('neck', 'chest'); Q.neck.setFromEuler(e.set(lean * 0.4 + lookP * 0.35 - b[0] * 0.4, lookY * 0.45 - b[2] * 0.4, -b[1] * 0.35)); child('head', 'neck'); Q.head.setFromEuler(e.set(lookP * 0.95, lookY, -amt * s1 * 0.01 - b[1] * 0.12));
     for (const f of ['L', 'R']) {
       const sd = f === 'L' ? -1 : 1, ph = (phase + (f === 'L' ? 0 : 0.5)) % 1;
       // legs
@@ -89,9 +90,9 @@ export function makePerson({ outfit = 'ga', skin = 'a' } = {}) {
       }
       reach('leg' + f, 'shin' + f, 'foot' + f, goal, pole, FRONT); Q['foot' + f].setFromEuler(e.set(fp, -sd * (sit ? 0.08 : 0.13), 0)); child('toe' + f, 'foot' + f); Q['toe' + f].setFromEuler(e.set(fp + toe, -sd * 0.1, 0));
       // arms, then the hand: which way the fingers point and which way the palm faces
-      const H = sit && S.hands && S.hands[f]; let k = 1.07; child('clav' + f, 'chest');
+      const H = S && S.hands && S.hands[f]; let k = 1.07; child('clav' + f, 'chest');
       if (H) { hd.set(...H.f).normalize(); hn.set(...H.n).normalize(); if (H.w) goal.set(...H.w).add(off); else goal.set(...H.p).add(off).addScaledVector(hd, -0.092).addScaledVector(hn, -0.022); }
-      const full = (R['arm' + f].distanceTo(R['fore' + f]) + R['fore' + f].distanceTo(R['hand' + f])), turnIn = v2 => { Q['clav' + f].setFromEuler(e.set(0, sd * v2, sd * (H ? 0.02 : -0.12))).premultiply(Q.chest); child('arm' + f, 'clav' + f); return P['arm' + f].distanceTo(goal); }; let miss = turnIn(0) - full * 1.07; if (H && miss > -0.02) { miss = turnIn(clamp((miss + 0.02) * 5.5, 0, 0.55)) - full * 1.07; if (miss > -0.004) k = Math.min(1.24, (P['arm' + f].distanceTo(goal) + 0.004) / full); } let curl = 0.55;
+      const full = (R['arm' + f].distanceTo(R['fore' + f]) + R['fore' + f].distanceTo(R['hand' + f])), turnIn = v2 => { Q['clav' + f].setFromEuler(e.set(0, sd * v2, sd * (H ? 0.02 : -0.12))).premultiply(Q.chest); child('arm' + f, 'clav' + f); return P['arm' + f].distanceTo(goal); }; let miss = turnIn(0) - full * 1.07; if (H && miss > -0.02) { miss = turnIn(clamp((miss + 0.02) * 5.5, 0, 0.55)) - full * 1.07; if (miss > -0.004) k = Math.min(H.most || 1.24, (P['arm' + f].distanceTo(goal) + 0.004) / full); } let curl = 0.55;
       if (H) {
         pole.set(sd * (S.elbow ?? 0.85), -0.75, 0.25); reach('arm' + f, 'fore' + f, 'hand' + f, goal, pole, BACK, k); curl = H.c ?? 1.05;
       } else {
@@ -105,6 +106,20 @@ export function makePerson({ outfit = 'ga', skin = 'a' } = {}) {
     for (const k in B) { const o = B[k], p = o.userData.parent; if (p) { o.quaternion.copy(Q[p]).invert().multiply(Q[k]); } else { o.quaternion.copy(Q[k]); o.position.copy(P[k]); } }
   };
   const lerp = (a, b, k) => a + (b - a) * k;
+  // ---- can this hand get there? Try leaning, twisting and crouching, and take the smallest movement that does it ----
+  // to: the spot, from the seat's eye point (sitting) or from the feet (standing). most: { fwd, back, side, low }. Gives { b, low, miss }: miss = how many metres short
+  const tb = [0, 0, 0], sh = V();
+  function shoulder(sit, lean, b, low, f) {
+    P.hips.copy(R.hips); if (sit) { P.hips.y -= low; P.hips.z += low * 0.5; } else { P.hips.z += b[0] * 0.17; P.hips.x -= b[1] * 0.10; P.hips.y -= low + 0.012; } Q.hips.setFromEuler(sit ? e.set(lean + 0.10, 0, -b[1] * 0.12) : e.set(-b[0] * 0.4 - low * 0.3, 0, -b[1] * 0.25)); child('spine', 'hips'); Q.spine.setFromEuler(e.set(lean - b[0] * 0.62 - (sit ? 0 : low * 0.5), -b[2] * 0.5, -b[1] * 0.62)); child('chest', 'spine'); Q.chest.setFromEuler(e.set(lean + (sit ? -0.05 : 0) - b[0] - (sit ? 0 : low * 0.5), -b[2], -b[1])); child('clav' + f, 'chest'); Q['clav' + f].copy(Q.chest); child('arm' + f, 'clav' + f); return sh.copy(P['arm' + f]);
+  }
+  api.stretch = (f, to, sit, lean, most, low0 = 0) => {
+    if (!B) return { b: [0, 0, 0], low: low0, miss: 0 }; if (sit) { if (api.lean !== lean) { api.lean = lean; settle(lean); } goal.copy(to).add(sitEye); } else goal.copy(to); const far = (R['arm' + f].distanceTo(R['fore' + f]) + R['fore' + f].distanceTo(R['hand' + f])) * 1.05 + 0.205; let best = null, bc = 1e9;
+    // sitting, the last bit comes from half getting up: hips up to 14 cm off the seat (a negative low)
+    for (const l of sit ? (most.fwd > 0.4 ? [0, -0.07, -0.14] : [0]) : [0, 0.12, 0.24, 0.36, 0.48].map(q => low0 + q).filter(q => q <= Math.max(low0, most.low) + 1e-6)) for (let i = -2; i <= 8; i++) for (let j = -6; j <= 6; j++) for (let k = -1; k <= 1; k++) { tb[0] = i < 0 ? most.back * -i / -2 : most.fwd * i / 8; tb[1] = most.side * j / 6; tb[2] = 0.35 * k * (most.side > 0.3 ? 1 : 0.4); const miss = Math.max(0, shoulder(sit, lean, tb, l, f).distanceTo(goal) - far), c = miss * 60 + Math.abs(tb[0]) + Math.abs(tb[1]) * 1.15 + Math.abs(tb[2]) * 0.5 + Math.abs(l - low0) * (sit ? 4 : 1.6); if (c < bc) { bc = c; best = { b: [...tb], low: l, miss }; } }
+    return best;
+  };
+  // where a hand is now, measured from the feet: wrist, finger direction, palm direction
+  api.handNow = (f, o) => { if (!B) return; P['hand' + f].toArray(o.w); t.copy(F[f].d).applyQuaternion(Q['hand' + f]).toArray(o.f); t.copy(F[f].palm).applyQuaternion(Q['hand' + f]).toArray(o.n); };
   // bend every joint of a hand. g: see seats.js
   const qj = new THREE.Quaternion(), qk = new THREE.Quaternion(), soft = new Array(20).fill(0);
   const joint = (f, a, c, g) => { const h = F[f]; qj.setFromAxisAngle(h.ax[(a - 1) * 3 + c - 1], g[(a - 1) * 3 + c] * RAD); if (c === 1) qj.premultiply(a === 1 ? qk.setFromAxisAngle(h.across, g[0] * RAD) : qk.setFromAxisAngle(h.palm, (g[14 + a] || 0) * RAD)); return qj; };

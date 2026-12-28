@@ -159,19 +159,23 @@ function fade(go, no) { if (no) { tell(no); return; } if (sim.manual) { go(); re
 const crew = makeCrew({ scene, env, s, inp, set, sys: SYS, look, camera, plane: () => P, model: () => me, cockpit: () => cockpit, cams, audio, tell: t => tell(t), fade, crowd: () => crowded, how: () => hands() }); cams.walker(crew.foot); crew.body = store.get('body', 'on') !== 'off';
 // the buttons that belong to the pilot: get out, get in, next seat
 function feet() {
-  const o = $c('bOut'), st = $c('bSeat'), can = !crew.why() && !(cams.moves && !cams.walk), seats = crew.seats(); o.hidden = crew.on ? !crew.near() : !can; txt('bOut', crew.on ? 'Get in' : 'Get out'); st.hidden = crew.on ? !crew.near() || seats.length < 2 || !!ride : !(cams.panel && seats.length > 1); if (!st.hidden) txt('bSeat', crew.on ? 'Get in the ' + seats[1].name.toLowerCase() + ' seat' : 'Change seat');
+  const o = $c('bOut'), st = $c('bSeat'), can = !crew.why() && !(cams.moves && !cams.walk && !cams.roam), seats = crew.seats(); o.hidden = crew.on ? !crew.near() : !can; txt('bOut', crew.on ? 'Get in' : 'Get out'); st.hidden = crew.on ? !crew.near() || seats.length < 2 || !!ride : !(cams.panel && seats.length > 1); if (!st.hidden) txt('bSeat', crew.on ? 'Get in the ' + seats[1].name.toLowerCase() + ' seat' : 'Change seat');
+  // up and about in the cockpit, or leaning over from the seat
+  { const u = $c('bUp'), near = crew.roaming ? crew.seatNear(i => !!sitter(i)) : -1; u.hidden = crew.on || !cams.panel || !!cams.part || !!tug || (crew.roaming && near < 0); if (!u.hidden) txt('bUp', !crew.roaming ? (crew.hasDeck() ? 'Get up' : 'Lean') : crew.hasDeck() ? 'Sit down: ' + seats[near].name.toLowerCase() : 'Sit back'); if (crew.roaming) st.hidden = true; }
   // friends: get in beside them, hand the controls over
   const by = crew.on && !crew.near() ? beside() : null, ct = $c('bCtl'), pal = ride ? null : company()[0]; if (by) { o.hidden = false; txt('bOut', 'Get in with ' + called(by)); } if (ride) { o.hidden = false; txt('bOut', crew.why() ? 'Leave the plane' : 'Get out'); }
   ct.hidden = !(ride || pal) || crew.on; if (!ct.hidden) txt('bCtl', ride ? (ride.have ? 'Hand the controls back' : 'Ask for the controls') : gave ? 'Take the controls' : 'Give ' + called(pal) + ' the controls');
 }
+new ResizeObserver(() => document.documentElement.style.setProperty('--feet', $c('feet').offsetHeight + 'px')).observe($c('feet'));
 const SEATCAM = ['captain', 'first', 'third', 'fourth'];
+$c('bUp').onclick = () => { if (!crew.roaming) { if (crew.rise()) { sticksFly = false; tell(crew.hasDeck() ? 'Left stick walks, right stick looks' : 'Left stick leans, right stick looks'); } return; } const i = crew.seatNear(k => !!sitter(k)); if (i >= 0) { crew.down(i); sticksFly = false; tell(crew.seats()[i].name); } };
 $c('bOut').onclick = () => { act.out(); }; $c('bSeat').onclick = () => { if (crew.on) crew.in(1); else { const n = crew.seats().length; let i = (cams.seat + 1) % n; for (let k = 0; k < n && sitter(i); k++) i = (i + 1) % n; if (sitter(i)) return; fade(() => { pickCam(SEATCAM[i]); tell(crew.seats()[i].name); }); } };
-function pickCam(k) { const c0 = cams.CAMS[k], who = c0 && c0.seat !== undefined && !c0.view ? sitter(c0.seat) : null; if (who) { tell(called(who) + ' sits there'); return; } if (crew && crew.on && k !== 'walk') { crew.inNow(); tell('Back in the plane'); } cams.set(k); sticksFly = false; const v = cams.part && seatView(P.id, cams.part); if (v) { [look.yaw, look.pitch, look.zoom] = v; } hint2 = cams.moves ? 6 : 0; }
+function pickCam(k) { const c0 = cams.CAMS[k], who = c0 && c0.seat !== undefined && !c0.view ? sitter(c0.seat) : null; if (who) { tell(called(who) + ' sits there'); return; } if (crew && crew.on && k !== 'walk') { crew.inNow(); tell('Back in the plane'); } cams.set(k); sticksFly = false; const v = cams.part && seatView(P.id, cams.part); if (v) { [look.yaw, look.pitch, look.zoom] = v; } hint2 = cams.moves && !cams.roam ? 6 : 0; }
 let hint2 = 0;
 // my own hands: on the controls only while I fly. On an airliner's take-off the power hand comes off at V1 and goes back once you climb
 let offPower = false;
 function hands() {
-  if (ride ? !ride.have : !!gave) return 'rest'; const kt = s.ias * KT, vr = P.vRotate * KT, agl = (s.p[1] - env.height(s.p[0], s.p[2])) * FT;
+  if (crew.roaming || (ride ? !ride.have : !!gave)) return 'rest'; const kt = s.ias * KT, vr = P.vRotate * KT, agl = (s.p[1] - env.height(s.p[0], s.p[2])) * FT;
   if (P.kind === 'airliner') { if (s.wheelsDown && inp.throttle > 0.5 && kt >= vr - 5) offPower = true; else if (offPower && (inp.throttle < 0.5 || kt < 60 || (!s.wheelsDown && agl > 400))) offPower = false; } else offPower = false;
   return SYS.ap.on ? 'rest' : offPower ? 'up' : 'fly';
 }
@@ -297,7 +301,7 @@ canvas.addEventListener('pointerdown', e => {
   if (touchy && e.pointerType !== 'mouse') for (const t of [thumbL, thumbR]) if (t.near(e.clientX, e.clientY) && !(cams.panel && (cockpit.pick(e.clientX, e.clientY) || cockpit.find(e.clientX, e.clientY))) && t.start(e, canvas)) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* older browsers */ } e.preventDefault(); glide = null; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 2) { grab = null; moved = 99; pinch = { d: spread(), z: look.zoom }; return; } if (fingers.size > 2) return;
-  moved = 0; hold1(e.pointerId, e.clientX, e.clientY); grab = cams.panel ? cockpit.pick(e.clientX, e.clientY) : null; knob = cams.panel ? cockpit.find(e.clientX, e.clientY) : null; if (knob && grab && !grab.near) knob = null; turned = 0;
+  moved = 0; hold1(e.pointerId, e.clientX, e.clientY); grab = cams.panel ? cockpit.pick(e.clientX, e.clientY) : null; if (grab && !crew.reaches(out => cockpit.poke(grab.c.id, out))) { poke(grab.c.id); grab = null; } knob = cams.panel ? cockpit.find(e.clientX, e.clientY) : null; if (knob && grab && !grab.near) knob = null; turned = 0;
   if (grab && !grab.c.toggle) { const v = cockpit.along(grab, e.clientX, e.clientY); if (v !== null) grab.c.set(v); } if (grab && grab.c.id !== 'thr') { const g0 = grab; poke(grab.c.id, null, () => grab === g0); }
 });
 canvas.addEventListener('pointermove', e => {
@@ -344,7 +348,7 @@ function readControls(dt) {
   const k = (a, b) => (keys.has(a) ? 1 : 0) - (keys.has(b) ? 1 : 0), ease = (v, t) => v + clamp(t - v, -dt * 3.2, dt * 3.2);
   if (cams.moves && !sticksFly) {
     const p = cams.pad, kw = cams.walk && !keys.has('ShiftLeft') ? 0.85 : 1; p.lx = clamp(rudTouch + k('KeyD', 'KeyA') * kw, -1, 1); p.ly = clamp(camPush + k('KeyS', 'KeyW') * kw, -1, 1); p.rx = clamp(curve(stickR.x) + k('ArrowRight', 'ArrowLeft'), -1, 1); p.ry = clamp(curve(stickR.y) + k('ArrowDown', 'ArrowUp'), -1, 1);
-    kb.pitch = kb.roll = kb.yaw = 0; holdLevel(dt); if (sim.auto) Object.assign(inp, sim.auto); return;
+    kb.pitch = kb.roll = kb.yaw = 0; if (SYS.ap.on) inp.pitch = inp.roll = inp.yaw = 0; else holdLevel(dt); if (sim.auto) Object.assign(inp, sim.auto); return;
   }
   hold = null; Object.assign(cams.pad, { lx: 0, ly: 0, rx: 0, ry: 0 });
   kb.pitch = ease(kb.pitch, k('ArrowDown', 'ArrowUp')); kb.roll = ease(kb.roll, k('ArrowRight', 'ArrowLeft')); kb.yaw = ease(kb.yaw, k('KeyD', 'KeyA'));
@@ -383,7 +387,7 @@ function towing(dt) {
   const V = s.v[0] * f[0] + s.v[2] * f[1]; tug.v += (-2.9 - tug.v) * Math.min(1, dt * 0.7); const push = clamp((tug.v - V) * 2.5, -1.2, 1.2) * dt; s.v[0] += f[0] * push; s.v[2] += f[1] * push; if (!hand.r) inp.yaw = clamp(-d * 1.7, -1, 1); inp.pedal = 0;
 }
 const settle = d => { const real = !!(d.o[0] || d.o[1]); d.w0 = d.w0 || [d.f[0], d.f[2], d.w ? d.w[0] : 0, d.w ? d.w[2] : 0]; d.far = real !== globe.on || d.mn; if (!real || d.far) return; const [x, z] = globe.toHere(d.o, d.w0[0], d.w0[1]); d.f[0] = x; d.f[2] = z; if (d.w) { const [u, v] = globe.toHere(d.o, d.w0[2], d.w0[3]); d.w[0] = u; d.w[2] = v; } };
-const net = startNet(() => ({ s, plane: P.id, sky, at: globe.at.map(v => Math.round(v * 1e7) / 1e7), ...sharing(), mn: home1.on, walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx] && !d.far) { setWeather(d.wx, d.wt); if (d.wx === 'live') { if (globe.on) liveNow(true); else setWeather('fair', d.wt); } break; } }, { place: settle });
+const net = startNet(() => ({ s, plane: P.id, sky, at: globe.at.map(v => Math.round(v * 1e7) / 1e7), ...sharing(), mn: home1.on, rm: crew ? crew.inside() : null, walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx] && !d.far) { setWeather(d.wx, d.wt); if (d.wx === 'live') { if (globe.on) liveNow(true); else setWeather('fair', d.wt); } break; } }, { place: settle });
 const tags = $c('tags'), tagFor = cls => { const t = document.createElement('div'); t.className = 'tag ' + cls; tags.appendChild(t); return t; };
 let portTags = AIRPORTS.map(() => tagFor('ap'));
 const va = new THREE.Vector3(), met = new Set();
@@ -416,7 +420,7 @@ const takeBack = () => { gave = 0; lastU = null; tell('You have the controls'); 
 function inside(o, d, dt) {
   const mate = ride ? d.r === ride.r || d.rd === ride.r : d.rd === net.luck; if (!mate && !d.rd) { o.in = false; return false; }
   const h = mate ? null : byLuck(d.rd), ho = h && others.get(idOf(h)); if (!mate && !ho) { o.in = false; return false; } if (!o.in) { o.in = true; o.rig.pose({ thr: 0, burner: 0 }, camera, dt); }
-  o.plane.group.visible = false; o.tag.style.display = 'none'; o.plane.group.position.copy(mate ? me.group.position : ho.plane.group.position); crew.aboard(o, d.st || 0, ho, dt, o.hash, d.rd ? (ride && d.rd === ride.r ? (byLuck(ride.r) || {}).gv === d.r : ho ? h.gv === d.r : gave === d.r) : !d.gv); return true;
+  o.plane.group.visible = false; o.tag.style.display = 'none'; o.plane.group.position.copy(mate ? me.group.position : ho.plane.group.position); crew.aboard(o, d.st || 0, ho, dt, o.hash, d.rd ? (ride && d.rd === ride.r ? (byLuck(ride.r) || {}).gv === d.r : ho ? h.gv === d.r : gave === d.r) : !d.gv, d.rm); return true;
 }
 function board(id) {
   const d = net.peers.get(id); if (!d || d.rd || d.down || d.far || !PLANES[d.plane]) return; const busy = new Set([d.st || 0, ...[...net.peers.values()].filter(e => e.rd && e.rd === d.r).map(e => e.st || 0)]), n = SEATS[d.plane].length; let seat = -1; for (let i = 1; i <= n && seat < 0; i++) if (!busy.has(i % n)) seat = i % n; if (seat < 0) { tell('No free seat in that plane'); return; }
@@ -586,7 +590,7 @@ function look2(a, kt, vs, agl) {
   if (parked && gk < 1 && SYS.run < 0.05) { down1 += dt; if (down1 > 9) { const off = Math.abs((a.heading - stand.hdg + 540) % 360 - 180); stand = { ...stand, in: stand.in ? off < 90 : off > 90 }; after = pushed = rolled = false; down1 = 0; taxiTo(startEnd(port0())); } } else down1 = 0;
   const phase = ground ? after ? (gk > 35 ? 'landed' : (parked && gk < 6) || (still > 6 && !rw) ? 'stop' : 'taxi') : rw && Math.abs(rw.off) < 40 ? (gk > 30 ? 'roll' : 'line') : (stand && !rolled) || tug ? 'park' : 'taxi' : wentUp ? 'climb' : final && ft < 130 ? 'flare' : d && d.dist < near && (s.p[1] - d.q.elev[d.q.e]) < near * 0.075 + 250 && (SYS.ap.nav ? nav.toGo() < near * 0.38 : d.t > -300 && Math.abs(d.facing) < 100) ? 'approach' : 'cruise';
   if (phase === 'roll' && ways.path) ways.hide(); const f = P.autoFlap ? s.flap : P.flaps[i][1];
-  guide.update({ P, kind: P.kind, sys: SYS, ap: SYS.ap, was: oops, ground, kt, vs, agl: ft, paved: env.paved(s.p[0], s.p[2]), wreck: !!s.crashed || s.belly, power: SYS.power(), run: SYS.run, runs: run, thr: inp.throttle, rev: inp.rev, brake: inp.brake, flaps: i, wasFlaps: oops.flaps || 0, flapsOkTo: P.autoFlap || Math.abs(i - P.takeoffFlap) <= (P.takeoffFlap ? 1 : 0), spoilers: inp.spoilers, gearDown: !!inp.gear || !!P.fixedGear, gear: s.gear, trim: inp.trim, mach: s.mach, stall: s.stall > 0.35, bank: a.bank, gk,
+  guide.update({ P, kind: P.kind, sys: SYS, ap: SYS.ap, was: oops, ground: ground || upT < 0.35, kt, vs, agl: ft, paved: env.paved(s.p[0], s.p[2]), wreck: !!s.crashed || s.belly, power: SYS.power(), run: SYS.run, runs: run, thr: inp.throttle, rev: inp.rev, brake: inp.brake, flaps: i, wasFlaps: oops.flaps || 0, flapsOkTo: P.autoFlap || Math.abs(i - P.takeoffFlap) <= (P.takeoffFlap ? 1 : 0), spoilers: inp.spoilers, gearDown: !!inp.gear || !!P.fixedGear, gear: s.gear, trim: inp.trim, mach: s.mach, stall: s.stall > 0.35, bank: a.bank, gk,
     vr: P.vRotate * KT, vapp: P.vApp * KT, vmin: V(f), vclean: V(0) * (big ? 1.24 : 1.3), vfe: big ? 268 - 86 * f : P.kind === 'prop' ? (f < 0.5 ? 110 : 85) : 400, vlo: big ? 270 : 300, climbing: wentUp || (vs > 300 && inp.throttle > 0.6), final, phase, nosein: !!(stand && stand.in), pushed, tug: !!tug, rw: bound && bound.name && bound.len ? bound.name : rw ? rw.q.name : '', off: rw ? rw.off : 0, after, toStand: after && !!ways.path, dest: nav.name, land: d ? d.q.name : '', km: Math.round((nav.far() || 0) / 1000), left: d ? d.dist : 0, gs: d && d.t > 800 ? d.gs : 0,
     noticed(c) { audio.shot('chime', 0.7, 1); }, settled(id) { oops = {}; tell('Good. All sorted'); } }, dt);
 }
@@ -621,7 +625,7 @@ function hud(dt) {
   // the buttons say what each thing is doing
   const gearTxt = P.fixedGear ? 'fixed' : s.gear > 0.95 ? 'down' : s.gear < 0.05 ? 'up' : 'moving', flapTxt = P.autoFlap ? 'auto' : P.flaps[inp.flaps][0].toLowerCase();
   const spTxt = !P.spoilers ? 'none' : ['off', 'flight', 'armed'][inp.spoilers], trimTxt = P.fbw ? 'auto' : (inp.trim > 0 ? '+' : '') + Math.round(inp.trim * 100) + '%';
-  txt('tGear', gearTxt); txt('tFlap', flapTxt); txt('tSpoil', spTxt); txt('tTrim', trimTxt); txt('tPark', inp.brake ? 'on' : 'off'); txt('tPlane', P.short); txt('tWx', WEATHER[weather.id].name.replace('Thunderstorm', 'Storm')); txt('tCam', cams.name); txt('tNext', cams.peek(1)); const mv = cams.moves && !sticksFly; txt('capL', cams.walk ? 'Walk / run' : mv ? 'Move camera' : inp.rev > 0 ? `Reverse ${Math.round(inp.rev * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}` : `Power ${Math.round(inp.throttle * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}`); txt('capR', cams.walk ? 'Look' : mv ? 'Turn camera' : `Roll ${share(inp.roll, 'R', 'L')}\u2002 Pitch ${share(inp.pitch, 'up', 'down')}`); $c('bStick').hidden = !cams.moves || cams.walk; feet(); if (cams.moves) txt('bStick', mv ? 'Fly the plane' : 'Move the camera'); txt('tGfx', gfx.level.name.toLowerCase()); txt('tTime', TIMES[gfx.time].name.toLowerCase()); txt('tSound', audio.on ? 'on' : 'off');
+  txt('tGear', gearTxt); txt('tFlap', flapTxt); txt('tSpoil', spTxt); txt('tTrim', trimTxt); txt('tPark', inp.brake ? 'on' : 'off'); txt('tPlane', P.short); txt('tWx', WEATHER[weather.id].name.replace('Thunderstorm', 'Storm')); txt('tCam', cams.name); txt('tNext', cams.peek(1)); const mv = cams.moves && !sticksFly; txt('capL', cams.walk ? 'Walk / run' : cams.roam ? (crew.hasDeck() ? 'Walk' : 'Lean') : mv ? 'Move camera' : inp.rev > 0 ? `Reverse ${Math.round(inp.rev * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}` : `Power ${Math.round(inp.throttle * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}`); txt('capR', cams.walk || cams.roam ? 'Look' : mv ? 'Turn camera' : `Roll ${share(inp.roll, 'R', 'L')}\u2002 Pitch ${share(inp.pitch, 'up', 'down')}`); $c('bStick').hidden = !cams.moves || cams.walk || cams.roam; feet(); if (cams.moves) txt('bStick', mv ? 'Fly the plane' : 'Move the camera'); txt('tGfx', gfx.level.name.toLowerCase()); txt('tTime', TIMES[gfx.time].name.toLowerCase()); txt('tSound', audio.on ? 'on' : 'off');
   $c('bGear').disabled = !!P.fixedGear; $c('bFlap').disabled = !!P.autoFlap; $c('bSpoil').disabled = !P.spoilers; $c('bTrim').disabled = !!P.fbw;
   $c('bPark').classList.toggle('on', !!inp.brake); $c('bSpoil').classList.toggle('on', inp.spoilers > 0);
   $c('pwFill').style.height = Math.max(inp.throttle, inp.rev) * 100 + '%'; $c('pwFill').className = inp.rev > 0 ? 'rev' : ''; $c('bRev').hidden = !P.reverse; $c('bRev').classList.toggle('on', inp.rev > 0); $c('under').hidden = cams.moves && !sticksFly;
@@ -653,14 +657,14 @@ function draw(dt) {
   try { drawNow(dt); } finally { s.p = p; s.q = q; }
 }
 // everything the cockpit needs to know, every frame
-let insideT = ['', '', '', '']; const sway = [0, 0, 0], eng = { n1: 20, egt: 420 };
+let insideT = ['', '', '', '']; const eng = { n1: 20, egt: 420 };
 const swing = { winL: 0, winR: 0, doorL: 0, doorR: 0 };
 function inCockpit(dt, g) {
   const a = attitude(s), e2 = 1 - Math.exp(-dt * 7), gz = s.wheelsDown ? 1 : s.g, gr = Math.hypot(s.v[0], s.v[2]), dq = nav.dest ? nav.end() : null, h0 = dq || port0(), dx = h0.x - s.p[0], dz = h0.z - s.p[2];
   
   const prop = P.kind === 'prop', n1 = prop ? 0 : 20 + 78 * Math.max(s.thr, s.rev * 0.72), k = 1 - Math.exp(-dt * 1.2); eng.n1 += ((prop ? (700 + 1950 * s.thr) / 27 : n1) - eng.n1) * k; eng.egt += ((prop ? 560 + 180 * s.thr : 390 + 380 * s.thr + 120 * (s.burner || 0)) - eng.egt) * k * 0.6;
   qi[0] = -s.q[0]; qi[1] = -s.q[1]; qi[2] = -s.q[2]; qi[3] = s.q[3]; const v = rot(qi, s.v), go = gr > 12, vs = s.v[1] * FT * 60, turnRate = go ? 9.81 * Math.tan(clamp(a.bank, -75, 75) * Math.PI / 180) / Math.max(gr, 30) * 57.3 : 0;
-  cockpit.light(gfx.exposure, U.uSunDir.value, gfx.suns[0], scene.environment, g.quaternion); cockpit.look(-look.yaw, look.pitch, cams.seat, cams.zoom, sway);
+  cockpit.light(gfx.exposure, U.uSunDir.value, gfx.suns[0], scene.environment, g.quaternion); cockpit.look(-look.yaw, look.pitch, cams.seat, cams.zoom, crew.sway);
   cockpit.work(dt); for (const k in swing) swing[k] += (SYS[k] - swing[k]) * (1 - Math.exp(-dt * 4)); cockpit.sync({ ...swing, ias: s.ias * KT, mach: s.mach, alt: s.p[1] * FT, vs, vsf: vs / 60, roll: a.bank, pitch: a.pitch, hdg: a.heading, turn: clamp(turnRate / 3, -2, 2), slip: go ? clamp(-v[0] / gr * 8, -1, 1) : 0, elev: -inp.pitch, ail: inp.roll, rud: inp.yaw, rpm: 700 + 1950 * s.thr, n1: eng.n1, n2: 60 + 0.4 * eng.n1 });
   const [gearT, flapT, spT, trT] = insideT, D = Math.hypot(dx, dz);
   cockpit.page({ speed: s.ias * KT, mach: s.mach, alt: s.p[1] * FT, agl: (s.p[1] - env.height(s.p[0], s.p[2])) * FT, ground: s.wheelsDown, vs, heading: a.heading, pitch: a.pitch, bank: a.bank, g: gz, gs: gr * KT, stall: s.stall > 0.35, x: s.p[0], z: s.p[2], range: SYS.range ? [8, 15, 30, 60][SYS.range] : gr > 90 ? 15 : 8, ap: SYS.text(),
@@ -688,7 +692,7 @@ function drawNow(dt) {
   if (glide) { const e = 1 - Math.exp(-dt * 11), L = ['yaw', 'pitch', 'zoom']; let far = 0; L.forEach((k, i) => { look[k] += (glide[i] - look[k]) * e; far = Math.max(far, Math.abs(glide[i] - look[k])); }); if (far < 0.002) { L.forEach((k, i) => { look[k] = glide[i]; }); glide = null; } }
   cams.update(dt); const tint = !cams.panel; if (g.userData.tint !== tint) { let n = 0; g.traverse(o => { if (o.userData.glass) { o.visible = tint; n++; } }); if (n) g.userData.tint = tint; }      // from the seat, the canopy glass is out of the way
   if (cams.panel) inCockpit(dt, g); if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on');
-  ringing(dt); showTug(); if (home1.on) parade(dt); crew.update(dt); drawOthers(dt); if (dt > 0) { leaks(dt); scraping(); } camera.updateMatrixWorld();
+  ringing(dt); showTug(); if (home1.on) parade(dt); crew.update(dt); if (cams.panel && (crew.sway[0] || crew.sway[1])) cockpit.look(-look.yaw, look.pitch, cams.seat, cams.zoom, crew.sway); drawOthers(dt); if (dt > 0) { leaks(dt); scraping(); } camera.updateMatrixWorld();
   if (dt > 0) { fx.update(dt, s, P, me, rig, camera, env, !cams.inside); } fx.draw(dt, camera);
   va.copy(camera.position).sub(g.position); const cd = va.length(); fwd.set(0, 0, 1).applyQuaternion(g.quaternion); audio.update(s, P, cams.inside, cd > 0.1 ? va.dot(fwd) / cd : 0, cd, dt, { paved: env.paved(s.p[0], s.p[2]), brake: Math.max(inp.brake, inp.pedal), rev: s.rev, run: SYS.run, power: SYS.battery, sys: SYS, flaps: inp.flaps, ap: SYS.ap.on, want: inp.throttle, rain: G.uWet.value > 0.3 ? 0.7 : 0, agl: s.p[1] - env.height(s.p[0], s.p[2]) + (P.wheels[1] ? P.wheels[1].r[1] : 0), kt: s.ias * KT, vr: P.vRotate * KT * 0.96 });
   camera.updateMatrixWorld();
@@ -713,7 +717,7 @@ function autopilot(dt) {
   const o = nav.steer(a); if (o.climb && s.ias < P.vApp * 1.3) o.vs = 9; if (!A.on) { apH = null; return; } holdLevel(dt, { alt: o.alt, v: o.v, vs: o.vs, flare: o.flare, bank: () => o.bank }); if (o.idle) set.throttle(inp.throttle - dt * 0.55 - Math.max(0, dt * 0.4));
 }
 function advance(dt) {
-  if (ride) { rideStep(dt); return; } readControls(dt); if (tug) towing(dt); if (gave) handOver(dt); if (!sim.auto && !(cams.moves && !sticksFly)) autopilot(dt); SYS.tick(dt); left += dt; let n = 0;
+  if (ride) { rideStep(dt); return; } readControls(dt); if (tug) towing(dt); if (gave) handOver(dt); if (!sim.auto && (SYS.ap.on || !(cams.moves && !sticksFly))) autopilot(dt); SYS.tick(dt); left += dt; let n = 0;
   while (left >= STEP && n++ < 20) { for (let i = 0; i < 3; i++) pp[i] = s.p[i]; for (let i = 0; i < 4; i++) pq[i] = s.q[i]; step(s, inp, STEP, env); left -= STEP; }
   if (n >= 20) left = 0; if (net.peers.size) touch(dt);
 }

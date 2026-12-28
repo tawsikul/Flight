@@ -15,7 +15,7 @@ export const GROUPS = [
 ];
 const CAMS = {
   // seat: which chair. zoom: starting zoom. yaw and pitch: where you look first
-  captain: { name: 'Captain', seat: 0, pitch: -0.1 }, first: { name: 'First officer', seat: 1, pitch: -0.1 }, third: { name: 'Back seat', seat: 2, pitch: -0.1 }, fourth: { name: 'Back seat', seat: 3, pitch: -0.1 }, walk: { name: 'On foot', walk: 1 }, instr: { name: 'Instruments', seat: 0, view: 'instr' }, levers: { name: 'Levers', seat: 0, view: 'levers' }, hud: { name: 'HUD', inside: 1, hud: 1 },
+  captain: { name: 'Captain', seat: 0, pitch: -0.1 }, first: { name: 'First officer', seat: 1, pitch: -0.1 }, third: { name: 'Back seat', seat: 2, pitch: -0.1 }, fourth: { name: 'Back seat', seat: 3, pitch: -0.1 }, walk: { name: 'On foot', walk: 1 }, roam: { name: 'In the cockpit', seat: 0, roam: 1, pitch: -0.15 }, instr: { name: 'Instruments', seat: 0, view: 'instr' }, levers: { name: 'Levers', seat: 0, view: 'levers' }, hud: { name: 'HUD', inside: 1, hud: 1 },
   chase: { name: 'Chase', orbit: 1 },
   // az: degrees round from straight behind. el: height angle. d: distance. spin: degrees a second
   locked: { name: 'Locked', orbit: 1, rigid: 1, az: 0, el: 17, d: 1 }, side: { name: 'Side', orbit: 1, az: 90, el: 7, d: 0.95 }, scenic: { name: 'Scenic', orbit: 1, az: 138, el: 11, d: 0.9 },
@@ -138,7 +138,7 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
       const m = (MOUNT[p.id] || MOUNT.c172)[cur]; camera.position.set(m[0], m[1], m[2]).applyQuaternion(qp); camera.position.x += s.p[0]; camera.position.y += s.p[1]; camera.position.z += s.p[2];
       e.set(clamp(m[4] * DEG + look.pitch, -1.5, 1.5), -m[3] * DEG - look.yaw, 0); camera.quaternion.copy(qp).multiply(q2.setFromEuler(e)); setFov(zoomed(62, zoom));
     } else {                      // in a seat, or the head-up display
-      const sa = c.seat ? seatsOf()[c.seat].at : [0, 0, 0], eye = rot(s.q, [p.eye[0] + sa[0], p.eye[1] + sa[1], p.eye[2] + sa[2]]); camera.position.set(s.p[0] + eye[0], s.p[1] + eye[1], s.p[2] + eye[2]);
+      const sa = seatsOf()[api.seat].at, sw = api.sway, eye = rot(s.q, [p.eye[0] + sa[0] + sw[0], p.eye[1] + sa[1] + sw[1], p.eye[2] + sa[2] + sw[2]]); camera.position.set(s.p[0] + eye[0], s.p[1] + eye[1], s.p[2] + eye[2]);
       e.set(look.pitch, -look.yaw, 0); camera.quaternion.copy(qp).multiply(q2.setFromEuler(e)); setFov(zoomed(62, zoom)); near = 0.2;
     }
     // start drawing a little further from the eye when nothing is close: far hills and shores then stop flickering
@@ -147,7 +147,8 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
     fresh = false;
   }
 
-  return {
+  const api = {
+    sway: [0, 0, 0], leanSeat: 0,      // how far the head is from the seat's eye point; which seat you lean from
     shift(move) { for (const v of [spot, ...(cur === 'drone' ? [] : [fly.p]), camera.position]) { const [x, z] = move(v.x, v.z); v.x = x; v.z = z; } },      // the middle of the real map has moved
     CAMS, set, update, pad, all, film,
     next(d = 1) { const a = all(), i = a.indexOf(id); set(a[(i + d + a.length) % a.length]); },
@@ -155,6 +156,7 @@ export function makeCameras({ camera, look, s, env, plane, camDist, rot, crowd =
     // after a restart: point the same way as the plane and jump there at once
     reset() { const f = rot(s.q, [0, 0, -1]); camDir.set(f[0], 0, f[2]).normalize(); fresh = true; spotSet = false; if (!has(id)) set('captain'); if (cur === 'free') { fly.p.set(s.p[0] - f[0] * camDist(), s.p[1] + camDist() * 0.3, s.p[2] - f[2] * camDist()); fly.yaw = Math.atan2(-f[0], -f[2]); fly.pitch = -0.18; } },
     get id() { return id; }, get shown() { return cur; }, get name() { return nameOf(id); }, nameOf, walker(fn) { onFoot = fn; }, get walk() { return !!C().walk; }, get fresh() { return fresh; }, get zoom() { return zoom; }, get fov() { return fov; },
-    get panel() { return C().seat !== undefined; }, get seat() { return C().seat || 0; }, get part() { return C().view; }, get mounted() { return !!C().mount || !!C().free; }, get inside() { return C().seat !== undefined || !!C().inside; }, get hud() { return !!C().hud; }, get moves() { return !!C().free || !!C().walk; },
+    get panel() { return C().seat !== undefined; }, get seat() { return C().roam ? api.leanSeat : C().seat || 0; }, get part() { return C().view; }, get mounted() { return !!C().mount || !!C().free; }, get inside() { return C().seat !== undefined || !!C().inside; }, get hud() { return !!C().hud; }, get roam() { return !!C().roam; }, get moves() { return !!C().free || !!C().walk || !!C().roam; },
   };
+  return api;
 }
