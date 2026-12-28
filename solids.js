@@ -17,11 +17,11 @@ export function matOf(k) {
   if (mats[k]) return mats[k]; if (std[k]) return (mats[k] = new THREE.MeshStandardMaterial({ vertexColors: true, ...std[k] })); if (k === 'pane') return (mats[k] = new THREE.MeshStandardMaterial({ color: 0x1c2a30, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide }));
   const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: k === 'lamp' ? THREE.DoubleSide : THREE.FrontSide }); m.fog = false; m.userData.own = true;
   return (mats[k] = mod(m, 'room-' + k, sh => {
-    Object.assign(sh.uniforms, ROOM); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 kO,kW,kM;').replace('#include <begin_vertex>', '#include <begin_vertex>\nkO=position;kM=normal;kW=(modelMatrix*vec4(position,1.)).xyz;');
+    Object.assign(sh.uniforms, ROOM); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 kO,kW,kM;').replace('#include <begin_vertex>', '#include <begin_vertex>\nkO=position;kM=normal;\n#ifdef USE_INSTANCING\nkW=(modelMatrix*(instanceMatrix*vec4(position,1.))).xyz;\n#else\nkW=(modelMatrix*vec4(position,1.)).xyz;\n#endif\n');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + ROOMFRAG(k)).replace('#include <opaque_fragment>', k === 'lamp' ? 'gl_FragColor=vec4(diffuseColor.rgb*(1.6*uLit+.06)*uEx+diffuseColor.rgb*uOut*.12,1.);' : `
       vec3 p=kO,c=diffuseColor.rgb,n=normalize(kM);float gl=0.,dist=length(kW-cameraPosition),fa=clamp(1.-dist/5.,0.,1.);${GRAIN[k] || ''}
       float up=n.y,l=.62+.30*up+.10*abs(n.x);vec3 v=normalize(kW-cameraPosition),r=reflect(v,n);float sheen=gl*smoothstep(.55,1.,r.y)*.22*(.3+.7*pow(1.-abs(dot(v,n)),2.));
-      gl_FragColor=vec4((c*l+sheen)*(uLit*.62+.02)*uEx+c*uOut*(.34+.2*abs(n.x)),1.);`);
+      gl_FragColor=vec4((c*l*vec3(1.,.985,.96)+sheen)*(uLit*.62+.02)*uEx+c*mix(vec3(dot(uOut,vec3(.3,.6,.1))),uOut,.3)*(.11+.08*abs(n.x)),1.);`);
   }));
 }
 const col = new THREE.Color(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), p0 = new THREE.Vector3(), s0 = new THREE.Vector3(1, 1, 1), n0 = new THREE.Vector3(), N3 = new THREE.Matrix3();
@@ -33,7 +33,7 @@ export function makeSolid() {
     push(x = 0, y = 0, z = 0, r) { put(x, y, z, r); at.push(top().clone().multiply(M)); return api; }, pop() { at.pop(); return api; },
     box(k, c, w, h, d, x, y, z, r) { put(x, y, z, r); return add(new THREE.BoxGeometry(w, h, d), k, c); },
     // a box with soft edges, for seats and cushions
-    soft(k, c, w, h, d, x, y, z, r, e = 0.03) { put(x, y, z, r); const g = new THREE.BoxGeometry(w, h, d, 4, 4, 4), p = g.attributes.position, n = g.attributes.normal, H = [w / 2, h / 2, d / 2]; e = Math.min(e, ...H); for (let i = 0; i < p.count; i++) { const q = [p.getX(i), p.getY(i), p.getZ(i)], b = q.map((v, j) => { const u = Math.abs(v) / H[j]; return Math.sign(v) * (u > 0.9 ? H[j] - e : u > 0.4 ? (H[j] - e) : 0); }), o = q.map((v, j) => (Math.abs(Math.abs(v) - H[j]) < 1e-6 ? Math.sign(v) : 0)), l = Math.hypot(...o) || 1; for (let j = 0; j < 3; j++) q[j] = b[j] + o[j] / l * e; p.setXYZ(i, ...q); n.setXYZ(i, o[0] / l, o[1] / l, o[2] / l); } return add(g, k, c); },
+    soft(k, c, w, h, d, x, y, z, r, e = 0.03) { put(x, y, z, r); const g = new THREE.BoxGeometry(w, h, d, 3, 3, 3), p = g.attributes.position, n = g.attributes.normal, H = [w / 2, h / 2, d / 2]; e = Math.min(e, ...H); for (let i = 0; i < p.count; i++) { const q = [p.getX(i), p.getY(i), p.getZ(i)], b = q.map((v, j) => { const u = Math.abs(v) / H[j]; return Math.sign(v) * (u > 0.9 ? H[j] - e : u > 0.2 ? (H[j] - e) : 0); }), o = q.map((v, j) => (Math.abs(Math.abs(v) - H[j]) < 1e-6 ? Math.sign(v) : 0)), l = Math.hypot(...o) || 1; for (let j = 0; j < 3; j++) q[j] = b[j] + o[j] / l * e; p.setXYZ(i, ...q); n.setXYZ(i, o[0] / l, o[1] / l, o[2] / l); } return add(g, k, c); },
     tube(k, c, r1, r2, h, x, y, z, r, n = 14) { put(x, y, z, r); return add(new THREE.CylinderGeometry(r1, r2, h, n), k, c); },
     ball(k, c, r, x, y, z, sy = 1) { put(x, y, z); M.scale(n0.set(1, sy, 1)); return add(new THREE.SphereGeometry(r, 14, 10), k, c); },
     // a plate through four corners, seen from the side where they run anticlockwise

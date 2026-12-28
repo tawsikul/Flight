@@ -70,6 +70,7 @@ function terminal(len) {                      // a long glass hall with a floati
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,.5,fr);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=mix(metalness,.3,fr);')
       .replace('#include <emissivemap_fragment>', 'float nightK=1.-smoothstep(.0,1.6,dot(uSunE,vec3(.33)));vec2 id=floor(q/vec2(3.,3.4));float on=step(.3,fract(sin(dot(id,vec2(12.9,78.2)))*43758.5));totalEmissiveRadiance+=vec3(1.,.72,.42)*nightK*(1.-fr)*(.10+.16*on);');
   });
+  for (const m of [wall, roof, dark, glass]) m.userData.hall = true;      // the outside of the hall, put away while you walk inside it
   const box = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
   box(len, 13.6, 34, 0, 6.8, 0, glass); box(len + 0.6, 1.1, 34.6, 0, 0.55, 0, wall); box(len + 0.4, 0.8, 34.4, 0, 6.9, 0, wall);
   box(len + 14, 1.1, 48, 0, 15, 0, roof); box(len + 14.4, 0.5, 48.4, 0, 14.3, 0, dark); box(len * 0.7, 3.2, 12, 0, 17, 0, wall); box(len * 0.7 + 1, 0.4, 13, 0, 18.7, 0, roof);
@@ -131,7 +132,7 @@ export async function makeAirports(gfx) {
       for (const al of [-1750, -900, 0, 900, 1750]) { line(al, 100, 0.35, 200); line(al, 52, 26, 0.35); line(al, 53.2, 26, 0.35); for (let i = 0; i < 9; i++) line(al - 12 + i * 3, 54.6, 1.5, 0.35); }
       line(300, 262, 800, 0.35); for (let i = 0; i < 7; i++) { const al = -30 + i * 110; line(al, 326, 0.35, 128); line(al, 388, 6, 0.5, white); line(al + 52, 345, 0.25, 130, red); }
       const T = terminal(560); T.rotation.y = Math.PI / 2; T.position.set(458, 0, -300); g.add(T);
-      put('tower', -190, 452, 0, 3.1, 1.5); put('radar2', -330, 470); put('radar', -400, 455); put('fire', -210, 402, 200); put('crash', -224, 404, 200); put('fire', -238, 402, 190); put('hangB', -225, 440, 90);
+      put('radar2', -330, 470); put('radar', -400, 455); put('fire', -210, 402, 200); put('crash', -224, 404, 200); put('fire', -238, 402, 190); put('hangB', -225, 440, 90);
       for (let i = 0; i < 6; i++) put('hangA', -1470 + i * 62, 356, 90, 0.9, 1.6); put('hall', -640, 432, 90, 5); put('hangD', -480, 420, 0, 0, 1.4);
       put('tank', -760, 440); put('tank', -790, 440); put('tank', -760, 470); put('tank', -790, 470); put('fuel', -1090, 350, 90, 1); put('water', -1060, 420, 0, 0.4); put('tee', -1300, 422, 90, 3.2);
       for (let i = 0; i < 6; i++) { const al = 0 + i * 110; put('gpu', al - 14, 362, 30 + i * 47); put(i % 2 ? 'bags' : 'bowser', al + 26, 356, 90 + i * 31, i % 2 ? -1.6 : 0); if (i % 3 === 0) put('tug', al - 26, 344, 80); }
@@ -159,7 +160,7 @@ export async function makeAirports(gfx) {
     for (let al = -half; al <= half; al += 60) for (const s of [-1, 1]) L(al, s * (a.wid / 2 + 1), 0.35, W, 1);
     for (let i = -8; i <= 8; i++) for (const e of [-1, 1]) L(e * half, i * a.wid / 17, 0.3, Gn, 1.2, 0, e), L(e * (half - 1), i * a.wid / 17, 0.3, Rd, 1, 0, -e);
     if (!ai) { for (const e of [-1, 1]) for (let d = 60; d <= 900; d += 30) for (let i = -2; i <= 2; i++) L(e * (half + d), i * 1.2, 0.6, [1, 0.95, 0.85], 1.8, 0, e); for (const e of [-1, 1]) for (let i = -6; i <= 6; i++) if (Math.abs(i) > 2) L(e * (half + 300), i * 2.6, 0.6, [1, 0.95, 0.85], 1.8, 0, e);
-      for (let al = -half; al <= half; al += 40) for (const s of [-1, 1]) L(al, 200 + s * 14, 0.35, Bl, 0.5); for (let i = 0; i < 8; i++) L(-90 + i * 112, 416, 29, [1, 0.8, 0.5], 9); L(-190, 452, 33, Rd, 3); }
+      for (let al = -half; al <= half; al += 40) for (const s of [-1, 1]) L(al, 200 + s * 14, 0.35, Bl, 0.5); for (let i = 0; i < 8; i++) L(-90 + i * 112, 416, 29, [1, 0.8, 0.5], 9); }
     for (const e of [-1, 1]) for (let i = 0; i < 4; i++) L(e * (half - (ai ? 120 : 330)), -e * (a.wid / 2 + 15 + i * 9), 0.8, [1, 1, 1], 3, (3.5 - i / 3) * DEG, e);
   });
   fuse(groups, scene);
@@ -167,7 +168,8 @@ export async function makeAirports(gfx) {
   const n = pts.length, P = new Float32Array(n * 3), C = new Float32Array(n * 4), D = new Float32Array(n * 3); pts.forEach((p, i) => { P.set([p[0], p[1], p[2]], i * 3); C.set([...p[3], p[4]], i * 4); D.set([p[5], p[6], p[7]], i * 3); });
   const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(P, 3)); b.setAttribute('c', new THREE.BufferAttribute(C, 4)); b.setAttribute('d', new THREE.BufferAttribute(D, 3));
   const lamps = lampSet(new THREE.Points(b, lampSkin()), pts), real = makeFixtures(scene); lamps.frustumCulled = false; lamps.renderOrder = 9; scene.add(lamps); let away = false;
-  return { groups, lamps, show(v) { away = !v; lamps.visible = v; groups.forEach(g => { g.visible = v; }); scene.children.forEach(o => { if (o.name === 'port') o.visible = v; }); },
+  const shell = []; scene.traverse(o => { if (o.isMesh && o.material.userData && o.material.userData.hall) shell.push(o); });
+  return { groups, lamps, shell, show(v) { away = !v; lamps.visible = v; groups.forEach(g => { g.visible = v; }); scene.children.forEach(o => { if (o.name === 'port') o.visible = v; }); }, get away() { return away; },
     update(cam) { if (!away) groups.forEach((g, i) => { g.visible = Math.hypot(cam.position.x - AIRPORTS[i].x, cam.position.z - AIRPORTS[i].z) < 16000; }); lamps.material.uniforms.uH.value = gfx.renderer.domElement.height * gfx.scale / (2 * Math.tan(cam.fov * DEG / 2)); const e = G.uSunE.value; const dark = lamps.material.uniforms.uDark.value = 1 - Math.min(1, (e.r + e.g + e.b) / 5); real.update(cam, dark, false); } };
 }
 

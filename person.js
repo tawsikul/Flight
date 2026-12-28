@@ -133,7 +133,7 @@ export function makePerson({ outfit = 'ga', skin = 'a' } = {}) {
   };
   // where the eyes are when sitting with this lean and looking ahead: the seat is measured from there
   const sitEye = V(); function settle(lean) { P.hips.copy(R.hips); Q.hips.setFromEuler(e.set(lean + 0.10, 0, 0)); child('spine', 'hips'); Q.spine.setFromEuler(e.set(lean, 0, 0)); child('chest', 'spine'); Q.chest.setFromEuler(e.set(lean - 0.05, 0, 0)); child('neck', 'chest'); Q.neck.setFromEuler(e.set(lean * 0.4, 0, 0)); child('head', 'neck'); sitEye.set(0, 0.034, -0.126).add(P.head); }
-  api.sitEye = sitEye;
+  api.sitEye = sitEye; api.hand = f => (B ? { bone: B['hand' + f], d: F[f].d, palm: F[f].palm, across: F[f].across } : null);
   api.eye = out => (B ? out.set(0, 0.034, -0.126).applyQuaternion(Q.head).add(P.head) : out.set(0, 1.6, -0.1));
   // looking out of your own eyes, the head is not drawn but still throws its shadow
   const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }); let own = false;

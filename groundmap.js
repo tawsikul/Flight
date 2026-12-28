@@ -58,7 +58,7 @@ export function makeGroundMap(x) {
   }
   // ---- the big one ----
   const box = x.box, cv = el('canvas'), g = cv.getContext('2d'), bar = el('div', '', 'tp'), title = el('b', ''), foot = el('div', '', 'ft'), note = el('p', ''); let open = '', V = { x: 0, z: 0, k: 1, turn: 0 }, G = null, raf = 0; const mk = (t, f, c) => { const b = el('button', t, c); b.onclick = f; return b; };
-  const bMini = mk('', () => { set(!on); names(); }), bWorld = mk('World map', () => { close(); x.onWorld(); }), bMe = mk('Where am I', () => { const m = x.me(); V.x = m.x; V.z = m.z; V.k = 0.5; }), bX = mk('Close', () => close()); bar.append(title, bMini, bMe, bWorld, bX);
+  const bMini = mk('', () => { set(!on); names(); }), bWorld = mk('World map', () => { close(); x.onWorld(); }), bMe = mk('Where am I', () => { const m = x.me(); V.x = m.x; V.z = m.z; V.k = 0.5; }), bX = mk('Close', () => close()); const spots = el('span', '', 'wk'); bar.append(title, spots, bMini, bMe, bWorld, bX);
   const bGo = mk('Push back', () => send(), 'big'), bL = mk('\u21ba', () => spin(-15)), bR = mk('\u21bb', () => spin(15)), bQ = mk('Straight back', () => { close(); x.quick(); }); bL.setAttribute('aria-label', 'Turn left'); bR.setAttribute('aria-label', 'Turn right'); foot.append(note, bL, bR, bQ, bGo); box.append(cv, bar, foot);
   const names = () => { bMini.textContent = on ? 'Small map: on' : 'Small map: off'; };
   function set(v) { on = v; x.save(v); if (!v) mini.hidden = true; }
@@ -77,7 +77,7 @@ export function makeGroundMap(x) {
     paint(g, S, H, V, shapes(), D);
   }
   const world = (u, w) => { const r = cv.getBoundingClientRect(); return [V.x + (u - r.left - r.width / 2) / V.k, V.z + (w - r.top - r.height / 2) / V.k]; };
-  function show(mode = 'map') { open = mode; box.className = 'on ' + mode; const m = x.me(), f = x.foot(); V = { x: f ? f[0] : m.x, z: f ? f[1] : m.z, k: 0.5, turn: 0 }; names(); foot.hidden = mode !== 'push'; bWorld.hidden = mode === 'push' || !x.world(); title.textContent = mode === 'push' ? 'Push back plan' : 'Airport map';
+  function show(mode = 'map') { open = mode; box.className = 'on ' + mode; const m = x.me(), f = x.foot(); V = { x: f ? f[0] : m.x, z: f ? f[1] : m.z, k: 0.5, turn: 0 }; names(); foot.hidden = mode !== 'push'; bWorld.hidden = mode === 'push' || !x.world(); title.textContent = mode === 'push' ? 'Push back plan' : 'Airport map'; spots.textContent = ''; if (mode !== 'push') for (const [t, f] of x.places()) spots.append(mk('Walk to: ' + t, () => { close(); x.walkTo(f); }));
     if (mode === 'push') { const w = x.guess(); G = { x: w[0], z: w[1], h: w[2] }; V.x = (m.x + G.x) / 2; V.z = (m.z + G.z) / 2; const S = Math.min(cv.clientWidth, cv.clientHeight - 120) || 500; V.k = clamp(S / (Math.hypot(G.x - m.x, G.z - m.z) + m.P.length * 2.2), 0.4, 6); } else if (m.air) V.k = 0.05; cancelAnimationFrame(raf); draw(); }
   function close() { open = ''; box.className = ''; cancelAnimationFrame(raf); }
   // fingers: one moves the map or the outline, two zoom, and turn the outline in the plan
@@ -88,5 +88,5 @@ export function makeGroundMap(x) {
     if (grab === 'plane') { G.x += dx / V.k; G.z += dy / V.k; } else if (grab === 'turn') { const [a, b] = world(e.clientX, e.clientY); G.h = Math.atan2(a - G.x, -(b - G.z)); } else if (grab) { V.x -= dx / V.k; V.z -= dy / V.k; } };
   const up = e => { if (!F.delete(e.pointerId)) return; if (F.size < 2) two = null; if (!F.size) grab = null; else grab = 'map'; }; cv.onpointerup = cv.onpointercancel = up;
   cv.addEventListener('wheel', e => { e.preventDefault(); const [a, b] = world(e.clientX, e.clientY); V.k = clamp(V.k * Math.exp(-e.deltaY * 0.0016), 0.004, 14); const [c, d] = world(e.clientX, e.clientY); V.x += a - c; V.z += b - d; }, { passive: false }); mini.onclick = () => show('map');
-  return { small, show, close, set, curve, get on() { return on; }, get open() { return open; }, get ghost() { return G; }, set ghost(v) { G = v; }, send, draw() { const o = open; if (o) { cancelAnimationFrame(raf); draw(); } } };
+  return { small, show, close, set, curve, paint(g2, S, H, v) { const D = live(); D.size = 15; paint(g2, S, H, v, shapes(), D); }, get on() { return on; }, get open() { return open; }, get ghost() { return G; }, set ghost(v) { G = v; }, send, draw() { const o = open; if (o) { cancelAnimationFrame(raf); draw(); } } };
 }

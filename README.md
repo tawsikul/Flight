@@ -9,6 +9,10 @@ Play it: https://tawsikul.github.io/Flight/
 - Start at a parking stand, push back, start the engines and follow the green line to the runway. Or start on the runway, on the approach, or just before landing.
 - An autopilot that holds speed, heading and height, flies a route (NAV, VNAV), catches the runway beams (LOC, APP) and lands an airliner by itself.
 - A co-pilot that tells you the next step, calls out speeds and heights, and shows you how to undo a wrong switch. It never blocks you.
+- Airliners with a flight computer (MCDU) that is linked to the route buttons, and a passenger cabin you can walk through. The front door opens on to the stairs or the jet bridge.
+- An airport to walk in: a departure hall with shops, coffee and food counters, a control tower with real stairs, a wash bay, and a small map and a full map.
+- Things to drive: the push-back tug, the passenger stairs and the jet bridge. A push-back plan lets you place the plane where the tug should leave it.
+- A radio with ready-made calls and spoken answers. A friend can work in the tower, with ready calls or with their own voice.
 - Fly with friends: open the Friends menu and send them your link. You can sit in the same plane and hand over the controls.
 - The real Earth: open the Map, pick any of 11,000 airports, and fly over real ground, roads, houses and runways in the weather that is there right now. Only the part around you is loaded. The first island works without internet.
 

@@ -174,7 +174,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     camera.updateProjectionMatrix();
   }
   const api = {
-    E, built, blocks, get on() { return on; }, get here() { return here; }, get at() { return on ? [A.lat, A.lon] : [0, 0]; }, get spot() { return on ? [latOf(E.mY(s.p[2])), lonOf(E.mX(s.p[0]))] : null; }, home: () => away(false),
+    E, built, blocks, houses(v) { wall.visible = v; }, get on() { return on; }, get here() { return here; }, get at() { return on ? [A.lat, A.lon] : [0, 0]; }, get spot() { return on ? [latOf(E.mY(s.p[2])), lonOf(E.mX(s.p[0]))] : null; }, home: () => away(false),
     // fetch everything for one airport and settle there. tell(0..1) reports how far along it is
     async go(p, tell = () => {}) {
       if (busy) return false; busy = true; try {

@@ -16,7 +16,7 @@ export function makeRadio({ audio, show, send }) {
   const words = (keys, voice) => { let o = '', dig = ''; const flush = () => { if (dig) { o += ' ' + dig; dig = ''; } }; for (const k of keys.split(' ')) { if (/^[de]\d$/.test(k)) { dig += k[1]; continue; } if (dig && /^(left|right|centre)$/.test(k)) { dig += k[0].toUpperCase(); if (k === 'centre') dig = dig.slice(0, -1) + 'C'; continue; } flush(); const t = /^c[se]-/.test(k) ? (SIGNS[k.slice(3)] || '') + (k[1] === 's' ? ',' : '.') : ((voice[0] === 'p' && PTEXT[k]) || TEXT[k] || ''); o += ' ' + t; } flush(); return o.trim().replace(/ ([,.])/g, '$1').replace(/(\d[LRC]?) (?=[A-Z])/g, '$1. ').replace(/(runway \d+[LRC]?) (?=[a-z])/gi, '$1, ').replace(/(Skyliner|Falcon|Raptor|Lightning) (\d+)\. /g, '$1 $2 ').replace(/(\d[LRC]?\.) (Skyliner|Falcon|Raptor|Lightning|Foxtrot)/g, (m, a, b) => a.slice(0, -1) + ', ' + b).replace(/(^|\. )([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/(\d)$/, '$1.'); };
   // one message. voice: whose voice, keys: the clips. who: what to show in front of it. Gives how long it lasts
   function play(voice, keys, who) {
-    show((who ? who + ': ' : '') + words(keys, voice)); heard.push([voice, keys]); if (heard.length > 60) heard.shift(); const c = audio.ctx; if (!c || !T || !B[voice]) { load(); return 2.4; } if (!chain) chain = wires();
+    show((who ? who + ': ' : '') + words(keys, voice)); heard.push([voice, keys]); if (heard.length > 60) heard.shift(); const c = audio.ctx; if (!c || !T || !B[voice] || c.state !== 'running') { load(); return 2.4; } if (!chain) chain = wires();
     let t = Math.max(c.currentTime + 0.05, end + 0.35); const t0 = t; t += 0.09; for (const k of keys.split(' ')) { const q = T[voice][k]; if (!q) continue; const s = c.createBufferSource(); s.buffer = B[voice]; s.connect(chain); s.start(t, q[0], q[1]); t += q[1] - (/^d\d$/.test(k) ? 0.07 : 0.015); } burst(t0, t - t0 + 0.05, 0.022); burst(t + 0.05, 0.085, 0.16); end = t + 0.14; return end - c.currentTime;
   }
   // ---- live voice of a friend, or mine to them ----
@@ -27,7 +27,7 @@ export function makeRadio({ audio, show, send }) {
     if (!on) { if (mic) mic.enabled = false; return true; } if (!sky || !sky.canTalk) { show('Your own voice needs a straight line to a friend. Use the ready calls'); return false; }
     if (!mic) { try { const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); mic = st.getAudioTracks()[0]; sky.voice(mic); } catch (e) { show('The microphone is not allowed. You can switch it on in the browser settings'); return false; } } mic.enabled = true; return true;
   }
-  return { load, play, words, heard, talk, onVoice, plug, get ready() { return !!T; }, get busy() { return audio.ctx ? Math.max(0, end - audio.ctx.currentTime) : 0; }, stop() { if (mic) { mic.stop(); mic = null; } } };
+  return { load, play, words, heard, talk, onVoice, plug, get ready() { return !!T; }, get busy() { return audio.ctx && audio.ctx.state === 'running' ? Math.max(0, end - audio.ctx.currentTime) : 0; }, stop() { if (mic) { mic.stop(); mic = null; } } };
 }
 // what each clip says, for the line of text
 const PTEXT = { air: 'airborne.', vac: 'runway vacated.', stop: 'stopping.' };
