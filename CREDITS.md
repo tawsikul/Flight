@@ -14,7 +14,7 @@ Parts of this game come from open projects. Each keeps its own licence.
 - Trees: the branches, leaf clusters and far pictures were rebuilt here from trees grown with EZ-Tree by Daniel Greenheck, MIT. https://github.com/dgreenheck/ez-tree
 - 3D drawing: three.js, MIT. https://github.com/mrdoob/three.js
 
-The models were converted for the web: joined, thinned, resized and given baked shade. The converted files (in `m/` and `w/`) are shared under the same licences as their sources. GPL-2.0 text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+The models were converted for the web: joined, thinned, resized, cleaned up (loose doors, gaps and upside-down pictures put right) and given baked shade. The converted files (in `m/` and `w/`) are shared under the same licences as their sources. GPL-2.0 text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
 - Rain and thunder: recordings from the F-16 project above (GPL-2.0), cut and levelled for this game
 - Pilots: body, face, hair, clothes and shoes from the MakeHuman project's asset packs, CC0-1.0 (http://www.makehumancommunity.org), read from the data files of the npm package ara3d-data. The flight suit, captain's uniform, helmet, headset, skeleton and movement were made for this game
 - Engines of the 777 and the thrust reverser: recordings from the FlightGear Boeing 777 (https://github.com/D-FGFS/777, by Syd Adams, Justin Smithies and others), part of FlightGear under GPL-2.0, made into loops and levelled for this game
