@@ -48,7 +48,7 @@ const RAW = {
     reverse: 0.38, wheelbase: 31.22, track: 10.97, gearH: 5.5, noseShare: 0.08, tailStrike: 9.5, xwind: 38, crashVz: 4.5, steer: 55, steerV: 8,
     flaps: [['Up', 0], ['1', 0.15], ['5', 0.3], ['15', 0.5], ['20', 0.62], ['25', 0.82], ['30', 1]], takeoffFlap: 3, CDflap: 0.075, CDgear: 0.018,
     spoilers: true, mcrit: 0.87, kwave: 0.25,
-    eye: [-0.53, 0.45, -29.6], wingY: -1.5, dihedral: 6,
+    eye: [-0.53, 1.10, -31.55], wingY: -1.5, dihedral: 6,
   },
   a388: {
     name: 'Airbus A380-800', short: 'A380', kind: 'airliner', note: 'The heaviest. Four engines, huge wing, lands slowly for its size.',
@@ -62,7 +62,7 @@ const RAW = {
     reverse: 0.24, wheelbase: 31.9, track: 12.46, gearH: 6.3, noseShare: 0.08, tailStrike: 12, xwind: 35, crashVz: 4.5, steer: 55, steerV: 8,
     flaps: [['0', 0], ['1', 0.3], ['2', 0.55], ['3', 0.78], ['Full', 1]], takeoffFlap: 2, CDflap: 0.075, CDgear: 0.018,
     spoilers: true, mcrit: 0.88, kwave: 0.25,
-    eye: [-0.6, 0.9, -30.6], wingY: -1.9, dihedral: 5.6,
+    eye: [-0.55, 0.98, -28.62], wingY: -1.9, dihedral: 5.6,
   },
   a359: {
     name: 'Airbus A350-900', short: 'A350', kind: 'airliner', note: 'Modern heavy twin. Smooth fly-by-wire, cannot be stalled.',
@@ -76,7 +76,7 @@ const RAW = {
     reverse: 0.38, wheelbase: 28.66, track: 10.6, gearH: 5.2, noseShare: 0.08, tailStrike: 11, xwind: 40, crashVz: 4.5, steer: 55, steerV: 8,
     flaps: [['0', 0], ['1', 0.3], ['2', 0.55], ['3', 0.78], ['Full', 1]], takeoffFlap: 2, CDflap: 0.075, CDgear: 0.018,
     spoilers: true, mcrit: 0.88, kwave: 0.43,
-    eye: [-0.55, 0.5, -27.9], wingY: -1.5, dihedral: 6,
+    pitK: 0.80, eye: [-0.54, 1.46, -28.28], wingY: -1.5, dihedral: 6,
   },
   f16: {
     name: 'F-16C Fighting Falcon', short: 'F-16', kind: 'fighter', note: 'Light fighter. Rolls almost instantly, pulls 9 g, afterburner above 85% power.',
@@ -88,6 +88,7 @@ const RAW = {
     gyr: [0.23, 0.38, 0.52],
     wheelbase: 4.0, track: 2.36, gearH: 1.75, noseShare: 0.1, tailStrike: 14, xwind: 25, crashVz: 5.5, steer: 32, steerV: 12,
     autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
+    chute: { CdA: 15, vmax: 101, at: [0, 0.93, 5.5] },      // brake parachute, about 7 m across. Above roughly 195 knots it tears off
     spoilers: true, mcrit: 0.92, kwave: 0.041, machMax: 2.0, fins: 1,
     eye: [0, 1.046, -4.266], wingY: 0, dihedral: 0,
   },

@@ -1,11 +1,12 @@
 // The game: draws the world, reads the controls, runs the flight model,
 // shows the instruments and the other players.
+import { makeChute } from './chute.js';
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { step, spawn, newState, attitude, rot, rotInv, air, REV_OFF } from './phys.js';
 import { PLANES, PLANE_IDS } from './planes.js';
 import { AIRPORTS, land, env } from './world.js';
 import { makeTerrain, G } from './terrain.js';
-import { makeAirports, makeTrees } from './scenery.js';
+import { makeAirports, makeTrees, stir } from './scenery.js';
 import { makeSystems } from './systems.js';
 import { createView, LEVELS, TIMES, U } from './gfx.js';
 import { makePlane, setAniso, setSmall, loadModel } from './models.js';
@@ -74,7 +75,7 @@ let P = PLANES[store.get('plane', 'c172')] || PLANES.c172;
 const s = newState(P);
 let me = makePlane(P), rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group);
 // everything the pilot sets. The buttons, the keyboard and the cockpit levers all change these.
-const inp = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: 1, flaps: 0, gear: 1, spoilers: 0, trim: 0, rev: 0, pedal: 0 };
+const inp = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: 1, flaps: 0, gear: 1, spoilers: 0, trim: 0, rev: 0, chute: 0, pedal: 0 };
 const look = { yaw: 0, pitch: 0, zoom: 1 };
 
 
@@ -98,20 +99,20 @@ function start(inAir, saved, onFoot) {
   const a = port0(), E = startEnd(a); began = inAir; stand = null; if (inAir === 'stand') { stand = ways.pick(a, P, (x, z) => !taken(x, z, P.span / 2 + 35)); if (!stand) inAir = began = false; }
   SYS.fresh(!!stand); calls.reset(); offPower = false; rolling = false; tug = null; bound = null; pushed = rolled = wentUp = after = flown0 = false; upT = flapT = still = 0; flapWas = 0; oops = {}; ways.hide(); if (guide) guide.reset(); if (crew && !onFoot) crew.reset(); if (bump) bump.rest(); nav.go(trip2 && (inAir === 'stand' || !inAir) && !!trip2.p === globe.on ? trip2 : null);
   if (stand) {
-    spawn(s, P, stand.x, stand.z, stand.hdg, env); s.run = 0; Object.assign(inp, { rev: 0, pedal: 0, throttle: 0, flaps: 0, gear: 1, spoilers: 0, brake: 1, trim: 0 }); taxiTo(E); inAir = false;
+    spawn(s, P, stand.x, stand.z, stand.hdg, env); s.run = 0; Object.assign(inp, { rev: 0, chute: 0, pedal: 0, throttle: 0, flaps: 0, gear: 1, spoilers: 0, brake: 1, trim: 0 }); taxiTo(E); inAir = false;
   } else if (inAir === 'far') {
     // off to one side of the line, level, wheels up, with the autopilot flying
     const [t, v, kt, i] = { prop: [7200, 1500, 100, 0], airliner: [23000, 5200, 215, 2], fighter: [19000, 5000, 270, 0] }[P.kind], x = E.x - E.dx * t - E.dz * v, z = E.z - E.dz * t + E.dx * v, D = { prop: 4600, airliner: 15000, fighter: 13000 }[P.kind]; let top = 0; for (let k = 0; k <= 12; k++) top = Math.max(top, env.height(x + (E.x - x) * k / 14, z + (E.z - z) * k / 14)); const alt = Math.max(E.elev[E.e] + D * 0.0524 * 0.9, top + (P.kind === 'prop' ? 200 : 320)), hdg = (E.hdg - 32 + 360) % 360;
-    spawn(s, P, x, z, hdg, env, alt - env.height(x, z), kt / KT, { prop: 0.5, airliner: 0.3, fighter: 0.12 }[P.kind], P.autoFlap ? 0 : P.flaps[i][1]); Object.assign(inp, { rev: 0, pedal: 0, throttle: s.thr, flaps: i, gear: P.fixedGear ? 1 : 0, spoilers: 0, brake: 0, trim: P.fbw ? 0 : -0.1 }); if (!P.fixedGear) s.gear = 0;
+    spawn(s, P, x, z, hdg, env, alt - env.height(x, z), kt / KT, { prop: 0.5, airliner: 0.3, fighter: 0.12 }[P.kind], P.autoFlap ? 0 : P.flaps[i][1]); Object.assign(inp, { rev: 0, chute: 0, pedal: 0, throttle: s.thr, flaps: i, gear: P.fixedGear ? 1 : 0, spoilers: 0, brake: 0, trim: P.fbw ? 0 : -0.1 }); if (!P.fixedGear) s.gear = 0;
     nav.go(a.real ? { p: a.real.p } : { i: AIRPORTS.indexOf(a) }, E.name); SYS.engage(true); SYS.ap.tHdg = Math.round(hdg) % 360; SYS.ap.tAlt = Math.round(alt * FT / 100) * 100; SYS.ap.tSpd = Math.round(kt / 5) * 5;
   } else if (inAir) {
     const out = Math.max(2600, P.vApp * 70), p = { x: E.x - E.dx * out, z: E.z - E.dz * out, hdg: E.hdg };
     spawn(s, P, p.x, p.z, p.hdg, env, a.real ? Math.max(110, E.elev[E.e] + out * 0.0524 - env.height(p.x, p.z)) : Math.max(140, out * 0.0524), P.vApp * 1.03, { prop: 0.45, airliner: 0.27, fighter: 0.14 }[P.kind], 1); nav.go(a.real ? { p: a.real.p } : { i: AIRPORTS.indexOf(a) }, E.name);
-    Object.assign(inp, { rev: 0, pedal: 0, throttle: s.thr, flaps: P.flaps.length - 1, gear: 1, spoilers: P.kind === 'airliner' ? 2 : 0, brake: 0, trim: P.fbw ? 0 : -0.25 });
+    Object.assign(inp, { rev: 0, chute: 0, pedal: 0, throttle: s.thr, flaps: P.flaps.length - 1, gear: 1, spoilers: P.kind === 'airliner' ? 2 : 0, brake: 0, trim: P.fbw ? 0 : -0.25 });
   } else {
     const at = room => ({ x: E.x + E.dx * room, z: E.z + E.dz * room, hdg: E.hdg }), r0 = Math.max(115, P.length + 45); let p = at(r0); for (let k = 1; k < 6 && taken(p.x, p.z, P.length / 2 + 45); k++) p = at(r0 + k * (P.length + 55));
     spawn(s, P, p.x, p.z, p.hdg, env);
-    Object.assign(inp, { rev: 0, pedal: 0, throttle: 0, flaps: P.takeoffFlap, gear: 1, spoilers: 0, brake: 1, trim: 0 }); s.flap = P.flaps[P.takeoffFlap][1];
+    Object.assign(inp, { rev: 0, chute: 0, pedal: 0, throttle: 0, flaps: P.takeoffFlap, gear: 1, spoilers: 0, brake: 1, trim: 0 }); s.flap = P.flaps[P.takeoffFlap][1];
   }
   const nums = (v, n) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
   if (saved && saved.plane === P.id && nums(saved.p, 3) && nums(saved.v, 3) && nums(saved.q, 4) && nums(saved.w, 3) && saved.inp) {
@@ -305,7 +306,23 @@ let foot = 0; { const b = $c('bPed'); let id = null, y0 = 0, x0 = 0, f0 = 0; con
   b.addEventListener('pointerdown', e => { id = e.pointerId; y0 = e.clientY; x0 = e.clientX; f0 = 0.4; try { b.setPointerCapture(id); } catch (x) { /* older browsers */ } b.classList.add('on'); put(f0); e.preventDefault(); });
   b.addEventListener('pointermove', e => { if (e.pointerId === id) put(clamp(f0 + ((y0 - e.clientY) + (e.clientX - x0) * 0.5) / 90, 0.08, 1)); });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, e => { if (e.pointerId !== id) return; id = null; b.classList.remove('on'); put(0); }); }
- $c('bRev').onclick = () => { const no = set.rev(inp.rev > 0 ? 0 : 1); pull = inp.rev ? 0.72 : 0; tell(no || (inp.rev ? 'Reverse thrust' : 'Reverse off')); };
+ $c('bRev').onclick = () => { if (P.chute) { popChute(); return; } const no = set.rev(inp.rev > 0 ? 0 : 1); pull = inp.rev ? 0.72 : 0; tell(no || (inp.rev ? 'Reverse thrust' : 'Reverse off')); };
+// the F-16's brake parachute: pull it after touchdown, drop it at walking pace; the ground crew packs a new one once the plane stands still
+let packT = 0;
+function popChute() {
+  if (s.chute > 0) { s.chuteCut = 1; tell('Parachute dropped'); return; }
+  if (s.chuteCut) { tell('The parachute is used up. Stand still and the crew packs a new one'); return; }
+  if (!s.wheelsDown) { tell('Only after touchdown'); return; } if (s.ias > P.chute.vmax) { tell('Too fast: below 190 knots'); return; } if (s.ias < 15) { tell('Too slow for the parachute'); return; }
+  inp.chute = 1; tell('Parachute out');
+}
+const chHook = new THREE.Vector3(), chAir = new THREE.Vector3(), chutes = new Map();
+function drawChutes(dt) {
+  if (P.chute && s.chuteCut && s.chute === 0) { inp.chute = 0; packT = s.wheelsDown && Math.hypot(s.v[0], s.v[2]) < 0.5 ? packT + dt : 0; if (packT > 12) { packT = 0; s.chuteCut = 0; tell('New parachute packed'); } }
+  const one = (key, Q, g, v, open) => { let c = chutes.get(key); if (!c) { if (!open) return; chutes.set(key, c = makeChute(scene)); } chHook.set(...Q.chute.at).applyQuaternion(g.quaternion).add(g.position); const w = env.wind ? env.wind([g.position.x, g.position.y, g.position.z], s.t) : [0, 0, 0]; chAir.set(w[0] - v[0], w[1] - v[1], w[2] - v[2]); c.draw(chHook, chAir, open, env, dt); };
+  if (P.chute) one('me', P, me.group, s.v, s.chute); else if (chutes.has('me')) chutes.get('me').clear();
+  for (const [id, o] of others) if (o.P.chute) { const d = net.peers.get(id); if (!d) continue; o.ch = d.pc ? Math.min(1, (o.ch || 0) + dt * 0.85) : 0; one(id, o.P, o.plane.group, d.f.slice(3, 6), o.ch); }
+  for (const [id, c] of chutes) if (id !== 'me' && !others.has(id)) { c.free(); chutes.delete(id); }
+}
 addEventListener('contextmenu', e => e.preventDefault());
 
 // on the picture: one finger grabs a cockpit lever or looks around, two fingers zoom, a double tap puts the view back
@@ -619,7 +636,7 @@ function look2(a, kt, vs, agl) {
   if (parked && gk < 1 && SYS.run < 0.05) { down1 += dt; if (down1 > 9) { const off = Math.abs((a.heading - stand.hdg + 540) % 360 - 180); stand = { ...stand, in: stand.in ? off < 90 : off > 90 }; after = pushed = rolled = false; down1 = 0; taxiTo(startEnd(port0())); } } else down1 = 0;
   const phase = ground ? after ? (gk > 35 ? 'landed' : (parked && gk < 6) || (still > 6 && !rw) ? 'stop' : 'taxi') : rw && Math.abs(rw.off) < 40 ? (gk > 30 ? 'roll' : 'line') : (stand && !rolled) || tug ? 'park' : 'taxi' : wentUp ? 'climb' : final && ft < 130 ? 'flare' : d && d.dist < near && (s.p[1] - d.q.elev[d.q.e]) < near * 0.075 + 250 && (SYS.ap.nav ? nav.toGo() < near * 0.38 : d.t > -300 && Math.abs(d.facing) < 100) ? 'approach' : 'cruise';
   if (phase === 'roll' && ways.path) ways.hide(); const f = P.autoFlap ? s.flap : P.flaps[i][1];
-  guide.update({ P, kind: P.kind, sys: SYS, ap: SYS.ap, was: oops, ground: ground || upT < 0.35, kt, vs, agl: ft, paved: env.paved(s.p[0], s.p[2]), wreck: !!s.crashed || s.belly, power: SYS.power(), run: SYS.run, runs: run, thr: inp.throttle, rev: inp.rev, brake: inp.brake, flaps: i, wasFlaps: oops.flaps || 0, flapsOkTo: P.autoFlap || Math.abs(i - P.takeoffFlap) <= (P.takeoffFlap ? 1 : 0), spoilers: inp.spoilers, gearDown: !!inp.gear || !!P.fixedGear, gear: s.gear, trim: inp.trim, mach: s.mach, stall: s.stall > 0.35, bank: a.bank, gk,
+  guide.update({ P, kind: P.kind, sys: SYS, ap: SYS.ap, was: oops, ground: ground || upT < 0.35, kt, vs, agl: ft, paved: env.paved(s.p[0], s.p[2]), wreck: !!s.crashed || s.belly, power: SYS.power(), run: SYS.run, runs: run, thr: inp.throttle, rev: inp.rev, chute: s.chute, brake: inp.brake, flaps: i, wasFlaps: oops.flaps || 0, flapsOkTo: P.autoFlap || Math.abs(i - P.takeoffFlap) <= (P.takeoffFlap ? 1 : 0), spoilers: inp.spoilers, gearDown: !!inp.gear || !!P.fixedGear, gear: s.gear, trim: inp.trim, mach: s.mach, stall: s.stall > 0.35, bank: a.bank, gk,
     vr: P.vRotate * KT, vapp: P.vApp * KT, vmin: V(f), vclean: V(0) * (big ? 1.24 : 1.3), vfe: big ? 268 - 86 * f : P.kind === 'prop' ? (f < 0.5 ? 110 : 85) : 400, vlo: big ? 270 : 300, climbing: wentUp || (vs > 300 && inp.throttle > 0.6), final, phase, nosein: !!(stand && stand.in), pushed, tug: !!tug, rw: bound && bound.name && bound.len ? bound.name : rw ? rw.q.name : '', off: rw ? rw.off : 0, after, toStand: after && !!ways.path, dest: nav.name, land: d ? d.q.name : '', km: Math.round((nav.far() || 0) / 1000), left: d ? d.dist : 0, gs: d && d.t > 800 ? d.gs : 0,
     noticed(c) { audio.shot('chime', 0.7, 1); }, settled(id) { oops = {}; tell('Good. All sorted'); } }, dt);
 }
@@ -657,7 +674,7 @@ function hud(dt) {
   txt('tGear', gearTxt); txt('tFlap', flapTxt); txt('tSpoil', spTxt); txt('tTrim', trimTxt); txt('tPark', inp.brake ? 'on' : 'off'); txt('tPlane', P.short); txt('tWx', WEATHER[weather.id].name.replace('Thunderstorm', 'Storm')); txt('tCam', cams.name); txt('tNext', cams.peek(1)); const mv = cams.moves && !sticksFly; txt('capL', cams.walk ? 'Walk / run' : cams.roam ? (crew.hasDeck() ? 'Walk' : 'Lean') : mv ? 'Move camera' : inp.rev > 0 ? `Reverse ${Math.round(inp.rev * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}` : `Power ${Math.round(inp.throttle * 100)}%\u2002 Rudder ${share(inp.yaw, 'R', 'L')}`); txt('capR', cams.walk || cams.roam ? 'Look' : mv ? 'Turn camera' : `Roll ${share(inp.roll, 'R', 'L')}\u2002 Pitch ${share(inp.pitch, 'up', 'down')}`); $c('bStick').hidden = !cams.moves || cams.walk || cams.roam; feet(); if (cams.moves) txt('bStick', mv ? 'Fly the plane' : 'Move the camera'); txt('tGfx', gfx.level.name.toLowerCase()); txt('tTime', gfx.time === 'live' ? 'live' : TIMES[gfx.time].name.toLowerCase()); txt('tSound', audio.on ? 'on' : 'off');
   $c('bGear').disabled = !!P.fixedGear; $c('bFlap').disabled = !!P.autoFlap; $c('bSpoil').disabled = !P.spoilers; $c('bTrim').disabled = !!P.fbw;
   $c('bPark').classList.toggle('on', !!inp.brake); $c('bSpoil').classList.toggle('on', inp.spoilers > 0);
-  $c('pwFill').style.height = Math.max(inp.throttle, inp.rev) * 100 + '%'; $c('pwFill').className = inp.rev > 0 ? 'rev' : ''; $c('bRev').hidden = !P.reverse; $c('bRev').classList.toggle('on', inp.rev > 0); $c('under').hidden = cams.moves && !sticksFly;
+  $c('pwFill').style.height = Math.max(inp.throttle, inp.rev) * 100 + '%'; $c('pwFill').className = inp.rev > 0 ? 'rev' : ''; $c('bRev').hidden = !P.reverse && !P.chute; txt('bRev', P.chute ? s.chute > 0 ? 'Drop chute' : 'Chute' : 'Reverse'); $c('bRev').classList.toggle('on', inp.rev > 0 || s.chute > 0); $c('under').hidden = cams.moves && !sticksFly;
   // warnings and first-flight help
   const lowNoGear = !P.fixedGear && !inp.gear && agl < 250 && s.v[1] < -1 && !s.wheelsDown;
   txt('warn', s.stall > 0.35 ? 'Stall: push the nose down' : lowNoGear ? 'Wheels are up' : s.crashed ? '' : (i => (s.dmg[i] > 0.15 ? PARTS[i] + (s.dmg[i] > 0.6 ? ' badly damaged' : ' damaged') : s.belly && s.scrape > 1 ? 'Wheels are up: sliding on the belly' : s.belly ? 'Wheels-up landing. Tap Restart' : ''))(s.dmg.indexOf(Math.max(...s.dmg))));
@@ -715,24 +732,32 @@ function drawNow(dt) {
   me.pose({ thr: s.thr, gear: s.gear, burner: s.burner, ail: s.ail, el: s.el, rud: s.rud, flap: s.flap, spoil: s.spoil, alpha: s.wheelsDown ? 0 : s.alpha, steer: inp.yaw / (1 + Math.hypot(s.v[0], s.v[2]) / 12), speed: Math.hypot(s.v[0], s.v[2]), touch: s.on, down: s.wheelsDown > 0, comp: s.comp, sq: s.sq, open: SYS, run: SYS.run, off: SYS.run < 0.05, air: s.wheelsDown ? 0 : 1 }, dt); g.visible = (!cams.inside || (cams.panel && P.kind !== 'airliner')) && !(s.crashed && /water/.test(s.crashed));
   me.uFlat.value = s.wheelsDown ? env.height(s.p[0], s.p[2]) + 0.0 : -1e5;
   rig.lights(SYS, U.uTime.value, camera, env, s); rig.pose({ noz: me.noz, thr: s.thr, burner: s.burner, vapour: rig.vap, cone: rig.con }, camera, dt);
-  // a new plane stays clean: only rolling on grass and wet runways makes it dirty
-  if (!s.crashed) DIRT.uDirt.value = Math.min(1, DIRT.uDirt.value + dt * (s.wheelsDown && Math.hypot(s.v[0], s.v[2]) > 5 ? (env.paved(s.p[0], s.p[2]) ? (env.wet ? 0.002 : 0) : 0.03) : 0)); if (washing > 0) { washing -= dt; DIRT.uDirt.value = Math.max(0, DIRT.uDirt.value - dt * 0.4); }
+  // A plane stays clean. Dust from dry earth or spray from a wet runway reaches the belly; the wind takes most of it off again in flight, rain the rest
+  if (!s.crashed && dt > 0) { const D = DIRT.uDirt, gs = Math.hypot(s.v[0], s.v[2]), hard = env.paved(s.p[0], s.p[2]); if (s.wheelsDown && gs > 6) { const top = hard ? (env.wet ? 0.28 : 0) : 0.5, k = hard ? 0.004 : 0.009 * Math.min(1, gs / 25); if (D.value < top) D.value = Math.min(top, D.value + dt * k); } else if (!s.wheelsDown && s.ias > 35 && D.value > 0.1) D.value = Math.max(0.1, D.value - dt * 0.012); if (env.wet && !s.wheelsDown) D.value = Math.max(0, D.value - dt * 0.01); }
+  if (washing > 0) { washing -= dt; DIRT.uDirt.value = Math.max(0, DIRT.uDirt.value - dt * 0.4); }
 
   if (glide) { const e = 1 - Math.exp(-dt * 11), L = ['yaw', 'pitch', 'zoom']; let far = 0; L.forEach((k, i) => { look[k] += (glide[i] - look[k]) * e; far = Math.max(far, Math.abs(glide[i] - look[k])); }); if (far < 0.002) { L.forEach((k, i) => { look[k] = glide[i]; }); glide = null; } }
   feel.update(dt); cams.update(dt); const tint = !cams.panel; if (g.userData.tint !== tint) { let n = 0; g.traverse(o => { if (o.userData.glass) { o.visible = tint; n++; } }); if (n) g.userData.tint = tint; }      // from the seat, the canopy glass is out of the way
   if (cams.panel) inCockpit(dt, g); if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on');
-  ringing(dt); showTug(); if (home1.on) parade(dt); crew.update(dt); drawOthers(dt); if (dt > 0) { leaks(dt); scraping(); } camera.updateMatrixWorld();
+  ringing(dt); showTug(); if (home1.on) parade(dt); crew.update(dt); drawOthers(dt); drawChutes(dt); if (dt > 0) { leaks(dt); scraping(); } camera.updateMatrixWorld();
   if (dt > 0) { fx.update(dt, s, P, me, rig, camera, env, !cams.inside); } fx.draw(dt, camera);
   va.copy(camera.position).sub(g.position); const cd = va.length(); fwd.set(0, 0, 1).applyQuaternion(g.quaternion); audio.update(s, P, cams.inside, cd > 0.1 ? va.dot(fwd) / cd : 0, cd, dt, { paved: env.paved(s.p[0], s.p[2]), brake: Math.max(inp.brake, inp.pedal), rev: s.rev, run: SYS.run, power: SYS.battery, sys: SYS, flaps: inp.flaps, ap: SYS.ap.on, want: inp.throttle, rain: G.uWet.value > 0.3 ? 0.7 : 0, agl: s.p[1] - env.height(s.p[0], s.p[2]) + (P.wheels[1] ? P.wheels[1].r[1] : 0), kt: s.ias * KT, vr: P.vRotate * KT * 0.96 });
   camera.updateMatrixWorld();
   AIRPORTS.forEach((a, i) => portTags[i] && place(portTags[i], a.x, a.elev + 30, a.z, a.name, 2500));
   for (const o of others.values()) { if (o.away || o.in) continue; const w = o.wk && o.crew && o.crew.group.visible ? o.crew.group.position : null; if (w) place(o.tag, w.x, w.y + 2.1, w.z, 'Pilot', 6); else place(o.tag, o.plane.group.position.x, o.plane.group.position.y + 6, o.plane.group.position.z, o.name, 60); }
+  if (dt > 0) blow(dt);
   hud(dt); globe.draw();
   terrain.update(camera, [terrain.clouds].concat(trees.grass || [])); airports.update(camera); trees.update(camera);
   weather.update(dt, camera, s.v, cams.inside && cams.panel); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4));
 }
 
-const sim = { THREE, calls, feel, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
+// the air that planes push aside: under a low pass, and behind engines that work hard near the ground
+function blow(dt) {
+  const L = [], one = (Q, p, q, v, thr, burn, run) => { const h = p.y - env.height(p.x, p.z), V = Math.hypot(v[0], v[1], v[2]), heavy = Q.kind === 'airliner' ? 1.5 : Q.kind === 'fighter' ? 1.15 : 0.35; if (h > 160) return; const wide = Q.span * 0.55 + 7, k = heavy * Math.min(1, V / 75) * Math.exp(-((h / (wide * 1.8 + 18)) ** 2)); if (k > 0.03 && V > 15) L.push([p.x - v[0] * 0.12, p.z - v[2] * 0.12, wide * 1.35, Math.min(1.25, k), v[0] / V * 0.8, v[2] / V * 0.8]);
+    const push = Q.kind === 'prop' ? 0.12 * thr : (thr ** 1.5 * 0.75 + (burn || 0) * 0.5) * heavy; if (h < 9 + Q.span * 0.12 && push * run > 0.06) { fwd.set(0, 0, 1).applyQuaternion(q); for (const d of [Q.length * 0.5 + 14, Q.length * 0.5 + 48]) L.push([p.x + fwd.x * d, p.z + fwd.z * d, 9 + d * 0.22, Math.min(1, push * run * (d > Q.length * 0.5 + 20 ? 0.6 : 1)), fwd.x, fwd.z]); } };
+  one(P, me.group.position, me.group.quaternion, s.v, s.thr, s.burner, SYS.run); for (const [k, d] of net.peers) { const o = others.get(k); if (o && !o.in && !o.away && !d.down && d.f) one(o.P, o.plane.group.position, o.plane.group.quaternion, [d.f[3], d.f[4], d.f[5]], d.thr || 0, d.c ? d.c[5] : 0, 1); } stir(dt, L);
+}
+const sim = { THREE, setTime, SYS, calls, feel, blow, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
 let left = 0, last = performance.now();
 // the autopilot flies until you take the stick
 function autopilot(dt) {

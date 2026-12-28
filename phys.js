@@ -51,7 +51,7 @@ function liftCurve(a, CL0, CLa, CLmax, CLmaxNeg) {
 
 export function newState(P) {
   return { P, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], thr: 0, flap: 0, gear: 1, spoil: 0, el: 0, ail: 0, rud: 0,
-    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), feel: [0, GRAV, 0], hard: 0, cushion: 0, touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0, rev: 0, scrape: 0, belly: false, felt: false, dmg: [0, 0, 0, 0], fall: false, again: false };      // dmg: left wing, right wing, tail, engine, from 0 (whole) to 1 (gone)
+    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), feel: [0, GRAV, 0], hard: 0, cushion: 0, chute: 0, chuteCut: 0, touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0, rev: 0, scrape: 0, belly: false, felt: false, dmg: [0, 0, 0, 0], fall: false, again: false };      // dmg: left wing, right wing, tail, engine, from 0 (whole) to 1 (gone)
 }
 
 // Put the plane at x,z facing a compass heading (0 = north = -Z, 90 = east = +X).
@@ -150,6 +150,13 @@ export function step(s, inp, dt, env) {
     Fb[1] += (-wz / n) * lift; Fb[2] += (wy / n) * lift;
     Fb[0] += qd * P.S * P.CYb * beta;
   }
+  // the brake parachute: opens in about a second and pulls straight back along the wind, from its box under the fin
+  let chX = 0, chY = 0;
+  if (P.chute) {
+    const C = P.chute, want = inp.chute && !s.chuteCut; if (want && (V > C.vmax || s.airT > 0.5 && s.chute > 0.2) || s.chute > 0.5 && V < 3.5) s.chuteCut = 1;
+    s.chute = want && !s.chuteCut ? approach(s.chute, 1, dt * 0.85) : 0;
+    if (s.chute > 0 && V > 0.5) { const D = qd * C.CdA * smooth(0.35, 1, s.chute) / V, r = C.at, x = -vb[0] * D, y = -vb[1] * D, z = -vb[2] * D; Fb[0] += x; Fb[1] += y; Fb[2] += z; chX = r[1] * z - r[2] * y; chY = r[2] * x - r[0] * z; }
+  }
   Fb[2] -= thrust(P, s, Math.max(-vb[2], 0), mach, A.sigma) * (1 - 0.85 * H[3]);
 
   // ---- what the controls ask for ----
@@ -195,7 +202,7 @@ export function step(s, inp, dt, env) {
   const M = qd * P.S * P.chord * (P.Cm0 + P.Cma * aC + P.Cmq * qr * P.chord / (2 * Vs)) + qt * P.S * P.chord * P.Cme * s.el * (1 - 0.6 * H[2]);
   const Lr = qd * P.S * P.span * (P.Cla * s.ail * (1 - 0.6 * sig) + P.Clp * (pr - (wd && wd[3] || 0)) * P.span / (2 * Vs) + P.Clb * beta - 0.06 * CL * (H[0] - H[1]));
   const N = qd * P.S * P.span * (P.Cnb * beta + P.Cnr * rr * P.span / (2 * Vs) + P.Cna * s.ail) + qt * P.S * P.span * P.Cnd * s.rud * (1 - 0.7 * H[2]) - qd * P.S * P.span * 0.004 * (H[0] - H[1]);
-  const tq = [M, -N, -Lr];
+  const tq = [M + chX, -N + chY, -Lr];
 
   const F = rot(q, Fb);
   F[1] -= W;

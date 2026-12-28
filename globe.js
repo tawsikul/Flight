@@ -6,7 +6,7 @@ import { AIRPORTS, PAVED, swap, DEG } from './world.js';
 import { U, mod, SOFT } from './gfx.js';
 import { G } from './terrain.js';
 import { findStands } from './stands.js';
-import { tarmac, paint, runwayPicture, lampSkin, PATCH } from './scenery.js';
+import { tarmac, paint, runwayPicture, lampSkin, lampSet, PATCH } from './scenery.js';
 
 const ROUND = 40075016.7, Z = 16384, clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, nap = ms => new Promise(r => setTimeout(r, ms));
 export { metres };
@@ -117,7 +117,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
       if (r.len > 900) for (const e of [-1, 1]) for (let i = 0; i < 4; i++) L(e * (half - (r.big ? 330 : 120)), -e * (r.wid / 2 + 15 + i * 9), 0.8, [1, 1, 1], 3, (3.5 - i / 3) * DEG, e);
     }
     if (p.size === 2) { let n = 0; for (const t of taxi) for (let i = 2; i < t.length && n < 1400; i += 2) { const ex = t[i] - t[i - 2], ez = t[i + 1] - t[i - 1], l = Math.hypot(ex, ez); if (l < 8) continue; for (let e = 20; e < l; e += 45) for (const s of [-1, 1]) { const x = t[i - 2] + ex * e / l - ez / l * s * (tw / 2 + 1.5), z = t[i - 1] + ez * e / l + ex / l * s * (tw / 2 + 1.5); if (port.paved(x, z) || port.strip(x, z) > 0) continue; pts.push([x, up(x, z) + 0.35, z, Bl, 0.5, 0, 0, 0]); n++; } } }
-    if (pts.length) { const n = pts.length, P = new Float32Array(n * 3), Cc = new Float32Array(n * 4), D = new Float32Array(n * 3); pts.forEach((t, i) => { P.set([t[0], t[1], t[2]], i * 3); Cc.set([...t[3], t[4]], i * 4); D.set([t[5], t[6], t[7]], i * 3); }); const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(P, 3)); b.setAttribute('c', new THREE.BufferAttribute(Cc, 4)); b.setAttribute('d', new THREE.BufferAttribute(D, 3)); const l = new THREE.Points(b, lampSkin()); l.frustumCulled = false; l.renderOrder = 9; g.add(l); }
+    if (pts.length) { const n = pts.length, P = new Float32Array(n * 3), Cc = new Float32Array(n * 4), D = new Float32Array(n * 3); pts.forEach((t, i) => { P.set([t[0], t[1], t[2]], i * 3); Cc.set([...t[3], t[4]], i * 4); D.set([t[5], t[6], t[7]], i * 3); }); const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(P, 3)); b.setAttribute('c', new THREE.BufferAttribute(Cc, 4)); b.setAttribute('d', new THREE.BufferAttribute(D, 3)); const l = lampSet(new THREE.Points(b, lampSkin()), pts); l.frustumCulled = false; l.renderOrder = 9; g.add(l); }
     port.main = main; port.elev = main.high(0); port.entry = { real: port, code: p.iata || p.icao, name: nameOf(p) + (p.iata || p.icao ? ' (' + (p.iata || p.icao) + ')' : ''), wid: main.wid, more: [], x: 0, z: 0, hdg: main.hdg, len: main.len, dx: main.dx, dz: main.dz, elev: port.elev }; return port;
   }
   // the sharp paint on a runway takes a lot of memory, so only the two main runways close by get it

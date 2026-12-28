@@ -17,15 +17,41 @@ const pic = (f, srgb) => new Promise(done => tl.load('m/' + f, t => { shrink(t);
 // paint, metal, rubber: physically based, with the baked shade kept in the corner colours' fourth number
 const AO = f => f.replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb;')
   .replace('#include <aomap_fragment>', `float shade=vColor.a; reflectedLight.indirectDiffuse*=shade; { float nv=saturate(dot(geometryNormal,geometryViewDir)); reflectedLight.indirectSpecular*=saturate(pow(nv+shade,exp2(-16.*material.roughness-1.))-1.+shade); }`);
-// skin plates and rows of rivets, worked out per dot, so they stay sharp however close you look. sizes in metres
-const PANEL = { a388: [3.4, 1.5], a359: [3.4, 1.5], b77w: [3.4, 1.5], f22: [1.3, 0.72], f16: [0.92, 0.56] };
-function panels(sh, P) {
+// Real skin is not one smooth sheet. It is plates with thin gaps, rivets that catch the light, and metal that is never quite flat, so
+// what it mirrors wavers a little; every plate took the paint slightly differently. All worked out per dot, so it stays sharp close up.
+// sizes in metres: how long and how wide a plate is
+const PANEL = { a388: [3.4, 1.5], a359: [3.4, 1.5], b77w: [3.4, 1.5], f22: [1.3, 0.72], f16: [0.92, 0.56], f35: [1.2, 0.7], c172: [1.1, 0.62] };
+// where the rows of cabin windows are (metres up from the plane's middle): dark glass by day, lit from inside at night
+const PANE = { a388: [[-0.2, 0.75, 20.3], [2.6, 3.6, 21]], a359: [[1.0, 1.75, 40]], b77w: [[0.42, 1.1, 40]] };       // third number: how far back they go
+export const CABIN = { uCabin: { value: 1 } };
+function panes(sh, B) {
+  Object.assign(sh.uniforms, CABIN);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 wy;varying vec2 wO;varying float wN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nwO=wy;wN=objectNormal.x;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight,uCabin;varying vec2 wO;varying float wN;float pane;')
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n{ float lum=dot(diffuseColor.rgb,vec3(.3,.6,.1)); pane=(1.-smoothstep(${B.length > 1 ? '.12,.26' : '.035,.11'},lum))*step(.7,abs(wN))*(${B.map(b => `step(${b[0].toFixed(2)},wO.x)*step(wO.x,${b[1].toFixed(2)})*step(wO.y,${b[2].toFixed(1)})`).join('+')}); if(pane>.01){ roughnessFactor=mix(roughnessFactor,.045,pane); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012,.015,.019),pane*.7); } }`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif(pane>.01){ float id=floor(wO.y/.533),h=fract(sin(id*12.9898+step(1.9,wO.x)*7.)*43758.5453); totalEmissiveRadiance+=vec3(1.,.70,.40)*pane*uNight*uCabin*(.10+.16*h)*(h>.12?1.:.12); }`);
+}
+// how the paint looks: uneven plates (tone, shine), how wavy the metal is, how much bare metal shines through, how deep lines are
+const COAT = { a388: [.022, .05, .0045, 0, 1], a359: [.022, .05, .0045, 0, 1], b77w: [.022, .05, .0050, 0, 1], c172: [.020, .06, .0085, 0, 1], f16: [.050, .10, .0060, .30, 1], f22: [.040, .10, .0040, .42, .5], f35: [.030, .08, .0035, .38, .35] };
+function panels(sh, P, K) {
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 pO,pN;').replace('#include <begin_vertex>', '#include <begin_vertex>\npO=position*length(modelMatrix[0].xyz);pN=objectNormal;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 pO,pN;').replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    { vec3 an=abs(pN); vec2 q=an.y>.72?vec2(pO.z,pO.x):vec2(pO.z,pO.y), S=vec2(${P[0].toFixed(2)},${P[1].toFixed(2)}); float row=floor(q.y/S.y); q.x+=fract(sin(row*12.99)*43758.5)*S.x; vec2 f=fract(q/S)*S, e=min(f,S-f); vec2 fw=max(fwidth(q),vec2(1e-5)); float px=max(fw.x,fw.y);
-      float w=.0016; vec2 L=(1.-smoothstep(vec2(w),vec2(w)+fw*1.2,e))*min(vec2(1.),w*2.2/fw); float line=max(L.x,L.y)*step(an.z,.8);
-      float riv=0.; if(px<.006){ vec2 g=vec2(e.x<e.y?q.y:q.x,min(e.x,e.y)); float d=length(vec2((fract(g.x/.032)-.5)*.032,g.y-.014)); riv=(1.-smoothstep(.0030,.0030+px,d))*(1.-smoothstep(.0025,.006,px))*step(an.z,.8); }
-      diffuseColor.rgb*=1.-line*.24-riv*.07; roughnessFactor=clamp(roughnessFactor+line*.18,.05,1.); }`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+    varying vec3 pO,pN;float pH,pV;vec2 pW;float ph1(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+    vec3 pn2(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f),du=6.*f*(1.-f);float a=ph1(i),b=ph1(i+vec2(1.,0.)),c=ph1(i+vec2(0.,1.)),d=ph1(i+1.);return vec3(du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx),mix(mix(a,b,u.x),mix(c,d,u.x),u.y));}`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+    { vec3 an=abs(pN); bool flat1=an.y>.72; vec2 q=flat1?vec2(pO.z,pO.x):vec2(pO.z,pO.y), S=vec2(${P[0].toFixed(2)},${P[1].toFixed(2)}); vec2 q0=q; float row=floor(q.y/S.y); q.x+=fract(sin(row*12.99)*43758.5)*S.x; vec2 id=floor(q/S),f=fract(q/S)*S, e=min(f,S-f); vec2 fw=max(fwidth(q),vec2(1e-5)); float px=max(fw.x,fw.y);
+      float w=.0016; vec2 L=(1.-smoothstep(vec2(w),vec2(w)+fw*1.2,e))*min(vec2(1.),w*2.2/fw); float line=max(L.x,L.y)*step(an.z,.8)*${K[4].toFixed(2)};
+      float riv=0.; if(px<.006){ vec2 g=vec2(e.x<e.y?q.y:q.x,min(e.x,e.y)); float d=length(vec2((fract(g.x/.032)-.5)*.032,g.y-.014)); riv=(1.-smoothstep(.0030,.0030+px,d))*(1.-smoothstep(.0025,.006,px))*step(an.z,.8)*${K[4].toFixed(2)}; }
+      float h1=ph1(id+3.7),h2=ph1(id+19.1); vec3 n1=pn2(q0*1.7),n3=pn2(q0*vec2(4.3,6.1)+7.);
+      // long faint streaks where the air drags rain and oil along the body
+      float st=pn2(vec2(q0.x*.35,q0.y*9.)).z*.6+pn2(vec2(q0.x*.9,q0.y*31.)).z*.4;
+      diffuseColor.rgb*=(1.+(h1-.5)*${(K[0] * 2).toFixed(3)}+(st-.5)*${(K[0] * 1.3).toFixed(3)})*(1.-line*.26-riv*.07);
+      roughnessFactor=clamp(roughnessFactor+(h2-.5)*${K[1].toFixed(3)}+(st-.5)*${(K[1] * 0.8).toFixed(3)}+line*.18,.05,1.); pV=line;
+      pH=-line*.0011+riv*.0006; pW=(n1.xy*1.7*.6+n3.xy*vec2(4.3,6.1)*.16)*${K[2].toFixed(4)}; if(!flat1)pW.y*=sign(1.); }`)
+    .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor=max(metalnessFactor,${K[3].toFixed(2)}*(1.-pV));`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    { vec3 an=abs(pN); vec3 dv=an.y>.72?vec3(pW.y,0.,pW.x):vec3(0.,pW.y,pW.x); vec3 gx=dFdx(-vViewPosition),gy=dFdy(-vViewPosition); normal=normalize(normal-(viewMatrix*vec4(dv,0.)).xyz);
+      // lines and rivets stand out by themselves in the light
+      vec2 dh=vec2(dFdx(pH),dFdy(pH)); vec3 r1=cross(gy,normal),r2=cross(normal,gx); float dt=dot(gx,r1); vec3 gr=sign(dt)*(dh.x*r1+dh.y*r2); normal=normalize(abs(dt)*normal-gr*.55); }`);
 }
 // close up, a surface is never flat: leather has pores and creases, cloth has threads, sheepskin has wool, plastic has a moulded grain
 function touch(sh) {
@@ -45,7 +71,7 @@ function touch(sh) {
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
     { vec3 an=abs(kN); vec3 d=an.y>.6?vec3(kg.x,0.,kg.y):an.x>an.z?vec3(0.,kg.y,kg.x):vec3(kg.x,kg.y,0.); normal=normalize(normal-(viewMatrix*vec4(d,0.)).xyz); }`);
 }
-async function material(m) {
+async function material(m, bands, id) {
   if (m.glass) {
     // clear glass: what it reflects is added on top of what you see through it
     const g = new THREE.MeshStandardMaterial({ color: m.glass === 2 ? 0x6b4a1c : 0x9fb4b8, roughness: 0.04, metalness: m.glass === 2 ? 0.55 : 0, transparent: true, opacity: m.glass === 2 ? 0.34 : 0.13, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true, fog: false, envMapIntensity: 1.3 });
@@ -54,11 +80,11 @@ async function material(m) {
   const [map, nrm, orm] = await Promise.all([m.map && pic(m.map, true), m.nrm && pic(m.nrm), m.orm && pic(m.orm)]);
   const s = new THREE.MeshStandardMaterial({ map: map || null, normalMap: nrm || null, roughnessMap: orm || null, metalnessMap: orm || null, roughness: m.rough ?? 0.6, metalness: m.metal ?? 0, vertexColors: true, side: THREE.DoubleSide, alphaTest: m.cut || 0 });
   if (m.color) s.color.setRGB(...m.color); if (m.emit) { s.emissive.setRGB(...m.emit); }
-  s.shadowSide = THREE.DoubleSide; const letters = !!m.cut && /-in\./.test(m.map || ''); if (letters) { s.transparent = true; s.depthWrite = false; s.alphaTest = 0; }      // print on a panel is laid over it softly; cutting it out hard broke the thin strokes
-  const pan = PANEL[(m.map || '').split('-')[0]];
+  if (/^(a388|a359|b77w|c172|f16|f22|f35)-/.test(m.map || '') && !/-in\./.test(m.map || '')) s.envMapIntensity = 1.22; s.shadowSide = THREE.DoubleSide; const letters = !!m.cut && /-in\./.test(m.map || ''); if (letters) { s.transparent = true; s.depthWrite = false; s.alphaTest = 0; }      // print on a panel is laid over it softly; cutting it out hard broke the thin strokes
+  const pan = PANEL[(m.map || '').split('-')[0]], coat = COAT[(m.map || '').split('-')[0]], part1 = /-(noz|eng|vectorin|bays|gearbay|pilot|seat|seat2|int|int2|bits)/.test(m.map || '');
   // factory-fresh paint: airliners and the Cessna are polished, fighters have an even satin coat
-  const who = m.map || '', gloss = /^(a388|a359|b77w|c172)-(hull|tail|extra|fus)/.test(who) ? 'roughnessFactor=.17;' : /^(a388|a359|b77w|c172)-wing/.test(who) ? 'roughnessFactor=.27;' : /^f(16|22|35)-(?!noz|eng|vectorin|bays|gearbay|pilot|seat)/.test(who) ? 'roughnessFactor=mix(roughnessFactor,.40,.75);' : '';
-  const own = !m.map || !/^(kit|tree)|-in\./.test(m.map); return mod(s, 'paint' + (/-in\./.test(m.map || '') ? 'in' : '') + (letters ? 'l' + m.cut : '') + (own && m.map ? 'd' + (pan ? pan[0] + 'x' + pan[1] : '') + gloss : ''), sh => { sh.fragmentShader = AO(sh.fragmentShader); if (letters) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `diffuseColor.a=smoothstep(.06,.62,texture2D(map,vMapUv,-.7).a);if(diffuseColor.a<.015)discard;`); if (/-in\./.test(m.map || '')) touch(sh); if (own && pan) panels(sh, pan); if (own && m.map) { Object.assign(sh.uniforms, DIRT, G); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDirt;uniform sampler2D uDetail;float muck;float vh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(vh(i),vh(i+vec2(1.,0.)),f.x),mix(vh(i+vec2(0.,1.)),vh(i+1.),f.x),f.y);}').replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${gloss}`+'muck=0.;if(uDirt>.01){float a=vn(vMapUv*7.)*.5+vn(vMapUv*17.)*.3+vn(vMapUv*vec2(90.,31.))*.2,b=vn(vMapUv*150.);muck=uDirt*smoothstep(.70-.45*uDirt,1.02-.35*uDirt,a+.22*b);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.082,.054)*(.75+.5*b),muck*.8);roughnessFactor=mix(roughnessFactor,.95,muck);}').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-muck;'); } });
+  const who = m.map || '', gloss = /^(a388|a359|b77w|c172)-(hull|tail|extra|fus)/.test(who) ? 'roughnessFactor=.17;' : /^(a388|a359|b77w|c172)-wing/.test(who) ? 'roughnessFactor=.27;' : /^f(16|22|35)-(?!noz|eng|vectorin|bays|gearbay|pilot|seat)/.test(who) ? 'roughnessFactor=mix(roughnessFactor,.36,.8);' : '';
+  const own = !m.map || !/^(kit|tree)|-in\./.test(m.map); return mod(s, 'paint' + (/-in\./.test(m.map || '') ? 'in' : '') + (letters ? 'l' + m.cut : '') + (own && m.map ? 'd' + (pan && !part1 ? (m.map || '').split('-')[0] : '') + gloss : '') + (bands ? 'w' + id : ''), sh => { sh.fragmentShader = AO(sh.fragmentShader); if (letters) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `diffuseColor.a=smoothstep(.06,.62,texture2D(map,vMapUv,-.7).a);if(diffuseColor.a<.015)discard;`); if (/-in\./.test(m.map || '')) touch(sh); if (bands) panes(sh, bands); if (own && m.map && pan && !part1) panels(sh, pan, coat); if (own && m.map) { Object.assign(sh.uniforms, DIRT, G); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDirt;uniform sampler2D uDetail;float muck;float vh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(vh(i),vh(i+vec2(1.,0.)),f.x),mix(vh(i+vec2(0.,1.)),vh(i+1.),f.x),f.y);}').replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${gloss}`+'muck=0.;if(uDirt>.01){float a=vn(vMapUv*7.)*.5+vn(vMapUv*17.)*.3+vn(vMapUv*vec2(90.,31.))*.2,b=vn(vMapUv*150.);float belly=dot(normalize(vNormal)*mat3(viewMatrix),vec3(0.,1.,0.));muck=uDirt*smoothstep(.70-.45*uDirt,1.02-.35*uDirt,a+.22*b)*mix(1.,.12,smoothstep(-.35,.25,belly));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.19,.135)*(.75+.5*b),muck*.55);roughnessFactor=mix(roughnessFactor,.95,muck);}').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-muck;'); } });
 }
 // how each jet's nozzle moves: which piece, its middle, and how far the lips close in
 const NOZ = { f16: { mat: 'noz', y: 0.19, in: 0.27 }, f35: { mat: 'eng', y: 0.19, in: 0.22 }, f22: { mat: 't_vectorin', y: 0.03, in: 0.42, flat: 1 } };
@@ -91,12 +117,12 @@ function polish(g) {
 }
 export function loadModel(id) {
   return cache[id] || (cache[id] = (async () => {
-    const j = await (await fetch('m/' + id + '.json')).json(), b = await unpack(j), H = j.head, mats = {}; await Promise.all(Object.keys(H.mats).map(async k => { mats[k] = await material(H.mats[k]); }));
+    const j = await (await fetch('m/' + id + '.json')).json(), b = await unpack(j), H = j.head, mats = {}; await Promise.all(Object.keys(H.mats).map(async k => { mats[k] = await material(H.mats[k], PANE[id] && (id === 'a359' ? k === 'dark' : k === 'hull' || id === 'a388' && k === 'extra') ? PANE[id] : null, id); }));
     const meshes = H.meshes.map(m => {
       const g = new THREE.BufferGeometry(), uv = new Uint16Array(b, m.uv, m.n * 2), f = new Float32Array(m.n * 2);
       for (let i = 0; i < m.n; i++) { f[i * 2] = m.u[0] + uv[i * 2] / 65535 * m.u[1]; f[i * 2 + 1] = m.u[2] + uv[i * 2 + 1] / 65535 * m.u[3]; }
       g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(b, m.p, m.n * 4), 4, true)); if (m.part === 'sw') { const ib = new THREE.InterleavedBuffer(new Uint16Array(b, m.p, m.n * 4), 4); g.setAttribute('sw', new THREE.InterleavedBufferAttribute(ib, 1, 3, false)); } else if (/-in$/.test(id)) { const ib = new THREE.InterleavedBuffer(new Uint16Array(b, m.p, m.n * 4), 4); g.setAttribute('stuff', new THREE.InterleavedBufferAttribute(ib, 1, 3, false)); } g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b, m.nn, m.n * 4), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(f, 2)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(b, m.c, m.n * 4), 4, true));
-      g.setIndex(new THREE.BufferAttribute(m.n < 65536 ? new Uint16Array(b, m.ix, m.i) : new Uint32Array(b, m.ix, m.i), 1)); if (/^(a388|a359|b77w|c172|f16|f22|f35)$/.test(id)) polish(g); g.computeBoundingSphere(); return { g, part: m.part, mat: m.mat, mn: m.mn, s: m.s, glass: !!H.mats[m.mat].glass };
+      g.setIndex(new THREE.BufferAttribute(m.n < 65536 ? new Uint16Array(b, m.ix, m.i) : new Uint32Array(b, m.ix, m.i), 1)); if (/^(a388|a359|b77w|c172|f16|f22|f35)$/.test(id)) polish(g); if (PANE[id]) { const a = g.attributes.position, w = new Float32Array(m.n * 2); for (let i = 0; i < m.n; i++) { w[i * 2] = m.mn[1] + a.getY(i) * m.s; w[i * 2 + 1] = m.mn[2] + a.getZ(i) * m.s; } g.setAttribute('wy', new THREE.BufferAttribute(w, 2)); } g.computeBoundingSphere(); return { g, part: m.part, mat: m.mat, mn: m.mn, s: m.s, glass: !!H.mats[m.mat].glass };
     });
     return { meshes, mats, parts: H.parts, rigs: H.rigs || [], wheels: H.wheels || [], screens: H.mats.sheet && H.mats.sheet.screens, switches: H.mats.sheet && H.mats.sheet.switches, movers: H.mats.sheet && H.mats.sheet.movers };
   })());
@@ -162,7 +188,7 @@ function makeWheels(M, group, nodes) {
 }
 // One aircraft you can see. Shows a simple shape until the real model has loaded.
 export function makePlane(P, accent) {
-  const group = new THREE.Group(); let simple = null, N = null, spin = 0, propA = 0, noz = 0; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null };
+  const group = new THREE.Group(); let simple = null, N = null, spin = 0, propA = 0, noz = 0, gearK = 1; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null, tub: [] };
   let rigs = null, whl = null, n1 = 0; const uFlat = { value: -1e5 };      // height of the ground: rubber below it is pressed flat and pushed out to the sides
   const old = () => { simple = buildPlane(P, accent); group.add(simple.group); };
   const ready = HAVE.has(P.id) ? loadModel(P.id).then(M => {
@@ -176,13 +202,19 @@ export function makePlane(P, accent) {
     // at speed the blades melt into a disc
     for (const [n, R, front] of fans) if (front) { const d = nodes[n + '!'] = new THREE.Mesh(new THREE.RingGeometry(R * .24, R * .985, 48, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, opacity: 0 })); mod(d.material, 'fanblur', sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 q;').replace('#include <begin_vertex>', `#include <begin_vertex>\nq=position.xy/${R.toFixed(3)};`); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 q;uniform vec3 uAmbUp;').replace('#include <opaque_fragment>', 'float r=length(q),a=atan(q.y,q.x);float s=.5+.5*sin(a*11.+r*7.);gl_FragColor=vec4(uAmbUp*(.012+.020*r+.010*s*(1.-r)),opacity*smoothstep(.24,.34,r)*(.90-.12*s));'); }); d.rotation.y = Math.PI; const at0 = at[n]; d.position.set(at0[0], at0[1], at0[2] - R * .20); d.renderOrder = 4; group.add(d); }
     for (const m of M.meshes) { if (m.part.startsWith('whl') || m.mat === 'pilot') continue;      // our own pilot sits there instead
-      const o = new THREE.Mesh(m.g, M.mats[m.mat]), a = at[m.part] || [0, 0, 0]; o.position.set(m.mn[0] - a[0], m.mn[1] - a[1], m.mn[2] - a[2]); o.scale.setScalar(m.s); o.castShadow = !m.glass; o.receiveShadow = true; if (m.glass) { o.renderOrder = 5; o.userData.glass = true; } (node[m.part] || group).add(o); if (m.part === 'prop') o.userData.blade = true; }
+      const o = new THREE.Mesh(m.g, M.mats[m.mat]), a = at[m.part] || [0, 0, 0]; o.position.set(m.mn[0] - a[0], m.mn[1] - a[1], m.mn[2] - a[2]); o.scale.setScalar(m.s); o.castShadow = !m.glass; o.receiveShadow = true; if (m.glass) { o.renderOrder = 5; o.userData.glass = true; } (node[m.part] || group).add(o); if (m.part === 'prop') o.userData.blade = true; if (m.part === 'tub') api.tub.push(o); }
     // the engine nozzle closes for normal power and opens for idle and afterburner; the F-22's also tips up and down
     const Z = NOZ[P.id]; if (Z) for (const m of M.meshes) if (m.mat === Z.mat && m.part === 'body') { const o = group.children.find(q => q.geometry === m.g); if (o) { nozz.push(o); if (!m.g.morphAttributes.position) squeeze(m, Z); o.updateMorphTargets(); } }
     // stand each leg exactly on its tyre: how far the drawn wheel is from the point the ground pushes on
     { const kin = {}; for (const p of M.parts) kin[p.name] = p.parent; const root = k => { while (kin[k]) k = kin[k]; return k; }; [['gearN', 'lowN'], ['gearL'], ['gearR']].forEach((R0, i) => { let y = 1e9; for (const m of M.meshes) if (R0.includes(root(m.part))) y = Math.min(y, m.mn[1]); y = Math.min(y, whl.low(k => R0.includes(root(k)))); const d = P.wheels[i] ? P.wheels[i].r[1] + P.wheels[i].rest - y : 0; stand[i] = Math.abs(d) < 0.25 ? d : 0; }); }
     // where the wing really ends: the trail of air starts there
     { let mx = 0; for (const m of M.meshes) if (m.part === 'body' && !m.glass) mx = Math.max(mx, m.mn[0] + m.s); let T = [0, 0, -99], top = 0; const all = M.meshes.filter(m => m.part === 'body' && !m.glass); for (const m of all) { const a = m.g.attributes.position; for (let i = 0; i < a.count; i++) top = Math.max(top, m.mn[0] + a.getX(i) * m.s); } for (const m of all) { const a = m.g.attributes.position; for (let i = 0; i < a.count; i++) { const x = m.mn[0] + a.getX(i) * m.s, z = m.mn[2] + a.getZ(i) * m.s; if (x > top * 0.985 && z > T[2]) T = [x, m.mn[1] + a.getY(i) * m.s, z]; } } api.tip = T; let tail = [0, 0, -99], fin = [0, -99, 0], low = [0, 99, 0]; for (const m of all.concat(M.meshes.filter(m => /^(rud|elev)/.test(m.part)))) { const a = m.g.attributes.position; for (let i = 0; i < a.count; i++) { const x = m.mn[0] + a.getX(i) * m.s, y = m.mn[1] + a.getY(i) * m.s, z = m.mn[2] + a.getZ(i) * m.s; if (Math.abs(x) < P.span * 0.06 && z > tail[2]) tail = [x, y, z]; if (y > fin[1]) fin = [x, y, z]; if (Math.abs(x) < 0.4 && Math.abs(z) < P.length * 0.1 && y < low[1]) low = [x, y, z]; } } api.tail = tail; api.fin = fin; api.low = low; }
+    // where the landing lights really sit: in the front edge of the wing root, in the Cessna's left wing, or on a fighter's nose leg
+    { const cut = (x0, parts, ymax) => { let best = null; for (const m of M.meshes) { if (m.glass || !parts.test(m.part)) continue; const a = m.g.attributes.position, ix = m.g.index.array, X = i => m.mn[0] + a.getX(i) * m.s, Y = i => m.mn[1] + a.getY(i) * m.s, Z = i => m.mn[2] + a.getZ(i) * m.s; for (let t = 0; t < ix.length; t += 3) for (let e = 0; e < 3; e++) { const i = ix[t + e], j = ix[t + (e + 1) % 3], p = X(i) - x0, q = X(j) - x0; if (p * q > 0 || p === q) continue; const k = p / (p - q), y = Y(i) + (Y(j) - Y(i)) * k, z = Z(i) + (Z(j) - Z(i)) * k; if (y < ymax && (!best || z < best[2])) best = [x0, y, z]; } } return best; };
+      const ft = P.kind === 'fighter', w = P.id === 'a388' ? 4.6 : 4.1;
+      if (P.id === 'c172') { const p = cut(-3.15, /^body$/, 9); api.land = [p && { n: group, p: [p[0], p[1], p[2] + 0.035] }]; }
+      else if (!ft) api.land = [-1, 1].map(q => { const p = cut(q * w, /^(body|slat)/, 2); return p && { n: group, p: [p[0], p[1] + 0.02, p[2] + 0.03] }; });
+      else { const b = nodes.lowN || nodes.gearN; if (b) { const nm = b.name, o = at[nm]; const y0 = P.wheels[0].r[1] + P.wheels[0].rest + 0.62, p = cut(0, new RegExp('^' + nm + '$'), 9); api.land = [{ n: b, leg: 1, p: [0, clamp(y0 - o[1], -0.45, 0.1), clamp((p ? p[2] : o[2]) - o[2], -0.24, -0.06) - 0.03] }]; } } }
     if (P.kind === 'prop' && nodes.prop) {      // blades blur into a disc when the propeller turns fast
       const d = nodes.disc = new THREE.Mesh(new THREE.CircleGeometry(0.95, 40), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.NormalBlending, color: 0x15171a }));
       mod(d.material, 'disc', sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 q;').replace('#include <begin_vertex>', '#include <begin_vertex>\nq=position.xy/.95;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 q;').replace('#include <opaque_fragment>', 'float r=length(q);float a=atan(q.y,q.x);gl_FragColor=vec4(mix(outgoingLight,vec3(.75,.6,.15),smoothstep(.86,.95,r)*.25),opacity*smoothstep(.1,.2,r)*smoothstep(1.,.90,r)*(.55+.45*pow(abs(cos(a)),6.))*(1.-r*.35));'); });
@@ -192,17 +224,26 @@ export function makePlane(P, accent) {
   if (HAVE.has(P.id) && !cache[P.id + '!']) { cache[P.id + '!'] = 1; }
 
   const turn = (name, deg) => { const n = nodes[name]; if (n) n.quaternion.setFromAxisAngle(n.userData.axis, deg * DEG); };
+  // lamp i in the plane's own axes, or false when it is folded away
+  api.lampAt = (i, v) => { const L = api.land && api.land[i]; if (!L) return false; v.set(...L.p); let n = L.n; while (n && n !== group) { v.applyQuaternion(n.quaternion).add(n.position); n = n.parent; } return !L.leg || gearK > 0.85; };
   const lift = (name, y) => { const n = nodes[name]; if (n) n.position.y = n.userData.home.y + y; };
   // c: what the plane is doing. comp = how far each leg is pressed in beyond its resting place (metres)
   function pose(c, dt) {
     if (simple) { simple.pose(c.thr, c.gear, c.burner || 0, dt); return; }
     if (!N) return;
-    const ail = (c.ail || 0) * 20, el = -(c.el || 0) * 22, rud = (c.rud || 0) * 22, fl = (c.flap || 0) * (FLAP[P.id] || 30), sp = c.spoil || 0, comp = (c.comp || [0, 0, 0]).map((v, i) => v + stand[i] - (c.sq ? c.sq[i] : 0)), g = clamp(c.gear, 0, 1);
+    const ail = (c.ail || 0) * 20, el = -(c.el || 0) * 22, rud = (c.rud || 0) * 22, fl = (c.flap || 0) * (FLAP[P.id] || 30), sp = c.spoil || 0, comp = (c.comp || [0, 0, 0]).map((v, i) => v + stand[i] - (c.sq ? c.sq[i] : 0)), g = clamp(c.gear, 0, 1); gearK = P.fixedGear ? 1 : g;
     if (P.id === 'c172') { turn('ailL', ail); turn('ailR', -ail); turn('flap', fl); const f = nodes.flap; if (f) { f.position.z = f.userData.home.z + (c.flap || 0) * 0.08; f.position.y = f.userData.home.y - (c.flap || 0) * 0.06; } turn('elev', el); turn('rud', rud); }
     else {
       const ft = P.kind === 'fighter', br = ft ? sp * 25 : 0, own = !!nodes.ailL, mix = ft && !own ? ail * 0.8 : 0; turn('flapL', fl + mix - br); turn('flapR', fl - mix - br); turn('ailL', ail + (ft ? 0 : fl * 0.25)); turn('ailR', -ail + (ft ? 0 : fl * 0.25));
       const sl = -(c.flap || 0) * (SLAT[P.id] || 0) - (ft ? clamp((c.alpha || 0) * 57 - 4, 0, 18) * 0.8 : 0); turn('slatL', sl); turn('slatR', sl);
       const em = ft ? ail * 0.35 : 0; turn('elevL', el * 0.9 + em); turn('elevR', el * 0.9 - em); turn('rudL', rud - br); turn('rudR', rud + br); turn('rud', rud); turn('elev', el);
+      if (nodes.flOL) {                                        // the 777: outer flap, the small one between them, fairings, spoilers
+        const f = c.flap || 0;
+        for (const q of ['L', 'R']) {
+          turn('flO' + q, fl * 0.85); turn('flpr' + q, fl * 0.5); turn('faO' + q, fl * 0.42); turn('faI' + q, fl * 0.42); turn('spl' + q, -sp * 52 - Math.max(0, (q === 'L' ? -ail : ail) - 6) * 0.9);
+          for (const [k, z, y] of [['flO', 0.62, 0.17], ['flpr', 0.42, 0.10]]) { const n = nodes[k + q]; if (n) { n.position.z = n.userData.home.z + f * z; n.position.y = n.userData.home.y - f * y; } }
+        }
+      }
       if (!ft) for (const k of ['flapL', 'flapR', 'slatL', 'slatR']) { const n = nodes[k]; if (n) { const f = c.flap || 0, s = k[0] === 'f' ? 1 : -0.55; n.position.z = n.userData.home.z + f * 0.95 * s; n.position.y = n.userData.home.y - f * (s > 0 ? 0.30 : 0.18); } }
     }
     const F = FOLD[P.id] || (P.fixedGear ? null : FOLD.airliner);
