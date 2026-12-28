@@ -41,17 +41,17 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 <div id="loading"><b>Getting ready to fly</b><span id="load">Loading</span><small>Aircraft and airport models: the FlightGear project (GPL 2). Trees: EZ-Tree (MIT). Full list in CREDITS.md</small></div>
 
 <style>
-#mid{position:fixed;top:6px;left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 1px 3px rgba(0,0,0,.7);pointer-events:none;width:min(560px,calc(100vw - 2*var(--col) - 40px))}
+#topc{position:fixed;left:50%;top:max(8px,env(safe-area-inset-top));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:2}#mid{text-align:center;text-shadow:0 1px 3px rgba(0,0,0,.7);pointer-events:none;width:min(560px,calc(100vw - 2*var(--col) - 40px))}
 #nav{opacity:.9}
 #warn{margin-top:4px;font-size:22px;font-weight:700;color:var(--bad)}
 #hint{margin-top:3px;font-size:16px;line-height:1.3}
 .tag{position:fixed;left:0;top:0;font-size:14px;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.8);pointer-events:none;will-change:transform}
 .tag::before{content:"";display:block;width:8px;height:8px;border:2px solid #fff;border-radius:50%;margin:0 auto 2px}
-#say{position:fixed;left:50%;top:17%;transform:translateX(-50%);padding:7px 14px;border-radius:7px;background:rgba(10,16,22,.78);font-size:16px;white-space:nowrap;opacity:0;transition:opacity .16s;pointer-events:none}#say.on{opacity:1}
+#say{padding:7px 14px;border-radius:7px;background:rgba(10,16,22,.78);font-size:16px;max-width:calc(100vw - 2*var(--col) - 40px);text-align:center;opacity:0;transition:opacity .16s;pointer-events:none}#say.on{opacity:1}
 .tag.pl::before{border-color:var(--warm);background:var(--warm)}
 </style>
-<div id="mid"><div id="nav"></div><div id="warn"></div><div id="hint"></div></div>
-<div id="tags"></div><div id="say" role="status"></div>
+<div id="topc"><div id="guide"></div><div id="mid"><div id="nav"></div><div id="warn"></div><div id="hint"></div></div><div id="say" role="status"></div></div>
+<div id="tags"></div>
 
 <style>
 .col{position:fixed;bottom:calc(var(--bar) + 8px);display:flex;flex-direction:column;gap:5px;width:var(--col)}
@@ -61,9 +61,9 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 .col button.on{border-color:var(--warm);box-shadow:inset 0 0 0 1px var(--warm)}
 .col button:disabled{opacity:.5}
 .col button:active,#menu button:active{background:rgba(255,255,255,.28)}
-#menu{position:fixed;display:none;flex-direction:column;gap:5px;padding:8px;border-radius:10px;background:rgba(12,18,26,.82);border:1px solid var(--line);max-height:calc(100vh - 60px);overflow:auto;z-index:5;touch-action:pan-y}
+#menu{position:fixed;display:none;flex-direction:column;gap:5px;padding:8px;border-radius:10px;background:rgba(12,18,26,.9);border:1px solid var(--line);max-height:calc(100vh - 60px);overflow:auto;z-index:8;touch-action:pan-y}
 #menu.on{display:flex}
-#pals{position:fixed;display:none;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100vw - 32px));max-height:calc(100dvh - 24px);overflow:auto;flex-direction:column;gap:9px;padding:14px 16px;border-radius:12px;background:rgba(12,18,26,.92);border:1px solid var(--line);z-index:6;touch-action:pan-y}#pals.on{display:flex}
+#pals{position:fixed;display:none;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100vw - 32px));max-height:calc(100dvh - 24px);overflow:auto;flex-direction:column;gap:9px;padding:14px 16px;border-radius:12px;background:rgba(12,18,26,.92);border:1px solid var(--line);z-index:7;touch-action:pan-y}#pals.on{display:flex}
 #pals .row{display:flex;gap:8px;align-items:center}#pals h3{margin:0;font-size:19px;flex:1}#pals p{margin:0;font-weight:500;opacity:.9}#pals .st{min-height:1.2em}#pals .code{font-size:34px;font-weight:700;letter-spacing:.14em;-webkit-user-select:text;user-select:text}
 #pals button{background:var(--glass);border:1px solid var(--line);border-radius:7px;min-height:40px;padding:4px 14px}#pals button.big{flex:1;background:var(--warm);border:0;color:#1a1206;font-weight:700}
 #pals .who{display:flex;flex-direction:column;gap:6px}#pals .who:empty{display:none}#pals .who .row span{flex:1;min-width:0}#pals .who small{display:block;font-weight:500;opacity:.85;font-size:13px}
@@ -76,6 +76,7 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 <div class="col" id="colL">
   <button id="bMap">Map<small id="tMap">the island</small></button>
   <button id="bNet">Friends<small id="tNet">solo</small></button>
+  <button id="bEng">Engines<small id="tEng">on</small></button>
   <button id="bGear">Gear<small id="tGear">down</small></button>
   <button id="bSpoil">Spoilers<small id="tSpoil">off</small></button>
   <button id="bTrim">Trim<small id="tTrim">0%</small></button>
@@ -83,16 +84,39 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
   <button id="bPark">Park brake<small id="tPark">on</small></button>
 </div>
 <div class="col" id="colR">
-  <button id="bSound">Sound<small id="tSound">on</small></button>
-  <button id="bGfx">Graphics<small id="tGfx"></small></button>
-  <button id="bTime">Time<small id="tTime"></small></button>
-  <button id="bWx">Weather<small id="tWx"></small></button>
-  <button id="bPlane">Aircraft<small id="tPlane"></small></button>
+  <button id="bMenu">Menu<small id="tMenu">pause</small></button>
+  <button id="bAP">Autopilot<small id="tAP">off</small></button>
   <button id="bCam">Camera<small id="tCam">Chase</small></button>
   <button id="bNext">Next view<small id="tNext"></small></button>
-  <button id="bRun">Restart<small>runway</small></button>
-  <button id="bAir">Air start<small>approach</small></button>
 </div>
+<style>
+/* the co-pilot's card */
+#guide{display:none;pointer-events:auto;width:min(430px,calc(100vw - 2*var(--col) - 48px));padding:7px 10px 8px;border-radius:10px;background:var(--glass)}#guide.on{display:block}
+#guide.bad{background:rgba(74,16,12,.9);border:1px solid var(--bad);width:min(470px,calc(100vw - 2*var(--col) - 48px))}#guide .hd{display:flex;gap:8px;align-items:baseline}#guide .hd b{flex:1;font-size:15px;opacity:.9}#guide.bad .hd b{font-size:19px;opacity:1}#guide .hd span{font-size:13px;font-weight:500;opacity:.8}
+#guide p{margin:3px 0 6px;font-weight:500;font-size:14px;line-height:1.3}#guide button{background:none;border:0;color:#fff}#guide .x{font-size:13px;font-weight:500;padding:6px 4px;margin:-6px -4px;opacity:.85;text-decoration:underline;text-underline-offset:3px}
+#guide .st{display:block;width:100%;text-align:left;position:relative;padding:5px 6px 5px 28px;font-size:15.5px;line-height:1.2;font-weight:500;border-radius:6px;opacity:.75}#guide .st.now{opacity:1;font-weight:700}#guide .st.ok{opacity:.6}#guide .st:not(:disabled):active{background:rgba(255,255,255,.18)}
+#guide .st::before{content:"";position:absolute;left:6px;top:6px;width:12px;height:12px;border-radius:50%;border:2px solid #fff}#guide .st.now::before{border-color:var(--warm);background:var(--warm)}#guide .st.ok::before{border:0;border-radius:0;width:6px;height:11px;left:10px;top:5px;border-right:2.5px solid #6fe08a;border-bottom:2.5px solid #6fe08a;transform:rotate(42deg)}
+/* shows where a switch is */
+#ring{position:fixed;left:-37px;top:-37px;width:74px;height:74px;border-radius:50%;border:4px solid var(--warm);box-shadow:0 0 0 3px rgba(0,0,0,.45),inset 0 0 0 2px rgba(0,0,0,.35);pointer-events:none;display:none;z-index:3}#ring.on{display:block;animation:ring .8s ease-in-out infinite alternate}@keyframes ring{from{scale:1}to{scale:.8}}
+.here{outline:4px solid var(--warm)!important;outline-offset:3px;animation:here .5s ease-in-out 6 alternate}@keyframes here{from{outline-offset:2px}to{outline-offset:7px}}
+/* the autopilot */
+#ap{position:fixed;display:none;left:50%;bottom:calc(var(--bar) + 18px + var(--btn));transform:translateX(-50%);width:min(560px,calc(100vw - 2*(var(--col) + 34px)));padding:7px;gap:6px;flex-direction:column;border-radius:10px;background:rgba(12,18,26,.72);border:1px solid var(--line);z-index:2;touch-action:none}body.touchy #ap{width:min(560px,calc(100vw - 2*(var(--col) + var(--stick) + 46px)))}#ap.on{display:flex}
+#ap .r{display:flex;gap:5px}#ap button{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.34);border-radius:6px;min-height:34px;padding:1px 4px;line-height:1.05;touch-action:none}#ap button:active{background:rgba(255,255,255,.28)}#ap button.on{border-color:var(--warm);box-shadow:inset 0 0 0 1px var(--warm);background:rgba(255,138,42,.24)}#ap button.arm{border:1px dashed var(--warm)}
+#ap .d{flex:1 1 0;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:3px}#ap .d .v{grid-column:1/3;font-variant-numeric:tabular-nums;font-size:18px;font-weight:700;cursor:ew-resize;white-space:nowrap}#ap .d .v small,#ap .m small{display:block;font-size:11.5px;font-weight:500;opacity:.85}#ap .d .q{font-size:19px;font-weight:700;min-height:30px}
+#ap .m{flex:1 1 0;min-width:0;white-space:nowrap}#ap #apTo{flex:1.5 1 0;overflow:hidden;text-overflow:ellipsis}#ils{flex:none;width:92px;height:92px;align-self:center;border-radius:6px;background:rgba(0,0,0,.42)}#ap .top{display:flex;gap:6px}#ap .top .r{flex:1}
+@media (max-height:480px){#ap .d .q{min-height:27px}#ap button{min-height:30px}#ap .d .v{font-size:15.5px}#guide .st{font-size:14.5px}}@media (max-width:930px){#ils{display:none}}
+/* the pause menu */
+#sheet{position:fixed;inset:0;display:none;z-index:4;background:rgba(9,16,23,.8);overflow:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 20px max(16px,env(safe-area-inset-left));touch-action:pan-y}#sheet.on{display:block}#sheet .in{max-width:720px;margin:0 auto;display:grid;gap:12px}#sheet h2{margin:0;font-size:28px}
+#sheet .top{display:flex;gap:10px;align-items:center}#sheet .top h2{flex:1}#sheet h3{margin:4px 0 -5px;font-size:15px;font-weight:600;opacity:.85}#sheet .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:7px}#sheet button{background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:7px;min-height:46px;padding:4px 10px;line-height:1.1}#sheet button small{display:block;font-size:12.5px;font-weight:500;opacity:.85}#sheet button.big{background:var(--warm);border:0;color:#1a1206;font-weight:700;font-size:17px;padding:4px 20px}
+</style>
+<div id="ring"></div>
+<div id="ap" role="group" aria-label="Autopilot"></div>
+<div id="sheet" role="dialog" aria-label="Menu"><div class="in">
+  <div class="top"><h2 id="shT">Paused</h2><button id="bHome">Main menu</button><button id="bGo" class="big">Back to the flight</button></div>
+  <h3>Start again</h3><div class="g"><button id="bStand">Parking stand<small>engines off</small></button><button id="bRun">Runway<small>ready to go</small></button><button id="bFar">Approach<small>autopilot on</small></button><button id="bAir">Short final<small>about to land</small></button></div>
+  <h3>Change</h3><div class="g"><button id="bPlane">Aircraft<small id="tPlane"></small></button><button id="bWx">Weather<small id="tWx"></small></button><button id="bTime">Time<small id="tTime"></small></button></div>
+  <h3>Settings</h3><div class="g"><button id="bGfx">Graphics<small id="tGfx"></small></button><button id="bSound">Sound<small id="tSound">on</small></button><button id="bGuide">Co-pilot's steps<small id="tGuide">on</small></button></div>
+</div></div>
 <div id="menu"></div>
 <div id="pals" role="dialog" aria-label="Fly with friends"></div>
 <style>
@@ -103,7 +127,7 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 #atlas input{width:min(270px,58vw);font-size:16px;-webkit-user-select:text;user-select:text}#atlas input::placeholder{color:rgba(255,255,255,.7)}
 #atlas .list{position:absolute;left:max(10px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 48px);width:min(270px,58vw);max-height:calc(100dvh - 210px);overflow:auto;display:flex;flex-direction:column;gap:4px;touch-action:pan-y;overscroll-behavior:contain}
 #atlas .list button{text-align:left;padding:6px 12px;flex:none}#atlas .list small{display:block;font-size:12.5px;font-weight:500;opacity:.85}#atlas .list p{margin:4px 0;padding:8px 12px;border-radius:7px;background:rgba(12,18,26,.84)}#atlas .cur{border-color:var(--warm);box-shadow:inset 0 0 0 1px var(--warm)}
-#atlas .card{position:absolute;display:none;right:max(10px,env(safe-area-inset-right));bottom:30px;width:min(360px,calc(100vw - 20px));padding:12px 14px;border-radius:10px;background:rgba(12,18,26,.92);border:1px solid var(--line)}#atlas .card.on{display:block}#atlas h3{margin:0 0 3px;font-size:19px}#atlas .card p{margin:0 0 10px;font-weight:500;line-height:1.3}#atlas .row{display:flex;gap:8px}#atlas .big{flex:1;background:var(--warm);border:0;color:#1a1206;font-weight:700}
+#atlas .card{position:absolute;display:none;right:max(10px,env(safe-area-inset-right));bottom:30px;width:min(360px,calc(100vw - 20px));padding:12px 14px;border-radius:10px;background:rgba(12,18,26,.92);border:1px solid var(--line)}#atlas .card.on{display:block}#atlas h3{margin:0 0 3px;font-size:19px}#atlas .card p{margin:0 0 10px;font-weight:500;line-height:1.3}#atlas .row{display:flex;gap:8px;flex-wrap:wrap}#atlas .row button{padding:4px 11px}#atlas .big{flex:1;background:var(--warm);border:0;color:#1a1206;font-weight:700}
 @media (max-width:640px){#atlas.picked .list{display:none}}
 #atlas .src{position:absolute;right:10px;bottom:6px;left:10px;text-align:right;font-size:11.5px;font-weight:500;text-shadow:0 1px 3px #000;pointer-events:none}
 #trip{position:fixed;inset:0;display:none;z-index:8;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#10202e;font-size:22px;text-align:center;padding:0 20px}#trip.on{display:flex}#trip i{display:block;width:min(260px,60vw);height:4px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden}#trip i b{display:block;height:100%;width:100%;background:var(--warm);transform-origin:0 50%;transform:scaleX(0);transition:transform .25s}#trip small{font-size:14px;font-weight:500;opacity:.85}
@@ -111,7 +135,7 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 </style>
 <div id="atlas" role="dialog" aria-label="Choose an airport"></div><div id="trip" role="status"><span id="tripT"></span><i><b id="tripB"></b></i></div><div id="src"></div>
 <button id="bStick" hidden>Fly the plane</button>
-<div id="feet"><button id="bOut" hidden>Get out</button><button id="bSeat" hidden>Change seat</button><button id="bCtl" hidden></button></div><div id="veil"></div>
+<div id="feet"><button id="bOut" hidden>Get out</button><button id="bSeat" hidden>Change seat</button><button id="bCtl" hidden></button><button id="bPush" hidden>Push back</button></div><div id="veil"></div>
 
 <style>
 .stick{display:none;transition:transform .16s ease-out;position:fixed;bottom:calc(var(--bar) + 20px + var(--btn));width:var(--stick);height:var(--stick);border-radius:50%;background:var(--glass);border:1px solid var(--line)}
@@ -145,7 +169,7 @@ body.touchy #pw{display:block}
 @media (max-width:700px){#bar .wide{display:none}}
 #over{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:rgba(10,14,20,.45);text-align:center;z-index:6}
 #over.on{display:flex}#over h2{margin:0;font-size:36px}
-#over button{background:var(--warm);border:0;border-radius:8px;padding:12px 22px;font-size:20px;font-weight:700;color:#1a1206}
+#over button{background:var(--warm);border:0;border-radius:8px;padding:12px 22px;font-size:20px;font-weight:700;color:#1a1206}#over button.quiet{background:rgba(12,18,26,.7);border:1px solid var(--line);color:#fff;font-size:16px;padding:9px 18px}
 #fail{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:30px;text-align:center;background:#14202c;z-index:7}
 </style>
 <div id="bar">
@@ -155,9 +179,23 @@ body.touchy #pw{display:block}
   <div><b id="vVs">0</b><span>Climb ft/min</span></div>
   <div><b id="vPwr">0%</b><span>Power</span></div>
   <div class="wide"><b id="vG">1.0</b><span>G</span></div>
-  <div class="wide"><b id="vRwy"></b><span>To runway</span></div>
+  <div class="wide"><b id="vRwy"></b><span id="nRwy">To runway</span></div>
 </div>
-<div id="over"><h2 id="overT"></h2><button id="overB">Restart on the runway</button></div>
+<div id="over"><h2 id="overT"></h2><button id="overB">Restart on the runway</button><button id="overH" class="quiet">Main menu</button></div>
+<style>
+/* The main menu. The aircraft stands behind it, in the real scene. The choices lie on one long paper strip,
+   like the flight strips on a controller's desk: pale blue for a plane that is about to leave. */
+:root{--paper:#dbe8f0;--ink2:#14212c;--rule:#8ba3b3}
+#home{position:fixed;inset:0;display:none;z-index:6;color:#fff;touch-action:manipulation}#home.on{display:block}body.home .col,body.home .stick,body.home #pw,body.home #under,body.home #feet,body.home #bar,body.home #mid,body.home #tags,body.home #guide,body.home #ap,body.home #hudc,body.home #bStick,body.home #say,body.sheet #topc,body.sheet #ap,body.sheet .stick,body.sheet #pw,body.sheet #under,body.sheet #feet,body.sheet .col,body.sheet #ring{display:none!important}body.home #src{top:auto;bottom:4px;left:50%;transform:translateX(-50%);max-width:none;white-space:nowrap}
+#home h1{position:absolute;margin:0;left:max(22px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));font-size:clamp(38px,8vh,64px);line-height:1;font-weight:700;letter-spacing:-.01em;text-shadow:0 2px 18px rgba(0,20,40,.45)}
+#home .cor{position:absolute;right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));display:flex;gap:8px}#home .cor button{background:rgba(12,24,34,.55);border:1px solid rgba(255,255,255,.5);border-radius:7px;min-height:44px;padding:4px 16px;line-height:1.05}#home .cor small{display:block;font-size:12.5px;font-weight:500;opacity:.9}
+#strip{position:absolute;left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));bottom:max(24px,calc(env(safe-area-inset-bottom) + 12px));display:flex;background:var(--paper);color:var(--ink2);border-radius:5px;box-shadow:0 10px 34px rgba(0,20,36,.4);overflow:hidden}
+#strip button{flex:1 1 0;min-width:0;background:none;border:0;border-right:1.5px solid var(--rule);border-radius:0;text-align:left;padding:9px 12px 10px;min-height:66px;line-height:1.1}#strip button span{display:block;font-size:13px;font-weight:500;color:#3c5363}#strip button b{display:block;font-size:19px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}#strip button i{display:block;font-style:normal;font-size:12.5px;font-weight:500;color:#3c5363;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#strip button.cur{background:#fff}#strip button:active{background:#fff}
+#strip #hFly{flex:0 0 clamp(108px,14vw,170px);background:var(--warm);color:#1a1206;border-right:0;text-align:center;font-size:28px;font-weight:700}#strip #hFly:active{background:#ffa75c}
+#pick{position:absolute;display:none;background:var(--paper);color:var(--ink2);border-radius:5px;box-shadow:0 10px 34px rgba(0,20,36,.4);padding:6px;max-height:calc(100dvh - 190px);overflow:auto;touch-action:pan-y;min-width:230px;max-width:min(330px,calc(100vw - 28px))}#pick.on{display:block}#pick button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);padding:9px 10px;min-height:44px;font-size:17px;line-height:1.15}#pick button:last-child{border-bottom:0}#pick button small{display:block;font-size:13px;font-weight:500;color:#3c5363;margin-top:1px}#pick button.cur{background:#fff;box-shadow:inset 4px 0 0 var(--warm)}#pick h4{margin:8px 10px 4px;font-size:13px;font-weight:600;color:#3c5363}
+@media (max-width:900px){#strip button{padding:8px 9px 8px}#strip button b{font-size:16.5px}}@media (max-width:700px){#strip{flex-wrap:wrap}#strip button{flex:1 1 33%;border-bottom:1.5px solid var(--rule)}#strip #hFly{flex:1 1 100%;min-height:58px}}
+</style>
+<div id="home"><h1>Flight</h1><div class="cor"><button id="hNet">Friends<small id="hNetT">solo</small></button><button id="hSet">Settings</button></div><div id="pick"></div><div id="strip"></div></div>
 <div id="fail">This device could not start 3D graphics, so the game cannot run here.</div>
 
 <script type="module" src="game.js"></script>

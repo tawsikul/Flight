@@ -40,7 +40,7 @@ export function buildCockpit(id, controls, sys) {
   const loaded = loadModel(file).then(M => {
     if (gone) return; const node = { body: root };
     for (const p of M.parts) { const g = node[p.name] = new THREE.Group(); g.matrixAutoUpdate = false; root.add(g); parts.push({ g, an: p.an, key: '', name: p.name }); }
-    SW = (M.switches || []).map(w => ({ ...w, v: w.i || (Array.isArray(w.v) ? w.v[0] : 0), now: w.i || 0, role: role(w), c3: new THREE.Vector3(...w.c), mv: [], list: Array.isArray(w.v) ? w.v : null })); movers = (M.movers || []).map((q, i) => ({ an: q.an, s: q.s, row: i + 1 })); movers.forEach(q => { q.on = q.an.some(r => /^(win|door)/.test(r.ch)); SW[q.s].mv.push(q); }); for (const [label, c, r] of PANES[id] || []) { const w = { label, c, r, k: 'm', prop: '', v: 0, now: 0, mv: [], c3: new THREE.Vector3(...c), pane: 1 }; w.role = role(w); SW.push(w); }
+    SW = (M.switches || []).map(w => ({ ...w, v: w.i || (Array.isArray(w.v) ? w.v[0] : 0), now: w.i || 0, role: role(w, INSIDE[id] === 'a388'), c3: new THREE.Vector3(...w.c), mv: [], list: Array.isArray(w.v) ? w.v : null })); movers = (M.movers || []).map((q, i) => ({ an: q.an, s: q.s, row: i + 1 })); movers.forEach(q => { q.on = q.an.some(r => /^(win|door)/.test(r.ch)); SW[q.s].mv.push(q); }); for (const [label, c, r] of PANES[id] || []) { const w = { label, c, r, k: 'm', prop: '', v: 0, now: 0, mv: [], c3: new THREE.Vector3(...c), pane: 1 }; w.role = role(w); SW.push(w); }
     tab = new Float32Array((movers.length + 1) * 16); for (let r = 0; r <= movers.length; r++) for (let d = 0; d < 4; d++) tab[r * 16 + d * 5] = 1; table = new THREE.DataTexture(tab, 4, movers.length + 1, THREE.RGBAFormat, THREE.FloatType); table.needsUpdate = true;
     for (const w of SW) { const v = w.role && sys ? sys.read(w.role) : null; if (v !== null && v !== undefined) w.v = w.k === 'a' && (w.role === 'dome' || w.role === 'panel') ? w.lo + v * (w.hi - w.lo) : v; w.now = NaN; }
     for (const k of ['sheet', 'decal']) if (M.mats[k] && M.mats[k].map) { M.mats[k].emissiveMap = M.mats[k].map; M.mats[k].emissive.setScalar(0); glow.push(M.mats[k]); }
@@ -64,7 +64,7 @@ export function buildCockpit(id, controls, sys) {
   const chv = (c, t) => (c.id === 'trim' ? t * 2 - 1 : t);
   const px = (L, t) => { pt.copy(L.grip).applyMatrix4(place(L.p.an, { ...val, [L.c.id]: chv(L.c, t) }, m)); pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight, pt.z]; };
   const nearest = (L, x, y) => { let b = 1e9, bt = 0; for (let i = 0; i <= 24; i++) { const [a, c, z] = px(L, i / 24); if (z > 1) continue; const d = Math.hypot(a - x, c - y); if (d < b) { b = d; bt = i / 24; } } return [b, bt]; };
-  const api = {
+  const pt2 = new THREE.Vector3(), api = {
     scene, root, camera, mask: true, levers, loaded, id, val, fill: { f16: 2.4, a388: 4.2, a359: 4.2, c172: 1.8, b77w: 1.6 }[id] || 1.1, get ready() { return ready; }, seats: SEATS[id] || SEATS.c172,
     // where a spot on a moving part is now
     at(name, p) { const g = root.getObjectByName ? parts.find(q => q.name === name) : null; return g ? p.applyMatrix4(g.g.matrix) : p; },
@@ -92,6 +92,12 @@ export function buildCockpit(id, controls, sys) {
       if (w.k !== 'm') w.v = v; const say = w.role && sys ? sys.write(w.role, w.k === 'm' ? 1 : v, w, dir) : null; for (const q of SW) if (q !== w && q.role && q.role === w.role && q.k === w.k && q.k !== 'm') q.v = w.v;
       return say || w.label + (w.k === 't' ? (w.v > 0.5 ? ': on' : ': off') : w.k === 'a' ? ': ' + (w.hi - w.lo > 6 ? Math.round(w.v) : Math.round((w.v - w.lo) / (w.hi - w.lo) * 100) + '%') : w.k === 'c' ? ': position ' + ((w.v0i % (w.list || [0, 1]).length) + 1) : '');
     },
+    // after a restart or a button outside: put the switches where the systems are
+    agree() { if (!sys) return; for (const w of SW) { if (!w.role || w.k === 'm') continue; const v = sys.read(w.role); if (v === null || v === undefined) continue; if (w.k === 't') w.v = v > 0.5 ? 1 : 0; else if (w.role === 'mags' || w.role === 'mixture' || w.role === 'cutL' || w.role === 'cutR') w.v = v; } },
+    // which way to look from a seat to see something
+    toward(w, seat = 0) { const p = api.poke(w, new THREE.Vector3()); if (!p) return null; const a = (api.seats[seat] || api.seats[0]).at; p.x -= a[0]; p.y -= a[1]; p.z -= a[2]; return [Math.atan2(p.x, -p.z), Math.atan2(p.y, Math.hypot(p.x, p.z)), p.length()]; },
+    // where it is on the screen now
+    seen(w) { const p = api.poke(w, pt2); if (!p) return null; camera.updateMatrixWorld(); p.project(camera); return [(p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight, p.z]; },
     get switches() { return SW; }, spot(w) { camera.updateMatrixWorld(); pt.copy(w.c3).project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight, pt.z]; },
     work(dt) {
       for (const p of press) { p.t -= dt; if (p.t <= 0) p.w.v = 0; } press = press.filter(p => p.t > 0); let ch = false; const e = 1 - Math.exp(-dt * 22);

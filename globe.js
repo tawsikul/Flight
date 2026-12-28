@@ -5,6 +5,7 @@ import { makeEarth, X_, Y_, latOf, lonOf, metres } from './earth.js';
 import { AIRPORTS, PAVED, swap, DEG } from './world.js';
 import { U, mod, SOFT } from './gfx.js';
 import { G } from './terrain.js';
+import { findStands } from './stands.js';
 import { tarmac, paint, runwayPicture, lampSkin, PATCH } from './scenery.js';
 
 const ROUND = 40075016.7, Z = 16384, clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, nap = ms => new Promise(r => setTimeout(r, ms));
@@ -31,16 +32,16 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
   const low = new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType); low.needsUpdate = true;
 
   // ---------- one real airport ----------
-  const asphalt = tarmac('a', null, '.100,.102,.106'), yellow = paint(0xc98a08);
+  const asphalt = tarmac('a', null, '.100,.102,.106'), slab = tarmac('s', null, '.245,.24,.228', true), yellow = paint(0xc98a08); slab.polygonOffsetFactor *= 0.5; slab.polygonOffsetUnits *= 0.5;      // where they overlap, the taxiway shows
   // a strip laid over the ground: middle line, width, height above the ground
-  function ribbon(out, pts, w, up, high, step = 30) {
+  function ribbon(out, pts, w, up, high, step = 30, square = false) {
     const P = []; for (let i = 0; i < pts.length; i += 2) { const x = pts[i], z = pts[i + 1], n = P.length; if (n && Math.hypot(P[n - 1][0] - x, P[n - 1][1] - z) < 0.4) continue; if (n) { const [a, b] = P[n - 1], l = Math.hypot(x - a, z - b), m = Math.floor(l / step); for (let k = 1; k <= m; k++) if (l - k * step > step * 0.3) P.push([a + (x - a) * k * step / l, b + (z - b) * k * step / l]); } P.push([x, z]); }
     if (P.length < 2) return; const { p, u, i: I } = out; let along = 0;
     for (let k = 0; k < P.length; k++) {
       const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], c = P[k]; let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; let f = 1; if (k && k < P.length - 1) { const ex = c[0] - a[0], ez = c[1] - a[1], m = Math.hypot(ex, ez) || 1; f = Math.min(1.5, 1 / Math.max(0.4, (ex * dx + ez * dz) / m)); } if (k) along += Math.hypot(c[0] - a[0], c[1] - a[1]);
       const n = p.length / 3; for (const s of [-1, 1]) { const x = c[0] - dz * s * w / 2 * f, z = c[1] + dx * s * w / 2 * f; p.push(x, up(x, z) + high, z); u.push(s * 0.5 + 0.5, along); } if (k) I.push(n - 2, n - 1, n, n - 1, n + 1, n);
     }
-    if (w > 5) for (const c of [P[0], P[P.length - 1]]) { const n = p.length / 3; p.push(c[0], up(c[0], c[1]) + high, c[1]); u.push(0, 0); for (let a = 0; a <= 12; a++) { const x = c[0] + Math.cos(a / 6 * Math.PI) * w / 2, z = c[1] + Math.sin(a / 6 * Math.PI) * w / 2; p.push(x, up(x, z) + high, z); u.push(0, 0); if (a) I.push(n, n + a + 1, n + a); } }
+    if (w > 5 && !square) for (const c of [P[0], P[P.length - 1]]) { const n = p.length / 3; p.push(c[0], up(c[0], c[1]) + high, c[1]); u.push(0, 0); for (let a = 0; a <= 12; a++) { const x = c[0] + Math.cos(a / 6 * Math.PI) * w / 2, z = c[1] + Math.sin(a / 6 * Math.PI) * w / 2; p.push(x, up(x, z) + high, z); u.push(0, 0); if (a) I.push(n, n + a + 1, n + a); } }
   }
   // spots all over a paved piece: its corners and the middle of every triangle
   function spots({ p, i: I }, out) { for (let i = 0; i < p.length; i += 3) out.push(p[i], p[i + 2], p[i + 1]); for (let t = 0; t < I.length; t += 3) { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3; out.push((p[a] + p[b] + p[c]) / 3, (p[a + 2] + p[b + 2] + p[c + 2]) / 3, (p[a + 1] + p[b + 1] + p[c + 1]) / 3); } }
@@ -50,8 +51,8 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     const X0 = X_(p.lon), Y0 = Y_(p.lat), k = ROUND * Math.cos(p.lat * DEG), lx = X => (X - X0) * k, lz = Y => (Y - Y0) * k, port = { p, X0, Y0, k, dead: false, group: new THREE.Group(), ox: 0, oz: 0, sc: 1 };
     const rw = p.rw.map(r => ({ ids: [r[0], r[1]], a: [lx(X_(r[3])), lz(Y_(r[2]))], b: [lx(X_(r[5])), lz(Y_(r[4]))], wid: r[6] || (p.size ? 45 : 23), soft: r[7] === 2, lit: !!r[8] || p.size === 2 }));
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const r of rw) for (const e of [r.a, r.b]) { x0 = Math.min(x0, e[0]); x1 = Math.max(x1, e[0]); z0 = Math.min(z0, e[1]); z1 = Math.max(z1, e[1]); } x0 -= 900; x1 += 900; z0 -= 900; z1 += 900;
-    const ti0 = Math.floor((X0 + x0 / k) * Z), ti1 = Math.floor((X0 + x1 / k) * Z), tj0 = Math.floor((Y0 + z0 / k) * Z), tj1 = Math.floor((Y0 + z1 / k) * Z), jobs = [], lines = { runway: [], taxiway: [] }, areas = [];
-    for (let j = tj0; j <= tj1; j++) for (let i = ti0; i <= ti1; i++) jobs.push(staff.ask('strips', [i, j], 300).then(o => { const loc = r => { const t = new Float64Array(r.length); for (let n = 0; n < r.length; n += 2) { t[n] = lx((i + r[n]) / Z); t[n + 1] = lz((j + r[n + 1]) / Z); } return t; }; for (const n of ['runway', 'taxiway']) for (const r of o[n]) lines[n].push(loc(r)); for (const r of o.area) areas.push(loc(r)); }, () => {}));
+    const ti0 = Math.floor((X0 + x0 / k) * Z), ti1 = Math.floor((X0 + x1 / k) * Z), tj0 = Math.floor((Y0 + z0 / k) * Z), tj1 = Math.floor((Y0 + z1 / k) * Z), jobs = [], lines = { runway: [], taxiway: [] }, areas = [], houses = [];
+    for (let j = tj0; j <= tj1; j++) for (let i = ti0; i <= ti1; i++) jobs.push(staff.ask('strips', [i, j], 300).then(o => { const loc = r => { const t = new Float64Array(r.length); for (let n = 0; n < r.length; n += 2) { t[n] = lx((i + r[n]) / Z); t[n + 1] = lz((j + r[n + 1]) / Z); } return t; }; for (const n of ['runway', 'taxiway']) for (const r of o[n]) lines[n].push(loc(r)); for (const r of o.area) areas.push(loc(r)); for (const r of o.house) houses.push(loc(r)); }, () => {}));
     for (let j = Math.floor(tj0 / 4); j <= Math.floor(tj1 / 4); j++) for (let i = Math.floor(ti0 / 4); i <= Math.floor(ti1 / 4); i++) { const t = E.demTile(12, i, j, 300); if (t) jobs.push(t.wait); }
     await Promise.all(jobs); if (port.dead) return null;
     // the map drawing knows better than the list where each runway lies: slide it onto the drawn line
@@ -66,6 +67,11 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     const tw = p.size === 2 ? 23 : p.size === 1 ? 17 : 10, taxi = lines.taxiway.filter(t => reach(t[0], t[1]) < 2300 && reach(t[t.length - 2], t[t.length - 1]) < 2300);
     for (const t of taxi) for (let i = 0; i < t.length; i += 2) { x0 = Math.min(x0, t[i] - 300); x1 = Math.max(x1, t[i] + 300); z0 = Math.min(z0, t[i + 1] - 300); z1 = Math.max(z1, t[i + 1] + 300); }
 
+    // ---- where planes park ----
+    { const f = await findStands({ code: p.icao, size: p.size, lx: v => lx(X_(v)), lz: v => lz(Y_(v)), taxi, rw, houses }); if (port.dead) return null; port.stands = f.stands; port.web = f.web; }
+    for (const q of port.stands) { x0 = Math.min(x0, q.x - 200); x1 = Math.max(x1, q.x + 200); z0 = Math.min(z0, q.z - 200); z1 = Math.max(z1, q.z + 200); }
+    const pad = q => { const u = q.l / 2, w = q.w / 2, at = (a, b) => [q.x + q.dx * a - q.dz * b, q.z + q.dz * a + q.dx * b]; return [at(u, -w), at(u, w), at(-u, w), at(-u, -w)]; };
+
     // ---- level the ground: the free height map has every hangar and tree in it, so smooth it out under the airport ----
     const C = 40, gw = Math.ceil((x1 - x0) / C) + 1, gh = Math.ceil((z1 - z0) / C) + 1, raw = new Float32Array(gw * gh); let H = new Float32Array(gw * gh);
     for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) raw[j * gw + i] = Math.max(0, E.rawAt(X0 + (x0 + i * C) / k, Y0 + (z0 + j * C) / k));
@@ -73,6 +79,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     const blur = (S, R, times) => { let a = S, b = new Float32Array(S.length); for (let t = 0; t < times; t++) { for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { let v = 0; for (let e = -R; e <= R; e++) v += a[j * gw + clamp(i + e, 0, gw - 1)]; b[j * gw + i] = v / (2 * R + 1); } [a, b] = [b, a]; for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { let v = 0; for (let e = -R; e <= R; e++) v += a[clamp(j + e, 0, gh - 1) * gw + i]; b[j * gw + i] = v / (2 * R + 1); } [a, b] = [b, a]; } return a; };
     H = blur(H, 4, 2); let K = new Float32Array(gw * gh); const stamp = (x, z, r) => { const ci = (x - x0) / C, cj = (z - z0) / C, R = Math.ceil(r / C); for (let j = Math.max(0, Math.floor(cj) - R); j <= Math.min(gh - 1, Math.ceil(cj) + R); j++) for (let i = Math.max(0, Math.floor(ci) - R); i <= Math.min(gw - 1, Math.ceil(ci) + R); i++) if (Math.hypot(i - ci, j - cj) * C < r) K[j * gw + i] = 1; };
     for (const r of rw) for (let al = -r.len / 2 - 90; al <= r.len / 2 + 90; al += 40) stamp(r.x + r.dx * al, r.z + r.dz * al, 190); for (const t of taxi) for (let i = 2; i < t.length; i += 2) { const l = Math.hypot(t[i] - t[i - 2], t[i + 1] - t[i - 1]), n = Math.ceil(l / 40); for (let e = 0; e <= n; e++) stamp(t[i - 2] + (t[i] - t[i - 2]) * e / n, t[i - 1] + (t[i + 1] - t[i - 1]) * e / n, 130); }
+    for (const q of port.stands) { stamp(q.x, q.z, q.l * 0.5 + 70); const t = q.lead || []; for (let i = 2; i < t.length; i += 2) { const l = Math.hypot(t[i] - t[i - 2], t[i + 1] - t[i - 1]), n = Math.ceil(l / 40); for (let e = 0; e <= n; e++) stamp(t[i - 2] + (t[i] - t[i - 2]) * e / n, t[i - 1] + (t[i + 1] - t[i - 1]) * e / n, 110); } }
     K = blur(K, 1, 2);
     const grid = (S, x, z) => { const gx = clamp((x - x0) / C, 0, gw - 1.001), gz = clamp((z - z0) / C, 0, gh - 1.001), i = gx | 0, j = gz | 0, u = gx - i, v = gz - j, o = j * gw + i; return (S[o] * (1 - u) + S[o + 1] * u) * (1 - v) + (S[o + gw] * (1 - u) + S[o + gw + 1] * u) * v; };
     // each runway gets one even line of heights along its middle, and is flat from side to side
@@ -83,16 +90,18 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     port.box = [x0, z0, x1, z1]; port.rw = rw; port.reach = reach;
 
     // ---- a small map of what is paved ----
-    { const cell = Math.max(3, (x1 - x0) / 1500, (z1 - z0) / 1500), cw = Math.ceil((x1 - x0) / cell), ch = Math.ceil((z1 - z0) / cell), c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true }); g.scale(1 / cell, 1 / cell); g.translate(-x0, -z0); g.lineCap = g.lineJoin = 'round'; g.lineWidth = tw; for (const t of taxi) { g.beginPath(); for (let i = 0; i < t.length; i += 2) g.lineTo(t[i], t[i + 1]); g.stroke(); } for (const t of areas) { g.beginPath(); for (let i = 0; i < t.length; i += 2) g.lineTo(t[i], t[i + 1]); g.fill(); } const d = g.getImageData(0, 0, cw, ch).data, m = new Uint8Array(cw * ch); for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 127 ? 1 : 0; port.paved = (x, z) => inBox(x, z) && !!m[Math.min(ch - 1, (z - z0) / cell | 0) * cw + Math.min(cw - 1, (x - x0) / cell | 0)]; }
+    { const cell = Math.max(3, (x1 - x0) / 1500, (z1 - z0) / 1500), cw = Math.ceil((x1 - x0) / cell), ch = Math.ceil((z1 - z0) / cell), c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true }); g.scale(1 / cell, 1 / cell); g.translate(-x0, -z0); g.lineCap = g.lineJoin = 'round'; g.lineWidth = tw; for (const q of port.stands) { g.beginPath(); for (const c of pad(q)) g.lineTo(...c); g.fill(); } for (const t of [...taxi, ...port.stands.map(q => q.lead || [])]) { g.beginPath(); for (let i = 0; i < t.length; i += 2) g.lineTo(t[i], t[i + 1]); g.stroke(); } for (const t of areas) { g.beginPath(); for (let i = 0; i < t.length; i += 2) g.lineTo(t[i], t[i + 1]); g.fill(); } const d = g.getImageData(0, 0, cw, ch).data, m = new Uint8Array(cw * ch); for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 127 ? 1 : 0; port.paved = (x, z) => inBox(x, z) && !!m[Math.min(ch - 1, (z - z0) / cell | 0) * cw + Math.min(cw - 1, (x - x0) / cell | 0)]; }
     // ---- the open field: a wide strip beside everything planes roll on, and whatever that closes in. No trees there ----
     { const R = p.size === 2 ? 170 : p.size ? 110 : 60, S = 20, M = R + 340, fx = x0 - M, fz = z0 - M, fw = Math.ceil((x1 - x0 + 2 * M) / S), fh = Math.ceil((z1 - z0 + 2 * M) / S), c = document.createElement('canvas'); c.width = fw; c.height = fh; const g = c.getContext('2d', { willReadFrequently: true }); g.scale(1 / S, 1 / S); g.translate(-fx, -fz); g.lineCap = g.lineJoin = 'round';
-      const path = t => { g.beginPath(); for (let i = 0; i < t.length; i += 2) g.lineTo(t[i], t[i + 1]); }; g.lineWidth = tw + R * 1.3; for (const t of taxi) { path(t); g.stroke(); } g.lineWidth = R * 0.6; for (const t of areas) { path(t); g.closePath(); g.fill(); g.stroke(); } for (const r of rw) { g.lineWidth = r.wid + R * 2; const l = r.len / 2 + R * 0.6; path([r.x - r.dx * l, r.z - r.dz * l, r.x + r.dx * l, r.z + r.dz * l]); g.stroke(); }
+      const path = t => { g.beginPath(); for (let i = 0; i < t.length; i += 2) g.lineTo(t[i], t[i + 1]); }; g.lineWidth = tw + R * 1.3; for (const t of taxi) { path(t); g.stroke(); } for (const q of port.stands) if (q.lead) { path(q.lead); g.stroke(); } else { g.beginPath(); g.arc(q.x, q.z, q.l, 0, 7); g.fill(); } g.lineWidth = R * 0.6; for (const t of areas) { path(t); g.closePath(); g.fill(); g.stroke(); } for (const r of rw) { g.lineWidth = r.wid + R * 2; const l = r.len / 2 + R * 0.6; path([r.x - r.dx * l, r.z - r.dz * l, r.x + r.dx * l, r.z + r.dz * l]); g.stroke(); }
       const d = g.getImageData(0, 0, fw, fh).data, m = new Uint8Array(fw * fh), todo = [0]; for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 100 ? 1 : 0; m[0] = 2; while (todo.length) { const i = todo.pop(), x = i % fw; for (const j of [x ? i - 1 : -1, x < fw - 1 ? i + 1 : -1, i - fw, i + fw]) if (j >= 0 && j < m.length && !m[j]) { m[j] = 2; todo.push(j); } }
       port.open = (x, z) => { const a = Math.floor((x - fx) / S), b = Math.floor((z - fz) / S); return a >= 0 && b >= 0 && a < fw && b < fh && m[b * fw + a] !== 2; }; port.reach = M; }
     port.strip = (x, z) => { let d = -99; for (const r of rw) { if (r.soft) continue; const px = x - r.x, pz = z - r.z; d = Math.max(d, Math.min(r.len / 2 - Math.abs(px * r.dx + pz * r.dz), r.wid / 2 - Math.abs(pz * r.dx - px * r.dz))); } return d; };
 
     // ---- draw it ----
     const pin = [], g = port.group, o1 = { p: [], u: [], i: [] }, o2 = { p: [], u: [], i: [] };
+    const o0 = { p: [], u: [], i: [] }; for (const q of port.stands) { ribbon(o0, [q.x - q.dx * q.l / 2, q.z - q.dz * q.l / 2, q.x + q.dx * q.l / 2, q.z + q.dz * q.l / 2], q.w, up, 0.03, 12, true); if (!q.lead) continue; ribbon(o0, q.lead, tw, up, 0.03, 15); if (p.size) { ribbon(o2, q.lead, 0.3, up, 0.06, 15); const f = q.in ? 0.32 : -0.32, X = q.x + q.dx * q.l * f, Zz = q.z + q.dz * q.l * f; ribbon(o2, [q.x, q.z, X, Zz], 0.3, up, 0.06, 15); ribbon(o2, [X - q.dz * -3, Zz + q.dx * -3, X - q.dz * 3, Zz + q.dx * 3], 0.45, up, 0.06, 15); } }
+    spots(o0, pin); if (o0.p.length) g.add(shapeOf(o0, slab, -2.95));
     for (const t of taxi) { ribbon(o1, t, tw, up, 0.03, 15); if (p.size) ribbon(o2, t, 0.32, up, 0.06, 15); } spots(o1, pin); if (o1.p.length) g.add(shapeOf(o1, asphalt, -2.9)); if (o2.p.length) g.add(shapeOf(o2, yellow, -2.7));
     rw.forEach((r, ri) => {
       if (r.soft) return; const o = { p: [], u: [], i: [] }, n = Math.ceil(r.len / 30), W = 4; for (let j = 0; j <= n; j++) for (let i = 0; i <= W; i++) { const al = (j / n - 0.5) * r.len, ac = (i / W - 0.5) * r.wid; o.p.push(r.x + r.dx * al - r.dz * ac, r.high(al) + 0.05, r.z + r.dz * al + r.dx * ac); o.u.push(i / W, j / n); } for (let j = 0; j < n; j++) for (let i = 0; i < W; i++) { const a = j * (W + 1) + i, b = a + 1, c = a + W + 1, d = c + 1; o.i.push(a, b, c, b, d, c); } spots(o, pin);

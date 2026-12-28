@@ -138,7 +138,7 @@ async function cover(x, y) {
   g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, 256, 256); g.fillStyle = g.strokeStyle = '#000'; for (const F of [...(V.ocean || []), ...(V.water_polygons || []), ...(V.street_polygons || []), ...(V.buildings || [])]) mark(F); for (const F of V.streets || []) { const w = F.props.tunnel ? 0 : ROAD[F.props.kind] || 0; if (w > 2) mark(F, w); } const h = g.getImageData(0, 0, 256, 256).data; for (let i = 0; i < 65536; i++) o[i * 4 + 1] = o[i * 4 + 1] * (255 - h[i * 4 + 3]) / 255; return o;
 }
 // runways, taxiways and aprons in a square
-async function strips(x, y) { const V = await drawing(14, x, y), o = { runway: [], taxiway: [], area: [] }; for (const F of V.streets || []) if (o[F.props.kind] && F.type === 2) for (const r of F.rings) o[F.props.kind].push([...r]); for (const F of V.street_polygons || []) if (/runway|taxiway|apron/.test(F.props.kind)) for (const r of F.rings) o.area.push([...r]); return o; }
+async function strips(x, y) { const V = await drawing(14, x, y), o = { runway: [], taxiway: [], area: [], house: [] }; for (const F of V.streets || []) if (o[F.props.kind] && F.type === 2) for (const r of F.rings) o[F.props.kind].push([...r]); for (const F of V.street_polygons || []) if (/runway|taxiway|apron/.test(F.props.kind)) for (const r of F.rings) o.area.push([...r]); if (o.runway.length || o.taxiway.length || o.area.length) for (const F of V.buildings || []) if (F.rings[0] && F.rings[0].length > 6) o.house.push([...F.rings[0]]); return o; }
 
 const JOBS = {
   async dem([z, x, y]) { const h = await heights(z, x, y); return [h, [h.buffer]]; },

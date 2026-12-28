@@ -6,7 +6,8 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), QUICK = ['VGRJ', 'VGHS',
 const town = p => (p.city || '').replace(/\s*\(.*$/, '') || nameOf(p), el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 
 // where: () => [lat, lon, heading] or null. pals: () => [{ name, at: [lat, lon] }]. go(airport or null for the island, inAir)
-export function makeAtlas({ box, where, pals, go, onEarth }) {
+export function makeAtlas({ box, where, pals, go, fly, onEarth }) {
+  let mode = null;                     // set while the map is open to pick an airport for the menu or the autopilot: { label, done }
   let B = null, open = false, cx = 0.75, cy = 0.44, z = 3, pick = null, W = 1, H = 1, raf = 0, words = ''; const tiles = new Map(), fingers = new Map();
   const head = el('div', '', 'top'), find = el('input'), shut = el('button', 'Close'), cv = el('canvas'), list = el('div', '', 'list'), card = el('div', '', 'card'), note = el('small', 'Sentinel-2 cloudless, s2maps.eu by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024). USGS. VersaTiles. Mapterhorn. OurAirports. © OpenStreetMap contributors', 'src');
   find.type = 'search'; find.placeholder = 'Search city, airport or code'; find.setAttribute('aria-label', 'Search for an airport'); find.autocomplete = 'off'; head.append(find, shut); box.append(cv, head, list, card, note); const g = cv.getContext('2d'); shut.onclick = hide;
@@ -29,11 +30,12 @@ export function makeAtlas({ box, where, pals, go, onEarth }) {
   function choose(p, fly) { pick = p; if (p && fly) { cx = X_(p.lon); cy = Y_(p.lat); z = Math.max(z, 8.5); } cards(); lists(); again(); }
   function cards() {
     card.textContent = ''; card.classList.toggle('on', !!pick); box.classList.toggle('picked', !!pick); if (!pick) return; const p = pick, len = Math.round(p.len / 10) * 10; card.append(el('h3', nameOf(p) + (p.iata || p.icao ? ' (' + (p.iata || p.icao) + ')' : ''))); card.append(el('p', [town(p), p.land].filter(Boolean).join(', ') + '. Longest runway ' + (p.len < 60 ? 'not known' : len.toLocaleString('en') + ' m') + ', height ' + Math.round((p.elev || 0) * 3.28084).toLocaleString('en') + ' ft.'));
-    const r = el('div', '', 'row'), a = el('button', 'Start on the runway', 'big'), b = el('button', 'Start in the air'); a.onclick = () => { hide(); go(p, false); }; b.onclick = () => { hide(); go(p, true); }; r.append(a, b); card.append(r);
+    const r = el('div', '', 'row'), but = (text, fn, big) => { const b = el('button', text, big ? 'big' : ''); b.onclick = () => { hide(); fn(); }; r.append(b); }; if (mode) { const m = mode; but(m.label, () => m.done(p), true); card.append(r); return; }
+    if (onEarth() && fly) but('Fly there', () => fly(p), true); but('Start at a stand', () => go(p, 'stand'), !onEarth()); but('On the runway', () => go(p, false)); but('In the air', () => go(p, true)); card.append(r);
   }
   function lists() {
     list.textContent = ''; const row = (t, sub, fn, cur) => { const b = el('button', t); if (sub) b.append(el('small', sub)); if (cur) b.className = 'cur'; b.onclick = fn; list.append(b); };
-    if (!words) row('The island', 'The first world, works offline', () => { hide(); go(null, false); }, !onEarth());
+    if (!words && (!mode || !mode.earth)) row('The island', 'The first world, works offline', () => { const m = mode; hide(); if (m) m.done(null); else go(null, 'stand'); }, !onEarth());
     if (!B) { list.append(el('p', 'Loading airports')); return; } const L = words ? B.find(words, 24) : QUICK.map(c => B.code(c)).filter(Boolean); if (!L.length) list.append(el('p', 'No airport with that name'));
     for (const p of L) row(words ? nameOf(p) : town(p), [p.iata || p.icao, words && town(p), p.land].filter(Boolean).join(', '), () => { find.blur(); choose(p, true); }, pick === p);
   }
@@ -45,8 +47,8 @@ export function makeAtlas({ box, where, pals, go, onEarth }) {
   const lift = e => { if (!fingers.delete(e.pointerId)) return; if (moved < 9 && e.type === 'pointerup') { let b = null, bd = 26; for (const [x, y, p] of seen) { const d = Math.hypot(x - e.offsetX, y - e.offsetY) - p.size * 2; if (d < bd) { bd = d; b = p; } } if (b) choose(b, false); else if (pick) choose(null); } }; cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
   cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(-e.deltaY * 0.0035, e.offsetX, e.offsetY); }, { passive: false }); cv.addEventListener('dblclick', e => zoomAt(1, e.offsetX, e.offsetY)); addEventListener('resize', again);
   async function show() { if (open) return; open = true; box.classList.add('on'); const me = where(); if (me) { cx = X_(me[1]); cy = Y_(me[0]); z = 8; } lists(); cards(); again(); if (!B) { try { B = await openBook(); } catch (e) { list.append(el('p', 'The airport list did not load. Check the internet and open the map again.')); return; } lists(); again(); } }
-  function hide() { open = false; box.classList.remove('on'); find.blur(); }
+  function hide() { open = false; mode = null; box.classList.remove('on'); find.blur(); }
   setInterval(() => { if (open && (where() || pals().length)) again(); }, 500);
-  return { show, hide, friends: pals, get open() { return open; }, choose, get pick() { return pick; } };
+  return { show, hide, ask(label, done, earth) { mode = { label, done, earth }; pick = null; show(); }, friends: pals, get open() { return open; }, choose, get pick() { return pick; } };
 }
 export { metres };
