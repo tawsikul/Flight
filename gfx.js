@@ -13,6 +13,7 @@ export const U = {
   uCurve: { value: 0 },         // how the ground falls away with distance on the round Earth (0 on the flat island)
   uFill: { value: 2 },          // how strongly open sky fills the shadows
   uSunH: { value: null },       // for every spot, how high you must be to see the sun over the mountains
+  uCast: { value: new THREE.Vector2(0.01, 0) },      // the first shadow ring: 1 / its width, and how deep it is, in metres
   uQ: { value: 2 },             // how much close-up detail to work out: 0 low, 1 medium, 2 high
   uNight: { value: 0 },         // 0 by day, 1 when the stars are out
   uSunK: { value: 1 }, uTime: { value: 0 }, uCloudTex: { value: null }, uCloudP: { value: new THREE.Vector4(0, 0, 1 / 14000, 0) },  // drift x, drift z, size, strength
@@ -64,14 +65,20 @@ C.shadowmap_pars_fragment += `
   // most of the picture is fully lit or fully shaded: five spread-out looks settle that, and only soft edges get them all
   for(int i=n-1;i>=0;i--){ float t=sqrt((float(i)+.5)/float(n)),b=a+float(i)*2.39996; s+=step(c.z,unpackRGBAToDepth(texture2D(m,c.xy+vec2(cos(b),sin(b))*t*r))); if(i==n-5&&(s<.5||s>4.5))return s*.2; } return s/float(n); }
  float shEdge(vec3 c){ return max(max(abs(c.x-.5),abs(c.y-.5))*2.,step(1.,c.z)*2.); }
- // look in the sharpest ring first, and only read the next one where they blend
- float sunShade(){ vec3 a=vDirectionalShadowCoord[0].xyz; a.z+=directionalLightShadows[0].shadowBias; float ea=shEdge(a),s0=1.,s1=1.,s2=1.;
-  if(ea<1.){ s0=shTap(directionalShadowMap[0],a,1.9/directionalLightShadows[0].shadowMapSize.x,8); if(ea<.85) return s0; }
+ float wide(float ea,float s0,vec3 a){ float s1=1.,s2=1.;
   vec3 b=vDirectionalShadowCoord[1].xyz; b.z+=directionalLightShadows[1].shadowBias; float eb=shEdge(b);
   if(eb<1.){ s1=shTap(directionalShadowMap[1],b,1.6/directionalLightShadows[1].shadowMapSize.x,5); if(eb<.8) return mix(s0,s1,smoothstep(.85,1.,ea)); }
   vec3 c=vDirectionalShadowCoord[2].xyz; c.z+=directionalLightShadows[2].shadowBias; float ec=shEdge(c);
   if(ec<1.) s2=mix(shTap(directionalShadowMap[2],c,1.4/directionalLightShadows[2].shadowMapSize.x,4),1.,smoothstep(.8,1.,ec));
   return mix(s0,mix(s1,s2,smoothstep(.8,1.,eb)),smoothstep(.85,1.,ea)); }
+ uniform vec2 uCast;
+ // the plane's own shadow far below it: the plane is only in the first ring, so its shadow moves with every picture. The further down, the softer the edge, as with the real sun
+ float under(vec3 a){ float d=(a.z-.5)*uCast.y*.0047,r=min(.24,max(1.9/directionalLightShadows[0].shadowMapSize.x,d*uCast.x)),an=6.2831*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),s=0.;
+  for(int i=0;i<16;i++){ float t=sqrt((float(i)+.5)/16.),b=an+float(i)*2.39996; s+=step(.9995,unpackRGBAToDepth(texture2D(directionalShadowMap[0],a.xy+vec2(cos(b),sin(b))*t*r))); if(i==4&&s>4.5&&r<.02)return 1.; } return s/16.; }
+ // look in the sharpest ring first, and only read the next one where they blend
+ float sunShade(){ vec3 a=vDirectionalShadowCoord[0].xyz; if(a.z>=1.&&max(abs(a.x-.5),abs(a.y-.5))<.5&&uCast.y>0.) return min(under(a),wide(2.,1.,a)); a.z+=directionalLightShadows[0].shadowBias; float ea=shEdge(a),s0=1.;
+  if(ea<1.){ s0=shTap(directionalShadowMap[0],a,1.9/directionalLightShadows[0].shadowMapSize.x,8); if(ea<.85) return s0; }
+  return wide(ea,s0,a); }
 #endif`;
 {
   const s = C.lights_fragment_begin, i = s.indexOf('#if ( NUM_DIR_LIGHTS > 0 )'), a = s.indexOf('#pragma unroll_loop_start', i), e = s.indexOf('#pragma unroll_loop_end', a);
@@ -337,20 +344,20 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
     mips = []; let a = W, b = H; for (let i = 0; i < level.bloom; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); mips.push(new THREE.WebGLRenderTarget(a, b, { type, depthBuffer: false, generateMipmaps: false })); }
   }
   // What a slow device gives up, the least visible things first. Each one is tried on the device itself and only kept if it really makes it faster.
-  const GIVE = [{ rest: 2 }, { ao: 0 }, { vol: [4, 4, 4] }, { sh: [2048, 1024, 1024] }, { msaa: 2 }, { k: 0.82 }, { vol: null }, { sh: [1024, 1024, 512] }, { k: 0.66 }];
+  const GIVE = [{ rest: 2 }, { k: 0.9 }, { ao: 0 }, { vol: [4, 4, 4] }, { sh: [2048, 1024, 1024] }, { msaa: 2 }, { k: 0.8 }, { vol: null }, { sh: [1024, 1024, 512] }, { k: 0.66 }];
   let cfg = LEVELS.high, given = [], rest = 1;
   function apply() { cfg = Object.assign({ k: 1, rest: 1 }, level, ...given.map(i => GIVE[i])); rest = cfg.rest; suns.forEach((l, i) => { if (l.shadow.mapSize.x === cfg.sh[i] && l.shadow.map) return; l.shadow.mapSize.setScalar(cfg.sh[i]); if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } l.shadow.needsUpdate = true; for (const v of last) v.x = 1e9; }); if (beam) beam.dispose(); beam = cfg.vol ? beams(cfg.vol[1], cfg.vol[2]) : null; U.uQ.value = level.q; scale = first() * cfg.k; size(); }
   function setLevel(id, had) { level = LEVELS[id] || LEVELS.high; given = Array.isArray(had) ? had.filter(i => Number.isInteger(i) && GIVE[i]) : []; fresh(); apply(); }
 
   // place the shadow rings: around the plane, around the camera, and far around it
   const tmp = new THREE.Vector3(), lx = new THREE.Vector3(), ly = new THREE.Vector3(), radii = [30, 320, 2600]; let tick = 0; const slide = new THREE.Matrix4(), base0 = new THREE.Matrix4(), last = [0, 1, 2].map(() => new THREE.Vector3(1e9, 0, 0));
-  function shadows(focus, focusR, cam) {
-    tick++; radii[0] = focusR; const D = U.uSunDir.value; lx.set(D.z, 0, -D.x).normalize(); ly.crossVectors(D, lx);
+  function shadows(focus, focusR, cam, often) {
+    tick++; radii[0] = focusR; U.uCast.value.set(0.5 / focusR, 260); const D = U.uSunDir.value; lx.set(D.z, 0, -D.x).normalize(); ly.crossVectors(D, lx);
     suns.forEach((l, i) => {
       const R = radii[i], c = i ? cam : focus; if (i) { cam.getWorldDirection; }
       tmp.copy(i ? cam : focus); if (i) tmp.addScaledVector(ahead, R * 0.55);
       if (!i && rest > 1 && tick % rest && l.shadow.map && last[0].distanceTo(focus) < 40) { slide.makeTranslation(last[0].x - focus.x, last[0].y - focus.y, last[0].z - focus.z); l.shadow.matrix.copy(base0).multiply(slide); return; }
-      if (i === 1 && tick % 4 && last[1].distanceTo(tmp) < 24) return; if (i === 2 && tick % 12 !== 7 && last[2].distanceTo(tmp) < 500) return;      // never both in one frame
+      if (i === 1 && tick % (often ? 2 : 4) && last[1].distanceTo(tmp) < 24) return; if (i === 2 && tick % 12 !== 7 && last[2].distanceTo(tmp) < 500) return;      // never both in one frame
       last[i].copy(tmp);
       // move in whole shadow pixels, so edges do not crawl
       const px = 2 * R / l.shadow.mapSize.x, x = tmp.dot(lx), y = tmp.dot(ly); tmp.addScaledVector(lx, Math.round(x / px) * px - x).addScaledVector(ly, Math.round(y / px) * px - y);
@@ -361,16 +368,18 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
   const ahead = new THREE.Vector3();
   // Tablets and phones draw into small fast tiles, and every time the target changes in mid-picture the whole thing is copied out
   // to slow memory and back. So: shadow maps first, then cockpit and world without a break, and one copy at the end.
-  const pre = new THREE.Scene(), pin = new THREE.Mesh(TRI, new THREE.MeshBasicMaterial({ colorWrite: false, depthTest: false, depthWrite: false })), dot = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }); let jobs = []; pin.frustumCulled = false; pin.onBeforeRender = () => { for (const [l, s, c] of jobs) renderer.shadowMap.render(l, s, c); }; pre.add(pin);
+  const pre = new THREE.Scene(), pin = new THREE.Mesh(TRI, new THREE.MeshBasicMaterial({ colorWrite: false, depthTest: false, depthWrite: false })), dot = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }); let jobs = []; pin.frustumCulled = false; pin.onBeforeRender = () => { for (const [l, s, c, hide] of jobs) { const v = hide && hide.visible; if (v) hide.visible = false; renderer.shadowMap.render(l, s, c); if (v) hide.visible = true; } }; pre.add(pin);
   let skip = 0; const last_ = () => { const m = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, fog: false })); m.frustumCulled = false; m.renderOrder = 1e9; m.layers.enable(2); m.onAfterRender = () => { if (skip) rt.samples = 0; }; return m; };
   const part = (s, c, more) => { const n = rt.samples; skip = more ? 1 : 0; renderer.render(s, c); skip = 0; rt.samples = n; };      // more: the picture goes on, so do not copy it out yet
   scene.add(last_()); let seat = null, seatSuns = [], seatN = 0;
   function sortSeat(o) { seatSuns = []; seat = o; o.scene.traverse(q => { if (q.isLight) { q.layers.enable(2); if (q.castShadow) seatSuns.push(q); } else if (q.isMesh && q.material.transparent) q.layers.set(2); }); o.scene.add(last_()); }
   const off = {};      // the speed test leaves things out through here
-  function render(cam, over, focus, focusR) {
+  const sunA = suns.slice(0, 1), sunB = suns.slice(1);
+  // own: my own plane. It is left out of the wide rings, because those are not drawn anew for every picture. often: something near is moving
+  function render(cam, over, focus, focusR, own = null, often = false) {
     const gl = renderer.getContext(); renderer.info.reset(); ahead.set(0, 0, -1).applyQuaternion(cam.quaternion); ahead.y = 0; ahead.normalize();
-    if (!off.shadows) shadows(focus, focusR, cam.position); if (over && (over !== seat || seatN++ % 120 === 0)) { if (over !== seat) sortSeat(over); else over.scene.traverse(q => { if (q.isMesh && q.material.transparent && q.renderOrder < 1e9) q.layers.set(2); }); }
-    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; jobs = [[suns, scene, cam]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (newRing) base0.copy(suns[0].shadow.matrix);
+    if (!off.shadows) shadows(focus, focusR, cam.position, often); if (over && (over !== seat || seatN++ % 120 === 0)) { if (over !== seat) sortSeat(over); else over.scene.traverse(q => { if (q.isMesh && q.material.transparent && q.renderOrder < 1e9) q.layers.set(2); }); }
+    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (newRing) base0.copy(suns[0].shadow.matrix);
     renderer.setRenderTarget(rt); renderer.setClearColor(0, 1); renderer.clear();
     if (over) { gl.depthRange(0, 0.019); part(over.scene, over.camera, true); }      // the cockpit first, so nothing is worked out behind it
     gl.depthRange(0.02, 1); part(scene, cam, !!over);
@@ -387,20 +396,22 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
   }
   // The speed watcher. If frames come slowly it gives something up from the list above, looks whether that helped, and takes it back if not.
   // When there is time to spare it tries to bring things back. What a device needs is remembered for next time.
-  let list = [], sum = 0, warm = 2, test = null, climb = null, tried = new Set(), good = 0, calm = 0, top = 1, frame = 1 / 60, screen = 1 / 60, onTune = null;
+  let every = 1, list = [], sum = 0, warm = 2, test = null, climb = null, tried = new Set(), good = 0, calm = 0, top = 1, frame = 1 / 60, screen = 1 / 60, onTune = null;
   const setScale = v => { scale = v; size(); }, fresh = () => { warm = 2; list = []; sum = 0; test = climb = null; tried = new Set(); good = calm = 0; top = 1; }, keep_ = () => { if (onTune) onTune([...given]); };
   function pace(dt) {
     if (dt > 0.4) { list = []; sum = 0; return; } list.push(dt); sum += dt; if (sum < 1.3 || list.length < 9) return;
-    list.sort((a, b) => a - b); const f = frame = list[list.length >> 1], quick = list[list.length * 0.2 | 0], slow = list[list.length * 0.85 | 0]; list = []; sum = 0;
+    const mean = sum / list.length; list.sort((a, b) => a - b); const mid = list[list.length >> 1], f = frame = Math.max(mid, mean), quick = list[list.length * 0.2 | 0], slow = list[list.length * 0.85 | 0]; list = []; sum = 0;
     if (quick < screen * 0.93) screen = Math.max(1 / 144, quick);
     if (warm > 0) { warm--; return; }
     if (test) { const t = test; test = null; if (f > t.f * 0.95) { given = given.filter(i => i !== t.i); tried.add(t.i); apply(); warm = 1; } else keep_(); return; }
     if (climb) { const t = climb; climb = null; if (t.i !== undefined) { if (f > t.f * 1.07) { given.push(t.i); apply(); warm = 1; calm = -40; } else keep_(); return; } if (f > t.f * 1.1) { setScale(t.scale); top = t.scale; return; } }
     // a device that saves its battery shows exactly 30 frames a second: that is a lock, not a lack of speed
-    const lock = slow / quick < 1.08 && Math.abs(f - 1 / 30) < 0.0014, goal = level.q > 1 ? Math.min(screen, 1 / 60) : 1 / 60;
-    if (f > (goal < 1 / 70 ? goal * 1.3 : 1 / 47) && !lock) { good = calm = 0; const i = GIVE.findIndex((g, k) => !tried.has(k) && !given.includes(k) && !(g.ao === 0 && !cfg.ao) && !(g.vol && !cfg.vol) && !(g.msaa && cfg.msaa <= g.msaa) && !(goal < 1 / 70 && f < 1 / 55 && k > 5)); if (i >= 0) { test = { i, f }; given.push(i); apply(); warm = Math.max(warm, 1); } return; }
+    const lock = slow / quick < 1.08 && Math.abs(f - 1 / 30) < 0.0014, goal = level.q > 1 && every < 2 ? Math.min(screen, 1 / 60) : 1 / 60;
+    // A screen that shows 120 pictures a second needs every one of them in time, or the movement stutters. A device that cannot do that draws an even 60 instead, and stays cooler
+    if (every < 2 && screen < 1 / 100 && f > 1 / 106) { every = 2; good = calm = 0; warm = 1; return; }
+    if (f > (goal < 1 / 70 ? goal * 1.3 : 1 / 54) && !lock) { good = calm = 0; const i = GIVE.findIndex((g, k) => !tried.has(k) && !given.includes(k) && !(g.ao === 0 && !cfg.ao) && !(g.vol && !cfg.vol) && !(g.msaa && cfg.msaa <= g.msaa) && !(goal < 1 / 70 && f < 1 / 55 && k > 6)); if (i >= 0) { test = { i, f }; given.push(i); apply(); warm = Math.max(warm, 1); } return; }
     if (f < goal * 1.08 && !given.length && scale < top - 0.01) { if (++good > 3) { good = 0; climb = { f, scale }; setScale(Math.min(top, scale + 0.06)); } return; } good = 0;
     if (given.length && (f < goal * 1.08 || lock) && ++calm > 14) { calm = 0; const i = given[given.length - 1]; climb = { i, f }; given = given.slice(0, -1); apply(); warm = 1; }
   }
-  return { renderer, scene, suns, NOISE, HGT, setTime, setSun, sunAt, setLevel, size, render, pace, heat, get level() { return level; }, get time() { return time; }, get exposure() { return exposure; }, get scale() { return scale; }, get info() { return { w: W, h: H, fps: Math.round(1 / frame) }; }, setScale, fresh, off, LEVELS, get given() { return given; }, get rest() { return rest; }, set onTune(f) { onTune = f; }, setSky, fogC, drop };
+  return { get every() { return every; }, get tick() { return tick; }, renderer, scene, suns, NOISE, HGT, setTime, setSun, sunAt, setLevel, size, render, pace, heat, get level() { return level; }, get time() { return time; }, get exposure() { return exposure; }, get scale() { return scale; }, get info() { return { w: W, h: H, fps: Math.round(1 / frame) }; }, setScale, fresh, off, LEVELS, get given() { return given; }, get rest() { return rest; }, set onTune(f) { onTune = f; }, setSky, fogC, drop };
 }

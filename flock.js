@@ -40,7 +40,7 @@ function makeBoom() {
   // up: -1 go down .. 1 go up. fore: -1 come back .. 1 come forward. null = lamps off
   B.lamps = (up, fore, ex, flash) => { [up, fore === null ? null : -fore].forEach((v, k) => { const at = v === null ? -1 : 2 + clamp(Math.round(v * 2), -2, 2); rows[k].forEach((m, i) => { const on = flash ? (i === 0 || i === 4 ? 1 : 0) : i === at ? 1 : 0.035, c = COL[i]; m.color.setRGB(c[0], c[1], c[2]).multiplyScalar((on * 1.5 + 0.01) / ex); }); }); };
   // at night a lamp under the tail shines on the boom
-  const own = new Map(); g.traverse(o => { if (o.name === 'solid' && o.material.isMeshStandardMaterial) { let m = own.get(o.material); if (!m) { m = o.material.clone(); m.emissive = new THREE.Color(0xfff2dc); m.emissiveIntensity = 0; own.set(o.material, m); } o.material = m; } }); B.night = ex => { const v = ex > 2.2 ? 0.11 / ex : 0; for (const m of own.values()) m.emissiveIntensity = v; };
+  const own = new Map(); g.traverse(o => { if (o.name === 'solid' && o.material.isMeshStandardMaterial) { let m = own.get(o.material); if (!m) { m = o.material.clone(); m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; m.emissive = new THREE.Color(0xfff2dc); m.emissiveIntensity = 0; own.set(o.material, m); } o.material = m; } }); B.night = ex => { const v = ex > 2.2 ? 0.11 / ex : 0; for (const m of own.values()) m.emissiveIntensity = v; };
   B.fly('stow', 0, 0.016, 1); B.lamps(null, null, 1); return B;
 }
 

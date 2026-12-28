@@ -60,7 +60,7 @@ let cockpit = null;
 const slow = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 700;      // phones start on Medium, tablets and computers on High
 // if the device runs out of graphics memory, come back on the lightest setting
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (store.get('gfx', '') !== 'low') { store.set('gfx', 'low'); location.reload(); } else $('fail').style.display = 'flex'; });
-const gave_ = id => { try { return JSON.parse(store.get('give-' + id, '[]')); } catch (e) { return []; } }; { const id = store.get('gfx', slow ? 'medium' : 'high'); gfx.setLevel(id, gave_(id)); } gfx.onTune = g => store.set('give-' + (Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high'), JSON.stringify(g)); setAniso(gfx.level.aniso); { const t = store.get('time', 'morning'); if (t === 'live') gfx.setSun(gfx.sunAt(Date.now(), 24.4, -new Date().getTimezoneOffset() / 4)); gfx.setTime(t); }
+const gave_ = id => { try { return JSON.parse(store.get('give2-' + id, '[]')); } catch (e) { return []; } }; { const id = store.get('gfx', slow ? 'medium' : 'high'); gfx.setLevel(id, gave_(id)); } gfx.onTune = g => store.set('give2-' + (Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high'), JSON.stringify(g)); setAniso(gfx.level.aniso); { const t = store.get('time', 'morning'); if (t === 'live') gfx.setSun(gfx.sunAt(Date.now(), 24.4, -new Date().getTimezoneOffset() / 4)); gfx.setTime(t); }
 function resize() {
   gfx.size(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   if (cockpit) cockpit.resize(innerWidth / innerHeight);
@@ -935,7 +935,7 @@ function headUp() {
 function drawNow(dt) {
   U.uTime.value += dt;
   const g = me.group; g.position.set(s.p[0], s.p[1], s.p[2]); g.quaternion.set(s.q[0], s.q[1], s.q[2], s.q[3]);
-  me.pose({ thr: s.thr, gear: s.gear, burner: s.burner, ail: s.ail, el: s.el, rud: s.rud, flap: s.flap, spoil: s.spoil, bay: arms.open, alpha: s.wheelsDown ? 0 : s.alpha, steer: inp.yaw / (1 + Math.hypot(s.v[0], s.v[2]) / 12), speed: Math.hypot(s.v[0], s.v[2]), touch: s.on, down: s.wheelsDown > 0, comp: s.comp, sq: s.sq, open: SYS, run: SYS.run, off: SYS.run < 0.05, air: s.wheelsDown ? 0 : 1 }, dt); g.visible = (!cams.inside || (cams.panel && P.kind !== 'airliner')) && !(s.crashed && /water/.test(s.crashed));
+  me.pose({ thr: s.thr, gear: s.gear, burner: s.burner, ail: s.ail, el: s.el, rud: s.rud, flap: s.flap, spoil: s.spoil, bay: arms.open, lift: s.crashed ? 0 : s.g, heave: s.feel[1] / 9.81 - 1, alpha: s.wheelsDown ? 0 : s.alpha, steer: inp.yaw / (1 + Math.hypot(s.v[0], s.v[2]) / 12), speed: Math.hypot(s.v[0], s.v[2]), touch: s.on, down: s.wheelsDown > 0, comp: s.comp, sq: s.sq, open: SYS, run: SYS.run, off: SYS.run < 0.05, air: s.wheelsDown ? 0 : 1 }, dt); g.visible = (!cams.inside || (cams.panel && P.kind !== 'airliner')) && !(s.crashed && /water/.test(s.crashed));
   me.uFlat.value = s.wheelsDown ? env.height(s.p[0], s.p[2]) + 0.0 : -1e5;
   rig.lights(SYS, U.uTime.value, camera, env, s); rig.pose({ noz: me.noz, thr: s.thr, burner: s.burner, vapour: rig.vap, cone: rig.con }, camera, dt);
   // A plane stays clean. Dust from dry earth or spray from a wet runway reaches the belly; the wind takes most of it off again in flight, rain the rest
@@ -953,8 +953,8 @@ function drawNow(dt) {
   for (const o of others.values()) { if (o.away || o.in) continue; const w = o.wk && o.crew && o.crew.group.visible ? o.crew.group.position : null; if (w) place(o.tag, w.x, w.y + 2.1, w.z, 'Pilot', 6); else place(o.tag, o.plane.group.position.x, o.plane.group.position.y + 6, o.plane.group.position.z, o.name, 60); }
   if (dt > 0) blow(dt); gmap.small(dt); atc.update(dt); airTime(); for (const d of net.peers.values()) if (d.tx && !d.far) atc.hear(d);
   hud(dt); globe.draw();
-  terrain.update(camera, [terrain.clouds].concat(trees.grass || [])); airports.update(camera); trees.update(camera);
-  weather.update(dt, camera, s.v, cams.inside && cams.panel); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4));
+  yard.settle(camera.position, dt); terrain.update(camera, [terrain.clouds].concat(trees.grass || []), notWet()); airports.update(camera); trees.update(camera);
+  weather.update(dt, camera, s.v, cams.inside && cams.panel); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4), g, lively());
 }
 
 // the air that planes push aside: under a low pass, and behind engines that work hard near the ground
@@ -963,6 +963,10 @@ function blow(dt) {
     const push = Q.kind === 'prop' ? 0.12 * thr : (thr ** 1.5 * 0.75 + (burn || 0) * 0.5) * heavy; if (h < 9 + Q.span * 0.12 && push * run > 0.06) { fwd.set(0, 0, 1).applyQuaternion(q); for (const d of [Q.length * 0.5 + 14, Q.length * 0.5 + 48]) L.push([p.x + fwd.x * d, p.z + fwd.z * d, 9 + d * 0.22, Math.min(1, push * run * (d > Q.length * 0.5 + 20 ? 0.6 : 1)), fwd.x, fwd.z]); } };
   one(P, me.group.position, me.group.quaternion, s.v, s.thr, s.burner, SYS.run); for (const [k, d] of net.peers) { const o = others.get(k); if (o && !o.in && !o.away && !d.down && d.f) one(o.P, o.plane.group.position, o.plane.group.quaternion, [d.f[3], d.f[4], d.f[5]], d.thr || 0, d.c ? d.c[5] : 0, 1); } stir(dt, L);
 }
+// what is too small and too far from the shore to be seen in the water
+const notWet = () => [yard.root, ...port.things()];
+// is something else moving close by, so that its shadow has to be drawn more often?
+const lively = () => { if (crew.on && !crew.walker.cab || yard.drive || tug) return true; const c = camera.position; for (const o of others.values()) if (o.plane.group.visible && c.distanceToSquared(o.plane.group.position) < 160000) return true; return false; };
 const sim = { THREE, airTime, music, arms: () => arms, flock: () => flock, openMenu, setTime, SYS, calls, feel, blow, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, yard, port, setPort, gatesOf, item: () => item, shove: () => shove, dirt: () => DIRT.uDirt.value, cabin: () => getCabin(), door: cabinDoor, gmap: () => gmap, radio, atc, work: v => { atWork = v; }, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
 let left = 0, last = performance.now();
 // the autopilot flies until you take the stick
@@ -983,9 +987,9 @@ function advance(dt) {
 }
 // Screens show frames at an even beat, but the browser's clock wobbles. Even out the time between frames
 // and pay back the difference a little at a time.
-let beat = 1 / 60, owed = 0, simT = 0;
+let beat = 1 / 60, owed = 0, simT = 0, odd = false;
 function frame(now) {
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); if (gfx.every > 1 && (odd = !odd)) return;
   const raw = Math.max(0, (now - last) / 1000); last = now;
   if (sim.manual || !raw) return;
   if (!testing && !paused) gfx.pace(raw); let dt = Math.min(raw, 0.1);

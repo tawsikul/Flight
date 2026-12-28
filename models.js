@@ -199,13 +199,28 @@ function makeWheels(M, group, nodes) {
   return { any: L.length > 0, low(root) { let y = 1e9; for (const W of M.wheels) for (const a of W.at) if (root(a[0])) { const p = M.parts.find(p => p.name === a[0]); y = Math.min(y, p.p[1] + a[2] - W.R); } return y; },
     update() { for (const [o, m, W] of L) { W.at.forEach((a, i) => { const n = nodes[a[0]]; if (!seen(n)) { o.setMatrixAt(i, own.makeScale(0, 0, 0)); return; } chain(n, mB); own.makeRotationY(a[4] > 0 ? 0 : Math.PI).setPosition(a[1], a[2], a[3]); mB.multiply(own); own.makeScale(m.s, m.s, m.s).setPosition(m.mn[0], m.mn[1], m.mn[2]); o.setMatrixAt(i, mB.multiply(own)); }); o.instanceMatrix.needsUpdate = true; } } };
 }
+// ---------- wings that bend ----------
+// On the ground a big wing hangs under its own weight. In the air it carries the whole plane, and its tip rises by d metres. It is a spring:
+// hz = how often it swings in a second, z = how soon it comes to rest, root = where the bending starts.
+const FLEX = { b77w: { d: 2.3, hz: 1.15, z: 0.10, root: 3.2 }, a388: { d: 2.7, hz: 0.95, z: 0.10, root: 4.2 }, a359: { d: 2.7, hz: 1.15, z: 0.10, root: 3.1 }, b2: { d: 0.8, hz: 1.7, z: 0.12, root: 6.5 } };
+const bentAt = (F, tip, x) => { const u = clamp((Math.abs(x) - F.root) / (tip - F.root), 0, 1.02); return u * u * (1.5 - 0.5 * u); };
+// give every wing part a second shape: the bent one. An engine moves as one piece with the place it hangs from
+function flexify(M, P) {
+  const F = FLEX[P.id]; if (!F || M.bent) return; M.bent = true; const at = {}, pods = [], tip = P.span / 2, back = P.length * 0.3; for (const p of M.parts) { at[p.name] = p; if (p.fan) pods.push([p.p, p.fan]); }
+  for (const m of M.meshes) {
+    if (m.glass || !/^(body$|slat|ail|fl|spl|fa|el[ABC]|rud[LR][ud])/.test(m.part) || /^elev/.test(m.part)) continue; const a = m.g.attributes.position, n = a.count, Y = new Float32Array(n * 3), Z = m.part === 'body' ? null : new Float32Array(n * 3); let some = false, reach = 0;
+    for (let i = 0; i < n; i++) { let x = m.mn[0] + a.getX(i) * m.s; const y = m.mn[1] + a.getY(i) * m.s, z = m.mn[2] + a.getZ(i) * m.s; if (Math.abs(x) < F.root || (P.id !== 'b2' && z > back)) continue; for (const [q, R] of pods) if (Math.hypot(x - q[0], y - q[1]) < R * 1.45 && z < q[2] + 9 && y < q[1] + R * 1.25) x = q[0]; const d = F.d * bentAt(F, tip, x) / m.s; if (d <= 0) continue; some = true; reach = Math.max(reach, d); Y[i * 3 + 1] = d; if (Z) Z[i * 3 + 2] = d; }
+    if (!some) continue; m.g.morphAttributes.position = (Z ? [Y, Z] : [Y]).map(q => new THREE.BufferAttribute(q, 3)); m.g.morphTargetsRelative = true; if (m.g.boundingSphere) m.g.boundingSphere.radius += reach * 2;
+  }
+}
 // One aircraft you can see. Shows a simple shape until the real model has loaded.
 export function makePlane(P, accent) {
   const group = new THREE.Group(); let simple = null, N = null, spin = 0, propA = 0, noz = 0, bay = 0, gearK = 1; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null, tub: [] };
+  const bends = [], wing = { q: 0, v: 0, soft: 0, on: false }; let hung = [];
   let rigs = null, whl = null, n1 = 0; const uFlat = { value: -1e5 };      // height of the ground: rubber below it is pressed flat and pushed out to the sides
   const old = () => { simple = buildPlane(P, accent); group.add(simple.group); };
   const ready = HAVE.has(P.id) ? loadModel(P.id).then(M => {
-    if (simple) group.remove(simple.group); simple = null; N = nodes;
+    if (simple) group.remove(simple.group); simple = null; N = nodes; flexify(M, P);
     const at = { body: [0, 0, 0] }, node = { body: group };
     for (const p of M.parts) { at[p.name] = p.p; const n = node[p.name] = new THREE.Group(), q = p.parent ? at[p.parent] : [0, 0, 0]; n.position.set(p.p[0] - q[0], p.p[1] - q[1], p.p[2] - q[2]); n.name = p.name; n.userData.home = n.position.clone(); n.userData.axis = new THREE.Vector3(...(p.a || [1, 0, 0])); nodes[p.name] = n; if (p.open !== undefined) doors.push([p.name, p.open, p.shut || 0, p.kind]); if (p.spin) spins.push([p.name, p.spin]); if (p.fan || p.turb) fans.push([p.name, p.fan || p.turb, !!p.fan]); }
     for (const p of M.parts) (p.parent ? node[p.parent] : group).add(node[p.name]);
@@ -215,7 +230,7 @@ export function makePlane(P, accent) {
     // at speed the blades melt into a disc
     for (const [n, R, front] of fans) if (front) { const d = nodes[n + '!'] = new THREE.Mesh(new THREE.RingGeometry(R * .24, R * .985, 48, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, opacity: 0 })); mod(d.material, 'fanblur', sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 q;').replace('#include <begin_vertex>', `#include <begin_vertex>\nq=position.xy/${R.toFixed(3)};`); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 q;uniform vec3 uAmbUp;').replace('#include <opaque_fragment>', 'float r=length(q),a=atan(q.y,q.x);float s=.5+.5*sin(a*11.+r*7.);gl_FragColor=vec4(uAmbUp*(.012+.020*r+.010*s*(1.-r)),opacity*smoothstep(.24,.34,r)*(.90-.12*s));'); }); d.rotation.y = Math.PI; const at0 = at[n]; d.position.set(at0[0], at0[1], at0[2] - R * .20); d.renderOrder = 4; group.add(d); }
     for (const m of M.meshes) { if (m.part.startsWith('whl') || m.mat === 'pilot') continue;      // our own pilot sits there instead
-      const o = new THREE.Mesh(m.g, M.mats[m.mat]), a = at[m.part] || [0, 0, 0]; o.position.set(m.mn[0] - a[0], m.mn[1] - a[1], m.mn[2] - a[2]); o.scale.setScalar(m.s); o.castShadow = !m.glass; o.receiveShadow = true; if (m.glass) { o.renderOrder = 5; o.userData.glass = true; } (node[m.part] || group).add(o); if (m.part === 'prop') o.userData.blade = true; if (m.part === 'tub') api.tub.push(o); }
+      const o = new THREE.Mesh(m.g, M.mats[m.mat]), a = at[m.part] || [0, 0, 0]; o.position.set(m.mn[0] - a[0], m.mn[1] - a[1], m.mn[2] - a[2]); o.scale.setScalar(m.s); o.castShadow = !m.glass; o.receiveShadow = true; if (m.glass) { o.renderOrder = 5; o.userData.glass = true; } (node[m.part] || group).add(o); if (FLEX[P.id] && m.g.morphAttributes.position) bends.push([o, node[m.part] && m.part !== 'body' ? node[m.part] : null]); if (m.part === 'prop') o.userData.blade = true; if (m.part === 'tub') api.tub.push(o); }
     // the engine nozzle closes for normal power and opens for idle and afterburner; the F-22's also tips up and down
     const Z = NOZ[P.id]; if (Z) for (const m of M.meshes) if (m.mat === Z.mat && m.part === 'body') { const o = group.children.find(q => q.geometry === m.g); if (o) { nozz.push(o); if (!m.g.morphAttributes.position) squeeze(m, Z); o.updateMorphTargets(); } }
     // stand each leg exactly on its tyre: how far the drawn wheel is from the point the ground pushes on
@@ -240,6 +255,14 @@ export function makePlane(P, accent) {
   // lamp i in the plane's own axes, or false when it is folded away
   api.lampAt = (i, v) => { const L = api.land && api.land[i]; if (!L) return false; v.set(...L.p); let n = L.n; while (n && n !== group) { v.applyQuaternion(n.quaternion).add(n.position); n = n.parent; } return !L.leg || gearK > 0.85; };
   const lift = (name, y) => { const n = nodes[name]; if (n) n.position.y = n.userData.home.y + y; };
+  // the wing as a spring. c.lift: what it carries, 1 = the whole plane. c.heave: how hard the plane is pushed up, in g. Both come from the flight model
+  const iq = new THREE.Quaternion(), uy = new THREE.Vector3();
+  function bend(c, dt) {
+    const F = FLEX[P.id]; if (!F || !bends.length || !(dt > 0)) return; const want = clamp(c.lift ?? (c.down ? Math.min(0.3, ((c.speed || 0) / 90) ** 2 * 0.3) : 1), -0.6, 2.6), w = F.hz * 6.2832, W = wing; if (!W.on || dt > 0.5) { W.on = true; W.q = want; W.v = 0; W.soft = c.heave || 0; }
+    for (let t = Math.min(dt, 0.12); t > 0; t -= 1 / 120) { const h = Math.min(t, 1 / 120), k = (c.heave || 0) - W.soft; W.soft += k * h * 2.2; W.v += (w * w * (want - W.q) - 2 * F.z * w * W.v - k * 9.81 * 1.1 / F.d) * h; W.q += W.v * h; } W.q = clamp(W.q, -0.7, 2.6);
+    for (const [o, n] of bends) { const I = o.morphTargetInfluences; if (!I) continue; if (!n) I[0] = W.q; else { uy.set(0, 1, 0).applyQuaternion(iq.copy(n.quaternion).invert()); I[0] = W.q * uy.y; I[1] = W.q * uy.z; } }
+    if (!hung.length) { hung = [0]; for (const [k] of fans) { const n = nodes[k]; hung.push([n, F.d * bentAt(F, P.span / 2, n.userData.home.x)]); } if (api.tip) api.tip0 = api.tip[1]; } for (const q of hung) if (q) q[0].position.y = q[0].userData.home.y + q[1] * W.q; if (api.tip) api.tip[1] = api.tip0 + F.d * W.q; api.wing = W.q;
+  }
   // c: what the plane is doing. comp = how far each leg is pressed in beyond its resting place (metres)
   function pose(c, dt) {
     if (simple) { simple.pose(c.thr, c.gear, c.burner || 0, dt); return; }
@@ -280,7 +303,7 @@ export function makePlane(P, accent) {
     if (nodes.lowL === undefined && nodes.bwL) { lift('bwL', comp[1]); lift('bwR', comp[2]); } else if (nodes.bwL) { lift('bwL', comp[1]); lift('bwR', comp[2]); }
     // engines: the fan follows the power, windmills when it is off, and needs time to run up and down
     if (fans.length) { const want = c.off ? Math.min(0.10, (c.speed || 0) / 900) : 0.21 + 0.79 * c.thr; n1 += (want - n1) * (1 - Math.exp(-dt * (want > n1 ? 0.9 : 0.45))); for (const [k, R, front] of fans) { const rps = n1 * (front ? 43 : 95), slow = front ? 5.2 : 3.1, seen = Math.min(rps, slow + (rps - slow) * 0.03); nodes[k].rotation.z = (nodes[k].rotation.z + seen * 6.283 * dt * (front ? 0.62 : 1)) % 6.28318; const d = nodes[k + '!']; if (d) { d.material.opacity = clamp((rps - 4) / 14, 0, 0.86); d.visible = d.material.opacity > 0.01; } } api.n1 = n1; }
-    if (whl.any) whl.update(); if (rigs) { rigs.group.visible = g > 0.02; if (rigs.group.visible) rigs.update([g.toFixed(4), comp[0].toFixed(3), comp[1].toFixed(3), comp[2].toFixed(3), (c.steer || 0).toFixed(2)].join()); }
+    bend(c, dt); if (whl.any) whl.update(); if (rigs) { rigs.group.visible = g > 0.02; if (rigs.group.visible) rigs.update([g.toFixed(4), comp[0].toFixed(3), comp[1].toFixed(3), comp[2].toFixed(3), (c.steer || 0).toFixed(2)].join()); }
     if (nozz.length) { const open = Math.max(1 - clamp((c.thr - 0.1) / 0.65, 0, 1), clamp((c.burner || 0) * 1.1, 0, 1)); noz += (open - noz) * (1 - Math.exp(-dt * 2.6)); api.noz = noz; for (const o of nozz) if (o.morphTargetInfluences) { o.morphTargetInfluences[0] = 1 - noz; o.morphTargetInfluences[1] = P.id === 'f22' ? clamp((c.air || 0) * (c.el || 0), -1, 1) : 0; } }
     for (const [k, v] of [['doorL', -70], ['doorR', 70], ['winL', -38], ['winR', 38]]) if (nodes[k]) { const w = (c.open || {})[k] || 0; ajar[k] = (ajar[k] || 0) + (w - (ajar[k] || 0)) * (1 - Math.exp(-dt * 4)); turn(k, v * ajar[k]); }
     if (nodes.prop) { const rps = c.off ? 0 : (10 + c.thr * 35) * (c.run ?? 1); propA += rps * 6.283 * dt; nodes.prop.rotation.z = -propA; const d = nodes.disc; d.material.opacity = 0.5 * clamp((rps - 8) / 10, 0, 1); }

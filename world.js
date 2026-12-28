@@ -61,8 +61,8 @@ function slab(x, z) {
 export const env = {
   wet: false,
   height: (x, z) => (swap.ground ? swap.ground(x, z) + (swap.lift ? swap.lift(x, z) : 0) : Math.max(land(x, z), 0) + slab(x, z)),
-  // long gentle waves in the concrete and small ones on top, in metres; grass is five times rougher
-  rough: (x, z) => { const k = env.paved(x, z) ? 1 : 5; return k * (0.012 * Math.sin(x * 0.171 + z * 0.143 + 1.3 * Math.sin(z * 0.031)) + 0.006 * Math.sin(x * 0.37 - z * 0.43 + 0.7) + 0.0032 * Math.sin(x * 1.21 + z * 0.97)); },
+  // long gentle waves in the concrete, in metres. The short ones a wide tyre rolls over without noticing; grass is five times rougher
+  rough: (x, z) => { const k = env.paved(x, z) ? 1 : 5; return k * (0.011 * Math.sin(x * 0.112 + z * 0.093 + 1.3 * Math.sin(z * 0.021)) + 0.0035 * Math.sin(x * 0.31 - z * 0.27 + 0.7) + (k > 1 ? 0.002 : 0.0005) * Math.sin(x * 1.21 + z * 0.97)); },
   isWater: (x, z) => (swap.water ? swap.water(x, z) : land(x, z) < 0),
   paved: (x, z) => swap.paved ? swap.paved(x, z) : AIRPORTS.some(a => { const r = onRunway(a, x, z); return Math.abs(r.along) < a.len / 2 && Math.abs(r.across) < a.wid / 2; })
     || PAVED.some(([k, al, ac, l, w]) => { const r = onRunway(AIRPORTS[k], x, z); return Math.abs(r.along - al) < l / 2 && Math.abs(r.across - ac) < w / 2; }),

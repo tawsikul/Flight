@@ -29,7 +29,7 @@ export async function makeTerrain(gfx) {
   const Q = 24, pos = [], idx = [];
   for (let j = -1; j <= Q + 1; j++) for (let i = -1; i <= Q + 1; i++) { const e = i < 0 || j < 0 || i > Q || j > Q; pos.push(Math.min(Math.max(i, 0), Q), e ? 1 : 0, Math.min(Math.max(j, 0), Q)); }
   const W = Q + 3; for (let j = 0; j < W - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; idx.push(a, c, b, b, c, d); }
-  const geo = new THREE.InstancedBufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).fill(0), 3)); geo.setIndex(idx);
+  const geo = new THREE.InstancedBufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); geo.setIndex(idx);
   const MAX = 700, inst = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3); inst.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('tile', inst); geo.instanceCount = 0;
   const geoM = new THREE.InstancedBufferGeometry(), instM = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3); for (const k of ['position', 'normal']) geoM.setAttribute(k, geo.attributes[k]); geoM.setIndex(geo.index); instM.setUsage(THREE.DynamicDrawUsage); geoM.setAttribute('tile', instM); geoM.instanceCount = 0;      // the view in the water keeps its own list
   const uEyeL = { value: new THREE.Vector3() };
@@ -115,14 +115,16 @@ export async function makeTerrain(gfx) {
       col=mix(col,vec3(.8)*light,clamp(foam,0.,1.)*.85);
       gl_FragColor=vec4(col,1.);`);
   })); sea.frustumCulled = false; sea.renderOrder = 6; scene.add(sea);
-  const vc = new THREE.PerspectiveCamera(), bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1), f = new THREE.Vector3(), u = new THREE.Vector3(); let rt = 0, wet = true, fresh = true;
-  function mirror(cam, hide) {
+  const vc = new THREE.PerspectiveCamera(), bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1), f = new THREE.Vector3(), u = new THREE.Vector3(); let rt = 0, wet = true, fresh = true, shore = 0;
+  function mirror(cam, hide, small) {
     const on = !gfx.off.mirror && gfx.level.reflect && cam.position.y < 700 && cam.position.y > 0.5; uReflK.value = on ? 1 - THREE.MathUtils.smoothstep(cam.position.y, 350, 700) : 0; if (!on) return;
-    if (rt++ % 8 === 0) {                     // is there any sea in front of us?
-      f.set(0, 0, -1).applyQuaternion(cam.quaternion); const a0 = Math.atan2(f.x, f.z), hw = Math.min(1.5, Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) + 0.15); wet = false;
-      for (let i = -4; i <= 4 && !wet; i++) for (let d = 0, k = 60; k < 14000; d++, k *= 1.45) if (landAt(cam.position.x + Math.sin(a0 + hw * i / 4) * k, cam.position.z + Math.cos(a0 + hw * i / 4) * k) < 0) { wet = true; break; }
+    if (rt++ % 8 === 0) {                     // is there any sea to be seen in front of us, past the hills, and how far is it?
+      f.set(0, 0, -1).applyQuaternion(cam.quaternion); const p = cam.position, a0 = Math.atan2(f.x, f.z), hw = Math.min(1.5, Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) + 0.15), had = wet; shore = 1e9;
+      for (let i = -6; i <= 6; i++) { let top = -9; const sx = Math.sin(a0 + hw * i / 6), sz = Math.cos(a0 + hw * i / 6); for (let k = 30; k < 14000 && k < shore; k *= 1.22) { const h = landAt(p.x + sx * k, p.z + sz * k); if (h < 0) { if (-p.y / k > top) { shore = k; break; } } else top = Math.max(top, (h - p.y) / k); } }
+      wet = shore < 1e9; if (wet && !had) fresh = true;
     }
-    if (!wet || (rt & 1 && !fresh)) return; fresh = false;      // the water shows the last picture for one more frame, laid where it belongs, and the waves hide the rest
+    if (!wet || (gfx.tick & 1 && !fresh)) return; fresh = false;      // the water shows the last picture for one more frame, laid where it belongs, and the waves hide the rest
+    if (shore > 700) hide = hide.concat(small);
     f.set(0, 0, -1).applyQuaternion(cam.quaternion); u.set(0, 1, 0).applyQuaternion(cam.quaternion); f.y = -f.y; u.y = -u.y;
     vc.fov = cam.fov; vc.aspect = cam.aspect; vc.near = 1; vc.far = cam.far; vc.updateProjectionMatrix(); vc.position.set(cam.position.x, -cam.position.y, cam.position.z); vc.up.copy(u); vc.lookAt(f.add(vc.position)); vc.updateMatrixWorld(); vc.matrixWorldInverse.copy(vc.matrixWorld).invert();
     rm.copy(bias).multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse);
@@ -154,7 +156,7 @@ export async function makeTerrain(gfx) {
     order.forEach((k, i) => { const q = puffs[k]; c1.array.set([q[0], q[1], q[2], q[3]], i * 4); c2.array.set([q[4], q[5], q[6]], i * 3); }); c1.needsUpdate = c2.needsUpdate = true;
   }
   return {
-    land, sea, clouds, cover, setPuffs, field, wood, waves, close,
-    update(cam, hide) { G.uSunE.value.copy(gfx.suns[0].color).multiplyScalar(gfx.suns[0].intensity > 0.01 ? gfx.suns[0].intensity : 0); sea.position.set(cam.position.x, 0, cam.position.z); sortClouds(cam); if (!land.visible && !gfx.off.land) return; mirror(cam, hide); pick(cam); },
+    get shore() { return wet ? shore : null; }, land, sea, clouds, cover, setPuffs, field, wood, waves, close,
+    update(cam, hide, small = []) { G.uSunE.value.copy(gfx.suns[0].color).multiplyScalar(gfx.suns[0].intensity > 0.01 ? gfx.suns[0].intensity : 0); sea.position.set(cam.position.x, 0, cam.position.z); sortClouds(cam); if (!land.visible && !gfx.off.land) return; mirror(cam, hide, small); pick(cam); },
   };
 }

@@ -143,10 +143,10 @@ const RAW = {
 // gas force when hanging free compared with standing, tyre squash (metres). Travel figures are estimates
 // from aircraft of the same size and duty; the maths on top is the usual gas-and-oil strut.
 const LEGS = {
-  c172: { main: 0.30, nose: 0.16, rest: 0.42, pre: 0.25, tyre: 0.03, steel: true },
-  b77w: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.28, tyre: 0.075 }, a388: { main: 0.50, nose: 0.45, rest: 0.72, pre: 0.28, tyre: 0.08 }, a359: { main: 0.46, nose: 0.42, rest: 0.72, pre: 0.28, tyre: 0.075 },
-  b2: { main: 0.46, nose: 0.40, rest: 0.70, pre: 0.28, tyre: 0.07 },
-  f16: { main: 0.27, nose: 0.25, rest: 0.60, pre: 0.25, tyre: 0.04 }, f22: { main: 0.32, nose: 0.30, rest: 0.60, pre: 0.25, tyre: 0.045 }, f35: { main: 0.33, nose: 0.30, rest: 0.60, pre: 0.25, tyre: 0.045 },
+  c172: { main: 0.30, nose: 0.16, rest: 0.42, pre: 0.15, tyre: 0.03, steel: true },
+  b77w: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 }, a388: { main: 0.50, nose: 0.45, rest: 0.72, pre: 0.15, tyre: 0.08 }, a359: { main: 0.46, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 },
+  b2: { main: 0.46, nose: 0.40, rest: 0.70, pre: 0.15, tyre: 0.07 },
+  f16: { main: 0.27, nose: 0.25, rest: 0.60, pre: 0.15, tyre: 0.04 }, f22: { main: 0.32, nose: 0.30, rest: 0.60, pre: 0.15, tyre: 0.045 }, f35: { main: 0.33, nose: 0.30, rest: 0.60, pre: 0.15, tyre: 0.045 },
 };
 function derive(id, r) {
   const P = { id, ...r }, m = r.mass, b = r.span, L = r.length;
@@ -189,7 +189,7 @@ function derive(id, r) {
   P.wheels = [[0, zn, true, false, r.noseShare], [-r.track / 2, zm, false, true, (1 - r.noseShare) / 2], [r.track / 2, zm, false, true, (1 - r.noseShare) / 2]]
     .map(([x, z, steer, brake, share], i) => {
       const load = share * m * GRAV, S = i ? LEG.main : LEG.nose, x0 = S * LEG.rest, steel = i > 0 && LEG.steel, F0 = load * (steel ? 0 : LEG.pre), H = steel ? 0 : x0 / (1 - LEG.pre ** 0.8), t0 = LEG.tyre, Kt = load / t0;
-      return { r: [x, -(h - sag + x0 + t0), z], steer, brake, share, load, S, x0, t0, F0, H, steel, Kt, mu: Kt / 3600, rest: x0 + t0, c1: (steel ? 0.22 : 0.45) * load, c2: (steel ? 0.01 : 0.10) * load, c3: (steel ? 0.02 : 0.32) * load, meq: 0.0014 * load };
+      return { r: [x, -(h - sag + x0 + t0), z], steer, brake, share, load, S, x0, t0, F0, H, steel, Kt, mu: Kt / 3600, rest: x0 + t0, c1: (steel ? 0.17 : 0.09) * load, c2: (steel ? 0.01 : 0.45) * load, c3: (steel ? 0.02 : 0.22) * load, meq: 0.0014 * load };
     });
   const zNose = -r.cgFrac * L, zTail = (1 - r.cgFrac) * L, d = r.body, tipY = r.wingY + b / 2 * Math.tan(r.dihedral * DEG);
   P.zNose = zNose; P.zTail = zTail; P.tipY = tipY;

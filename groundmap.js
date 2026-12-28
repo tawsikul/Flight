@@ -69,6 +69,12 @@ export function makeGroundMap(x) {
     let r = 1e9; for (let i = 1; i < 26; i++) { const p = L[i - 1], q = L[i], s = L[i + 1], a1 = Math.atan2(q[1] - p[1], q[0] - p[0]), a2 = Math.atan2(s[1] - q[1], s[0] - q[0]), da = Math.abs(Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1))), l = Math.hypot(s[0] - q[0], s[1] - q[1]); if (da > 1e-3) r = Math.min(r, l / da); } const need = (m.P.wheelbase || 6) / Math.tan(Math.min(52, (m.P.steer || 45) * 0.94) * DEG); if (d <= 8) why = 'Drag the outline to where the plane should stand'; else if (r < need) { ok = false; why = 'Too tight a turn for the nose wheel'; } else for (const q of L) if (!x.ok(q[0], q[1])) { ok = false; why = 'That leads over the grass'; break; }
     if (ok) for (const o of x.pals()) if (Math.hypot(o.x - G.x, o.z - G.z) < (o.P.span + m.P.span) * 0.45) { ok = false; why = 'Somebody stands there'; } return { L, ok, why };
   }
+  // the first idea does not always fit (a corner too tight, grass behind the stand): look for the nearest one that does
+  function better(m) {
+    const first = G, len = m.P.length, R = Math.max(12, (m.P.wheelbase || 6) * 1.6), bx = -Math.sin(m.h), bz = Math.cos(m.h);
+    for (const h of [first.h, first.h + Math.PI, m.h, m.h + Math.PI / 2, m.h - Math.PI / 2]) for (const k of [1.6, 1.3, 2, 1, 2.5, 0.75, 0.5]) for (const o of [1, 1.5, 2.1, 0.6, 0]) { G = { x: m.x + bx * len * k - Math.sin(h) * R * o, z: m.z + bz * len * k + Math.cos(h) * R * o, h }; if (curve().ok) return; }
+    G = first;
+  }
   const spin = d => { if (G) G.h += d * DEG; };
   function send() { const c = curve(); if (!c.ok) { x.tell(c.why); return; } close(); x.push(c.L, G.h); }
   function draw() {
@@ -79,7 +85,7 @@ export function makeGroundMap(x) {
   }
   const world = (u, w) => { const r = cv.getBoundingClientRect(); return [V.x + (u - r.left - r.width / 2) / V.k, V.z + (w - r.top - r.height / 2) / V.k]; };
   function show(mode = 'map') { open = mode; box.className = 'on ' + mode; const m = x.me(), f = x.foot(); V = { x: f ? f[0] : m.x, z: f ? f[1] : m.z, k: 0.5, turn: 0 }; names(); foot.hidden = mode !== 'push'; bWorld.hidden = mode === 'push' || !x.world(); title.textContent = mode === 'push' ? 'Push back plan' : 'Airport map'; spots.textContent = ''; if (mode !== 'push') for (const [t, f] of x.places()) spots.append(mk('Walk to: ' + t, () => { close(); x.walkTo(f); }));
-    if (mode === 'push') { const w = x.guess(); G = { x: w[0], z: w[1], h: w[2] }; V.x = (m.x + G.x) / 2; V.z = (m.z + G.z) / 2; const S = Math.min(cv.clientWidth, cv.clientHeight - 120) || 500; V.k = clamp(S / (Math.hypot(G.x - m.x, G.z - m.z) + m.P.length * 2.2), 0.4, 6); } else if (m.air) V.k = 0.05; cancelAnimationFrame(raf); draw(); }
+    if (mode === 'push') { const w = x.guess(); G = { x: w[0], z: w[1], h: w[2] }; if (!curve().ok) better(m); V.x = (m.x + G.x) / 2; V.z = (m.z + G.z) / 2; const S = Math.min(cv.clientWidth, cv.clientHeight - 120) || 500; V.k = clamp(S / (Math.hypot(G.x - m.x, G.z - m.z) + m.P.length * 2.2), 0.4, 6); } else if (m.air) V.k = 0.05; cancelAnimationFrame(raf); draw(); }
   function close() { open = ''; box.className = ''; cancelAnimationFrame(raf); }
   // fingers: one moves the map or the outline, two zoom, and turn the outline in the plan
   const F = new Map(); let grab = null, two = null; const pair = () => { const [a, b] = [...F.values()]; return { d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };

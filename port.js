@@ -118,7 +118,7 @@ export function makePort({ scene, env }) {
     spot(x, y, z) { if (!hall || Math.abs(y - hall.y) > 1) return null; const [u, w] = loc(hall, x, z); return hall.spots.find(s => Math.abs(s.x - u) < s.r && w > s.v - (s.kind === 'bin' ? 1.2 : 2.2) && w < s.v + 1.2) || null; },
     get walls() { return hall ? hall.shell : []; }, onWash(x, z) { return !!wash && Math.hypot(x - wash.x, z - wash.z) < 26; },
     // who to show. cam: the camera. T: what the tower screens draw
-    update(dt, cam, draw) {
+    things: () => [root], update(dt, cam, draw) {
       const p = cam.position; if (hall) { const inn = api.inHall(p.x, p.y, p.z), [u, w] = loc(hall, p.x, p.z), near = inn || (Math.abs(u) < hall.len / 2 + 30 && w > -14 && w < 2 && p.y > hall.y); hall.group.visible = near; for (const o of hall.shell) o.visible = !inn; if (inn) paintBoard(); }
       if (tower) { const d = Math.hypot(p.x - tower.x, p.z - tower.z), k = api.inTower(p.x, p.y, p.z); tower.inn.visible = d < 14; tower.topG.visible = d < 260; tower.group.visible = d < 9000; cd -= dt; if (k === 2 && cd <= 0) { cd = 0.5; tower.pics.forEach((q, i) => { draw(i, q.g, 512, 320); q.t.needsUpdate = true; }); } } void v; void clamp; void UP;
     },
