@@ -43,7 +43,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
       spot(x, z) { let b = null, bd = 1e9; for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) { const X = x0 + (i + 0.5) * c, Z = z0 + (k + 0.5) * c, d = Math.hypot(X - x, Z - z); if (d < bd && X > -0.95 && X < 2.1 && !D.blocked(X, Z)) { bd = d; b = [X, Z]; } } return b; } };
     decks.set(pit, D); return D;
   }
-  const hasDeck = () => plane().kind === 'airliner';
+  const hasDeck = () => plane().kind === 'airliner' && !plane().mil;
   function rise() {
     const pit = cockpit(); if (I.on || !cams.panel || !pit || !pit.ready || !mine || !mine.ok) return false; const S = seats()[mySeat], y = look.yaw; I.stand = hasDeck(); I.face = null; I.vx = I.vz = I.speed = I.low = I.lx = I.ly = 0; I.bob = null;
     if (I.stand) { const D = deckOf(pit), q = D.spot(S.at[0] + (S.at[0] < 0.5 ? 0.42 : S.at[0] > 0.6 ? -0.42 : 0), S.at[2] + 0.5); if (!q) return false; I.x = q[0]; I.z = q[1]; I.yaw = -y; } I.on = true; cams.leanSeat = I.stand ? 0 : mySeat; cams.set('roam'); look.yaw = I.stand ? clamp(wrap(y), -1.2, 1.2) : y; I.yaw = -look.yaw; return true;
@@ -69,7 +69,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   // one step of walking or leaning. Same feel as outside, only slower
   function roam(dt, p) {
     const P = cams.pad; look.yaw += P.rx * dt * 2.4; look.pitch = clamp(look.pitch - P.ry * dt * 1.7, -1.35, 1.3); const cy = -look.yaw;
-    if (!I.stand) { const e2 = 1 - Math.exp(-dt * 5), M = LEAN[plane().kind]; I.lx += (P.lx - I.lx) * e2; I.ly += (P.ly - I.ly) * e2; return [I.ly < 0 ? -I.ly * M.fwd : -I.ly * M.back, I.lx * M.side, 0]; }
+    if (!I.stand) { const e2 = 1 - Math.exp(-dt * 5), M = LEAN[plane().mil ? 'fighter' : plane().kind]; I.lx += (P.lx - I.lx) * e2; I.ly += (P.ly - I.ly) * e2; return [I.ly < 0 ? -I.ly * M.fwd : -I.ly * M.back, I.lx * M.side, 0]; }
     const D = deckOf(cockpit()), m = Math.min(1, Math.hypot(P.lx, P.ly)), go = act ? 0 : m < 0.12 ? 0 : 0.35 + 0.95 * (m - 0.12) / 0.88, a = Math.atan2(-P.lx, -P.ly), rear = Math.abs(a) > 1.95, k = 1 - Math.exp(-dt * (go ? 7 : 10)); I.vx += (-Math.sin(cy + a) * go - I.vx) * k; I.vz += (-Math.cos(cy + a) * go - I.vz) * k; balance(dt);
     if (dt > 0) { const n = Math.max(1, Math.ceil(Math.hypot(I.vx, I.vz) * dt / 0.03)), h = dt / n; for (let i = 0; i < n; i++) { const X = I.x + I.vx * h, Z = I.z + I.vz * h; if (!D.blocked(X, Z)) { I.x = X; I.z = Z; } else if (!D.blocked(X, I.z)) { I.x = X; I.vz *= 0.3; } else if (!D.blocked(I.x, Z)) { I.z = Z; I.vx *= 0.3; } else I.vx = I.vz = 0; } }
     const real = Math.hypot(I.vx, I.vz); I.speed = rear ? -real : real; const want = clamp(1.84 - D.room(I.x, I.z), 0, 0.5); I.low += (want - I.low) * (1 - Math.exp(-dt * 6));
@@ -95,13 +95,13 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   const mineOf = (t, S, yaw = I.yaw) => (I.on && I.stand ? t.sub(v.set(I.x, deckOf(cockpit()).y, I.z)).applyAxisAngle(UP, -yaw) : t.sub(v.set(...S.at)));
   function press(get, done, hold) {
     if (act && act.done) { act.done(); act.done = null; } const S = seats()[mySeat], pit = cockpit(); if (!cams.panel || !body || !mine || !mine.ok || !pit || !pit.ready || !S || !get(tip)) { if (done) done(); return false; }
-    const up = I.on && I.stand, x = tip.x - S.at[0], right = mySeat % 2 === 1, yaw = up ? Math.atan2(-(tip.x - I.x), -(tip.z - I.z)) : 0, M = up ? STAND : LEAN[plane().kind], lean = up ? 0 : (HOLDS[plane().id] || HOLDS.c172)[mySeat]?.lean ?? REST.lean; mineOf(tip, S, yaw); const far = up ? 0.7 : tip.length(); let f = up ? (tip.x < -0.02 ? 'L' : 'R') : right ? (x > 0.16 ? 'R' : 'L') : x < -0.16 ? 'L' : 'R';
+    const up = I.on && I.stand, x = tip.x - S.at[0], right = mySeat % 2 === 1, yaw = up ? Math.atan2(-(tip.x - I.x), -(tip.z - I.z)) : 0, M = up ? STAND : LEAN[plane().mil ? 'fighter' : plane().kind], lean = up ? 0 : (HOLDS[plane().id] || HOLDS.c172)[mySeat]?.lean ?? REST.lean; mineOf(tip, S, yaw); const far = up ? 0.7 : tip.length(); let f = up ? (tip.x < -0.02 ? 'L' : 'R') : right ? (x > 0.16 ? 'R' : 'L') : x < -0.16 ? 'L' : 'R';
     // the smallest lean that gets there; if this hand cannot, maybe the other one can
     let r = mine.stretch(f, tip, !up, lean, M, up ? I.low : 0); if (r.miss > 0.02) { const g = f === 'L' ? 'R' : 'L', q2 = mine.stretch(g, tip, !up, lean, M, up ? I.low : 0); if (q2.miss < r.miss - 0.02) { f = g; r = q2; } } const effort = Math.abs(r.b[0]) + Math.abs(r.b[1]) + (r.low - (up ? I.low : 0)), short = r.miss > 0.075 && !cams.part; if (short && !done) return false;      // a button beside the picture works all the same
     if (up) { I.face = yaw; mine.handNow(f, hold0[f]); } act = { f, get, done, hold, up, b: r.b, low: r.low, short, t: act && act.f === f && act.k > 0.3 ? act.go * act.k * 0.6 : 0, go: 0.20 + Math.min(far, 1) * 0.14 + effort * 0.42 + (up ? 0.12 : 0), stay: short ? 0.55 : 0.20, back: 0.34 + effort * 0.25, k: 0 }; return !short;
   }
   // could this pilot touch that spot from here?
-  function reaches(get) { const S = seats()[mySeat], pit = cockpit(); if (!cams.panel || cams.part || !body && !I.on || !mine || !mine.ok || !pit || !pit.ready || !S || !get(tip)) return true; const up = I.on && I.stand, yaw = up ? Math.atan2(-(tip.x - I.x), -(tip.z - I.z)) : 0, M = up ? STAND : LEAN[plane().kind]; mineOf(tip, S, yaw); return ['L', 'R'].some(f => mine.stretch(f, tip, !up, up ? 0 : REST.lean, M, up ? I.low : 0).miss < 0.09); }
+  function reaches(get) { const S = seats()[mySeat], pit = cockpit(); if (!cams.panel || cams.part || !body && !I.on || !mine || !mine.ok || !pit || !pit.ready || !S || !get(tip)) return true; const up = I.on && I.stand, yaw = up ? Math.atan2(-(tip.x - I.x), -(tip.z - I.z)) : 0, M = up ? STAND : LEAN[plane().mil ? 'fighter' : plane().kind]; mineOf(tip, S, yaw); return ['L', 'R'].some(f => mine.stretch(f, tip, !up, up ? 0 : REST.lean, M, up ? I.low : 0).miss < 0.09); }
   function pressing(p, S, dt) {
     const a = act, o = a.up ? wh[a.f] : hand[a.f], sd = a.f === 'L' ? -1 : 1; if (a.up) { o.W = o.W || [0, 0, 0]; o.G = o.G || new Array(20); o.w = o.W; o.g = o.G; const h0 = hold0[a.f]; for (let j = 0; j < 3; j++) { o.W[j] = h0.w[j]; o.f[j] = h0.f[j]; o.n[j] = h0.n[j]; } for (let j = 0; j < 20; j++) o.G[j] = LAP[j]; } o.most = a.short ? 1.08 : 1.24; a.t += dt; if (a.hold && a.t > a.go + 0.1) { if (a.hold()) a.t = a.go + 0.1; else a.hold = null; } if (!o.w || a.t > a.go + a.stay + a.back) { if (a.done && !a.short) a.done(); act = null; I.face = null; return; }
     const k = a.k = a.t < a.go ? ease(a.t / a.go) : a.t < a.go + a.stay ? 1 : 1 - ease((a.t - a.go - a.stay) / a.back); if (a.t >= a.go && a.done) { if (a.short) tell(I.on && I.stand ? 'Just out of reach. Go a little closer' : hasDeck() ? 'Too far from this seat. Tap Get up and go closer' : 'Too far from this seat'); else a.done(); a.done = null; }
@@ -172,7 +172,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
 
   // ---- every frame ----
   function update(dt, pilotShown) {
-    const P = plane(), want = DRESS[P.kind] || 'ga', pit = cockpit(); if (door > 0 && (door -= dt) <= 0) sys.doorL = 0;
+    const P = plane(), want = DRESS[P.mil ? 'fighter' : P.kind] || 'ga', pit = cockpit(); if (door > 0 && (door -= dt) <= 0) sys.doorL = 0;
     if (want !== dress) { dress = want; if (mine) mine.free(); mine = null; const me = makePerson({ outfit: want }); me.ready.then(() => { if (dress === want) mine = me; }); }
     // seen from close by outside, a fighter shows its real cockpit under the glass
     if (pit && pit.ready) { const g = model().group, near = !cams.panel && noseFar(g, P) < (P.kind === 'airliner' ? 26 : P.id === 'f16' || P.id === 'f22' ? 45 : 0), home = near ? g : pit.scene; if (pit.root.parent !== home) { home.add(pit.root); pit.root.traverse(o => { if (!o.isMesh || o.renderOrder === 2 || !o.material.isMeshStandardMaterial) return; const m = o.material; m.polygonOffset = near; m.polygonOffsetFactor = near ? 2 : 0; m.polygonOffsetUnits = near ? 1400 : 0; }); pit.root.position.set(near ? P.eye[0] : 0, near ? P.eye[1] : 0, near ? P.eye[2] : 0); } pit.root.scale.setScalar(near && P.pitK || 1); for (const o of model().tub || []) o.visible = !near; }
@@ -200,7 +200,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   const SK = ['a', 'b', 'c'], NONE = [0, 0, 0];
   function other(o, d, dt, hash) {
     const far = d.w ? Math.hypot(d.w[0] - camera.position.x, d.w[1] - camera.position.y, d.w[2] - camera.position.z) : camera.position.distanceTo(o.plane.group.position), show = far < 450 && !d.down && (d.w || o.P.kind !== 'airliner' || noseFar(o.plane.group, o.P) < 160);
-    if (!show) { if (o.crew) o.crew.group.visible = false; return; } if (!o.crew) o.crew = makePerson({ outfit: DRESS[o.P.kind] || 'ga', skin: SK[hash % 3] }); const c = o.crew; if (!c.ok) return; c.group.visible = true; if (c.mask) c.mask(!d.w);
+    if (!show) { if (o.crew) o.crew.group.visible = false; return; } if (!o.crew) o.crew = makePerson({ outfit: DRESS[o.P.mil ? 'fighter' : o.P.kind] || 'ga', skin: SK[hash % 3] }); const c = o.crew; if (!c.ok) return; c.group.visible = true; if (c.mask) c.mask(!d.w);
     if (d.w) {
       const w = d.w, age = clamp((Date.now() - d.at) / 1000, 0, 0.6), x = w[0] - Math.sin(w[3]) * w[4] * age, z = w[2] - Math.cos(w[3]) * w[4] * age; put(c, scene); const g = c.group; if (!o.wk || Math.hypot(g.position.x - x, g.position.z - z) > 12) { g.position.set(x, w[1], z); g.rotation.set(0, w[3], 0); o.wk = true; }
       const k = 1 - Math.exp(-dt * 8), px = g.position.x, pz = g.position.z; g.position.x += (x - px) * k; g.position.z += (z - pz) * k; g.position.y = env.height(g.position.x, g.position.z); g.rotation.y += wrap(w[3] - g.rotation.y) * k; o.vs = (o.vs || 0) + (w[4] - (o.vs || 0)) * k; c.pose({ mode: 'walk', speed: Math.abs(o.vs) < 0.05 ? 0 : o.vs }, dt);
@@ -208,7 +208,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   }
   // a friend who sits in someone's plane. host: the plane they are in, or null for the plane I am in
   function aboard(o, i, host, dt, hash, flies, rm) {
-    const P = host ? host.P : plane(), pit = cockpit(), inside = !host && cams.panel, parent = inside ? (pit && pit.ready ? pit.scene : null) : host ? host.plane.group : model().group, kind = DRESS[P.kind] || 'ga';
+    const P = host ? host.P : plane(), pit = cockpit(), inside = !host && cams.panel, parent = inside ? (pit && pit.ready ? pit.scene : null) : host ? host.plane.group : model().group, kind = DRESS[P.mil ? 'fighter' : P.kind] || 'ga';
     if (o.crew && o.dress && o.dress !== kind) { o.crew.free(); o.crew = null; } if (!o.crew) o.crew = makePerson({ outfit: kind, skin: SK[hash % 3] }); o.dress = kind; const c = o.crew; if (!c.ok) return; if (!parent) { c.group.visible = false; return; }
     if (rm && inside && FLOOR[P.id]) { c.group.visible = true; put(c, parent); const g = c.group, k = o.rm ? 1 - Math.exp(-dt * 8) : 1; o.rm = true; g.position.x += (rm[0] - g.position.x) * k; g.position.z += (rm[1] - g.position.z) * k; g.position.y = FLOOR[P.id]; g.rotation.set(0, g.rotation.y + wrap(rm[2] - g.rotation.y) * k, 0); c.pose({ mode: 'walk', speed: Math.abs(rm[3]) < 0.05 ? 0 : rm[3], low: rm[4] }, dt); return; } o.rm = false;
     c.group.visible = true; if (c.mask) c.mask(true); o.wk = false; put(c, parent); const S = seated(P.id, i, inside ? pit : null, flies ? 'fly' : 'rest', c.mem || (c.mem = {}), dt); c.pose({ mode: 'sit', speed: 0, seat: pool, look: [Math.sin(performance.now() * 0.0005 + hash) * 0.22, -0.05] }, dt); sit(c.group, c.sitEye, S, inside ? null : P.eye);

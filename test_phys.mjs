@@ -10,7 +10,7 @@ const run = (s, secs, f) => { for (let i = 0; i < secs / DT; i++) { step(s, f(s,
 const dn = (s, d) => s.P.fbw ? (d > 0 ? cl(d / (s.P.gmax - 1)) : cl(d / (1 - s.P.gmin))) : cl(d * 1.2);   // ask for d extra g
 const hold = (s, h) => dn(s, cl((h - s.p[1]) * 0.012 - s.v[1] * 0.07, -0.6, 0.6));
 const only = process.argv[2];
-const REAL = { c172: { vsC: 53, vsL: 48, top: 126 }, b77w: { vsL: 149 / 1.23, mach: 0.89 }, a388: { vsL: 138 / 1.23, mach: 0.89 }, a359: { vsL: 140 / 1.23, mach: 0.89 }, f16: { mach: 2.0 }, f22: { mach: 2.25 }, f35: { mach: 1.6 } };
+const REAL = { c172: { vsC: 53, vsL: 48, top: 126 }, b77w: { vsL: 149 / 1.23, mach: 0.89 }, a388: { vsL: 138 / 1.23, mach: 0.89 }, a359: { vsL: 140 / 1.23, mach: 0.89 }, b2: { vsL: 142 / 1.23, mach: 0.86 }, f16: { mach: 2.0 }, f22: { mach: 2.25 }, f35: { mach: 1.6 } };
 
 for (const id of PLANE_IDS) {
   if (only && only !== id) continue;

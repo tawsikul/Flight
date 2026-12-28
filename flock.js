@@ -11,7 +11,7 @@ const KT = 1.94384, STEP = 1 / 120, clamp = (x, a, b) => (x < a ? a : x > b ? b 
 const PIVOT = [0, -1.75, 27.4], PIPE = 9.6, OUT = 3.66, DOWN = 30 * DEG, FLOW = 44.6;      // 44.6 kg a second = 5,900 pounds a minute
 const LIM = { el: [20 * DEG, 40 * DEG], az: 15 * DEG, ext: [1.8, 5.6] };
 // where the fuel goes in: on the back, behind the cockpit
-const MOUTH = { f16: [0, 0.88, 0.1], f22: [0, 0.86, -1.5], f35: [0, 1.15, -2.6] };
+const MOUTH = { f16: [0, 0.88, 0.1], f22: [0, 0.86, -1.5], f35: [0, 1.15, -2.6], b2: [0, 1.72, -3.6] };
 const pipeDir = (el, az, L) => [Math.sin(az) * Math.cos(el) * L, -Math.sin(el) * L, Math.cos(az) * Math.cos(el) * L];
 const reach = v => { const d = len(v); return { d, el: Math.asin(clamp(-v[1] / d, -1, 1)), az: Math.atan2(v[0], v[2]), ext: d - PIPE }; };
 const within = (r, m = 0) => r.el > LIM.el[0] - m && r.el < LIM.el[1] + m && Math.abs(r.az) < LIM.az + m && r.ext > LIM.ext[0] - m * 4 && r.ext < LIM.ext[1] + m * 4;
@@ -186,7 +186,7 @@ export function makeFlock(x) {
   }
 
   // ---------- starting and ending ----------
-  const SPEED = { form: { prop: 95, airliner: 270, fighter: 320 }, fuel: { fighter: 300 } }, HIGH = { form: { prop: 900, airliner: 4600, fighter: 3000 }, fuel: { fighter: 5500 } };
+  const SPEED = { form: { prop: 95, airliner: 270, fighter: 320 }, fuel: { fighter: 300, airliner: 285 } }, HIGH = { form: { prop: 900, airliner: 4600, fighter: 3000 }, fuel: { fighter: 5500, airliner: 6500 } };
   const hills = (cx, cz, r = 24000) => { let m = 0; for (let i = -6; i <= 6; i++) for (let k = -6; k <= 6; k++) m = Math.max(m, env.height(cx + i * r / 6, cz + k * r / 6)); return m; };
   function fresh(kind) { const P = plane(), lead = kind === 'fuel' ? PL.b77w : P; return { kind, lead, S: makeSpot(), t: 0, help: x.store.get('wing-help', 'on') === 'on', want: kind === 'fuel' ? 'wait' : 'slot', stage: 'join', go: false, held: 0, sum: 0, alone: 0, got: 0, tries: 0, calm: 0, hold: 0, pause: 0, flash: 0, callT: 6, thr: null, err: null, E: 1e3, tol: 3 }; }
   function lead(kind, slot, p, hdg, y) { const P = plane(), F = kind === 'fuel', L = makeLeader(F ? PL.b77w : P, { x: p[0], y, z: p[2], hdg, ias: SPEED[kind][P.kind] / KT, bank: F ? 18 : P.kind === 'fighter' ? 25 : P.kind === 'prop' ? 18 : 16, leg: F ? 95 : 60, side: slot === 'right' ? -1 : 1 }); L.boom = F; L.step(1e-6, env); return L; }
@@ -217,7 +217,7 @@ export function makeFlock(x) {
   }
   const press = { smoke: open => open(SMOKES.map(([n], i) => ({ label: n, cur: smoke === i, pick: () => { if (J && J.L && J.kind === 'form' && !!i !== !!smoke) say('lea', i ? 'smon' : 'smoff'); smoke = i; } }))), help() { if (!J) return; J.help = !J.help; x.store.set('wing-help', J.help ? 'on' : 'off'); hands.reset(s.thr); J.S.reset(); J.o = null; J.go = false; if (J.slow) { J.slow = false; set.spoilers(0); } tell(J.help ? 'Help on: the sticks move your place, the plane stays there' : 'Help off: you fly the plane yourself', 3); }, goIn() { if (J) J.go = true; }, letGo() { if (J && J.contact) J.leave = true; }, view() { view = !view; if (view) { x.pickCam('chase'); x.look.yaw = x.look.pitch = 0; } else x.pickCam('captain'); }, boom: () => toggleBoom(), leave: () => stop(), fill() { tank.fill = 1; tell('The fuel truck is here. Stay where you are', 3); } };
   return {
-    step, draw, eye, tags, low: () => (tank.real ? tank.kg / full() : 1), begin, join, stop, where, placed, formMenu, fuelMenu, tankMenu, buttons, press, tank, get job() { return J; }, get helps() { return !!(J && J.help && !s.crashed); }, get view() { return view; }, get wings() { return wings; }, set smoke(v) { smoke = v; }, get smoke() { return smoke; }, birds, booms, get boomDown() { return boomDown; }, set boomDown(v) { boomDown = v; },
+    step, draw, eye, tags, hold: () => hands.reset(s.thr), low: () => (tank.real ? tank.kg / full() : 1), begin, join, stop, where, placed, formMenu, fuelMenu, tankMenu, buttons, press, tank, get job() { return J; }, get helps() { return !!(J && J.help && !s.crashed); }, get view() { return view; }, get wings() { return wings; }, set smoke(v) { smoke = v; }, get smoke() { return smoke; }, birds, booms, get boomDown() { return boomDown; }, set boomDown(v) { boomDown = v; },
     // a new flight: full tanks, nobody in front
     reset(join) { if (!join) stop(true); tank.kg = full(); tank.fill = 0; tank.said = 0; sys.dry = 0; if (wings) drop(wings); for (const r of smokes.values()) r.a.forEach(q => q.clear()); if (plane().id !== 'b77w') boomDown = false; },
     // the map moved under us

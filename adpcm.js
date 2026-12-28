@@ -7,6 +7,6 @@ export function squeeze(f32, S) {
   const n = f32.length & ~1, o = new Uint8Array(3 + n / 2); o[0] = S.p & 255; o[1] = (S.p >> 8) & 255; o[2] = S.i; for (let k = 0; k < n; k++) { const st = ST[S.i]; let d = Math.round(lim(f32[k], -1, 1) * 32767) - S.p, c = 0; if (d < 0) { c = 8; d = -d; } if (d >= st) { c |= 4; d -= st; } if (d >= st >> 1) { c |= 2; d -= st >> 1; } if (d >= st >> 2) c |= 1; turn(S, c); if (k & 1) o[3 + (k >> 1)] |= c << 4; else o[3 + (k >> 1)] = c; }
   let t = ''; for (const b of o) t += String.fromCharCode(b); return btoa(t);
 }
-export function open(text) {
-  if (typeof text !== 'string' || text.length > 2400 || text.length < 8) return null; let t; try { t = atob(text); } catch (e) { return null; } const S = { p: (t.charCodeAt(0) | t.charCodeAt(1) << 8) << 16 >> 16, i: lim(t.charCodeAt(2), 0, 88) }, o = new Float32Array((t.length - 3) * 2); for (let k = 0; k < o.length; k++) { const b = t.charCodeAt(3 + (k >> 1)); o[k] = turn(S, k & 1 ? b >> 4 : b & 15) / 32768; } return o;
+export function open(text, most = 2400) {
+  if (typeof text !== 'string' || text.length > most || text.length < 8) return null; let t; try { t = atob(text); } catch (e) { return null; } const S = { p: (t.charCodeAt(0) | t.charCodeAt(1) << 8) << 16 >> 16, i: lim(t.charCodeAt(2), 0, 88) }, o = new Float32Array((t.length - 3) * 2); for (let k = 0; k < o.length; k++) { const b = t.charCodeAt(3 + (k >> 1)); o[k] = turn(S, k & 1 ? b >> 4 : b & 15) / 32768; } return o;
 }

@@ -91,10 +91,10 @@ export function makeStands({ scene }) {
   }
   // a free stand that suits this plane: { x, z, hdg, name, in }. free(x, z) says whether a friend is not standing there
   function pick(a, P, free = () => true, luck = Math.random()) {
-    const L = all(a); if (!L.length) return null; const [yes, no] = FIT[P.kind], half = P.length / 2;
-    const S = L.map((q, i) => { let score = 0; if (q.kind) score = q.kind === P.kind ? 5 : P.kind === 'airliner' && q.kind === 'prop' ? -5 : 0; else { if (yes.test(q.name)) score += 2; if (no.test(q.name)) score -= 2; if (q.real) score += 1; if (P.kind === 'airliner' && q.near < P.span / 2 - 4) score -= 3; } return [score, q, i]; }).sort((x, y) => y[0] - x[0]);
+    const K = P.mil ? 'fighter' : P.kind, L = all(a); if (!L.length) return null; const [yes, no] = FIT[K], half = P.length / 2;
+    const S = L.map((q, i) => { let score = 0; if (q.kind) score = q.kind === K ? 5 : K === 'airliner' && q.kind === 'prop' ? -5 : 0; else { if (yes.test(q.name)) score += 2; if (no.test(q.name)) score -= 2; if (q.real) score += 1; if (P.span > 30 && q.near < P.span / 2 - 4) score -= 3; } return [score, q, i]; }).sort((x, y) => y[0] - x[0]);
     const top = S.filter(q => q[0] >= S[0][0] - 0.5).slice(0, 12), n = Math.floor(luck * top.length) % top.length, order = [...top.slice(n), ...top.slice(0, n), ...S.filter(q => !top.includes(q))];
-    for (const [, q] of order) { let x, z, h = q.hdg, inn = !!q.in; if (q.at) [x, z] = q.at(q.al, q.ac ?? q.nose - half - 2); else { [x, z] = out(a, q.x, q.z); if (inn && P.kind !== 'airliner') { h = (h + 180) % 360; inn = false; } } if (!free(x, z)) continue; return { x, z, hdg: h, name: /^\d|^[A-Z]\d/.test(q.name) ? 'Stand ' + q.name : q.name, in: inn, a }; }
+    for (const [, q] of order) { let x, z, h = q.hdg, inn = !!q.in; if (q.at) [x, z] = q.at(q.al, q.ac ?? q.nose - half - 2); else { [x, z] = out(a, q.x, q.z); if (inn && K !== 'airliner') { h = (h + 180) % 360; inn = false; } } if (!free(x, z)) continue; return { x, z, hdg: h, name: /^\d|^[A-Z]\d/.test(q.name) ? 'Stand ' + q.name : q.name, in: inn, a }; }
     return null;
   }
   // the way from here to the start of a runway end (nav.js), or to a stand

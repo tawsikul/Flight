@@ -58,7 +58,7 @@ export function makeVehicles(x) {
   const place = (v, X, Z, h) => { v.x = X; v.z = Z; v.h = h; v.v = v.st = 0; v.y = env.height(X, Z); v.on = true; v.home = [X, Z, h]; if (v === tug) { v.hook = v.path = null; } };
   // put them round a stand: the tug ahead of the nose, the stairs off to the left
   function atStand(S, P, gates) {
-    drive = null; const f = [S.dx, S.dz], r = [-S.dz, S.dx], n = P.length * 0.5, h = Math.atan2(S.dx, -S.dz), big = P.kind === 'airliner', put = (v, a, b, t) => { const X = S.x + f[0] * a + r[0] * b, Z = S.z + f[1] * a + r[1] * b; place(v, X, Z, h + t); };
+    drive = null; const f = [S.dx, S.dz], r = [-S.dz, S.dx], n = P.length * 0.5, h = Math.atan2(S.dx, -S.dz), big = P.kind === 'airliner' && !P.mil, put = (v, a, b, t) => { const X = S.x + f[0] * a + r[0] * b, Z = S.z + f[1] * a + r[1] * b; place(v, X, Z, h + t); };
     put(tug, n + (S.in ? 1 : 6), big ? 13 : 7, S.in ? Math.PI * 0.62 : Math.PI); put(stairs, big ? n - 18 : -2, big ? -P.span / 2 - 7 : -P.span / 2 - 9, S.in ? 0.9 : 1.2); stairs.up = big ? 3.4 : 2.0;
     for (const b of bridges) { root.remove(b.g); list.splice(list.indexOf(b), 1); } bridges = []; for (const q of gates) { const b = mk.bridge(q.name); b.x = q.x; b.z = q.z; b.y = env.height(q.x, q.z); b.a = q.a; b.ext = q.ext; b.a0 = q.a; b.out = q.out; b.cy = q.a; b.on = true; b.gate = q; if (q.pier) { const g = pierShape(q.pier); g.rotation.y = -(q.out + Math.PI); b.g.add(g); b.floors.push(makeFloor({ v: b, x: q.x, y: b.y + b.y0, z: q.z, h: q.out + Math.PI, plates: [[-1.12, 1.12, 0, q.pier, 0, 0]] })); } bridges.push(b); pose(b); } pose(tug); pose(stairs);
   }

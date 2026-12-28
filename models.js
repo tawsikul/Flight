@@ -6,7 +6,7 @@ import { buildPlane } from './plane.js';
 import { G } from './terrain.js';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-export const HAVE = new Set(['c172', 'f35', 'f16', 'f22', 'a388', 'a359', 'b77w']);
+export const HAVE = new Set(['c172', 'f35', 'f16', 'f22', 'a388', 'a359', 'b77w', 'b2']);
 const cache = {}, tl = new THREE.TextureLoader(); let aniso = 8;
 export const DIRT = { uDirt: { value: 0 } };
 export const setAniso = n => { aniso = n; };
@@ -128,6 +128,7 @@ function polish(g) {
 }
 export function loadModel(id) {
   return cache[id] || (cache[id] = (async () => {
+    if (id === 'b2' || id === 'b2-in') { const B = await import('./b2.js'), M = (id === 'b2' ? B.exterior : B.interior)({ mod, panels, AO, doorway }); for (const q of M.meshes) q.g.computeBoundingSphere(); return M; }      // this one is built, not loaded
     const j = await (await fetch('m/' + id + '.json')).json(), b = await unpack(j), H = j.head, mats = {}; await Promise.all(Object.keys(H.mats).map(async k => { mats[k] = await material(H.mats[k], PANE[id] && (id === 'a359' ? k === 'dark' : k === 'hull' || id === 'a388' && k === 'extra') ? PANE[id] : null, id); }));
     const meshes = H.meshes.map(m => {
       const g = new THREE.BufferGeometry(), uv = new Uint16Array(b, m.uv, m.n * 2), f = new Float32Array(m.n * 2);
@@ -146,6 +147,7 @@ const FOLD = {
   f35: { gearN: [[0, 100], [0.3, 100], [1, 0]], gearL: [[0, 88], [0.1, 88], [0.9, 0], [1, 0]], doorN: [[0, 0], [0.3, 75], [1, 75]], doorA: [[0, 0], [0.1, 80], [0.9, 80], [1, 0]], doorB: [[0, 0], [0.1, 0], [0.7, 90], [1, 90]], twist: 88 },
   f16: { gearN: [[0, -112], [1, 0]], gearL: [[0, 95], [1, 0]], steerFold: 90 },
   f22: { gearN: [[0, 100], [0.2, 100], [1, 0]], gearL: [[0, -86], [1, 0]], gearR: [[0, 86], [1, 0]] },
+  b2: { gearN: [[0, -98], [0.12, -98], [0.9, 0], [1, 0]], gearL: [[0, 84], [0.12, 84], [0.9, 0], [1, 0]], gearR: [[0, -84], [0.12, -84], [0.9, 0], [1, 0]] },
   airliner: { gearN: [[0, 105], [0.12, 105], [0.9, 0], [1, 0]], gearL: [[0, 82], [0.12, 82], [0.9, 0], [1, 0]], gearR: [[0, -82], [0.12, -82], [0.9, 0], [1, 0]], bg: [[0, -92], [0.12, -92], [0.9, 0], [1, 0]] },
 };
 const WR = { c172: [0.179, 0.179], f35: [0.254, 0.375], f16: [0.23, 0.303], f22: [0.289, 0.417] };      // tyre sizes, nose and main
@@ -199,7 +201,7 @@ function makeWheels(M, group, nodes) {
 }
 // One aircraft you can see. Shows a simple shape until the real model has loaded.
 export function makePlane(P, accent) {
-  const group = new THREE.Group(); let simple = null, N = null, spin = 0, propA = 0, noz = 0, gearK = 1; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null, tub: [] };
+  const group = new THREE.Group(); let simple = null, N = null, spin = 0, propA = 0, noz = 0, bay = 0, gearK = 1; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null, tub: [] };
   let rigs = null, whl = null, n1 = 0; const uFlat = { value: -1e5 };      // height of the ground: rubber below it is pressed flat and pushed out to the sides
   const old = () => { simple = buildPlane(P, accent); group.add(simple.group); };
   const ready = HAVE.has(P.id) ? loadModel(P.id).then(M => {
@@ -244,7 +246,11 @@ export function makePlane(P, accent) {
     if (!N) return;
     const ail = (c.ail || 0) * 20, el = -(c.el || 0) * 22, rud = (c.rud || 0) * 22, fl = (c.flap || 0) * (FLAP[P.id] || 30), sp = c.spoil || 0, comp = (c.comp || [0, 0, 0]).map((v, i) => v + stand[i] - (c.sq ? c.sq[i] : 0)), g = clamp(c.gear, 0, 1); gearK = P.fixedGear ? 1 : g;
     if (P.id === 'c172') { turn('ailL', ail); turn('ailR', -ail); turn('flap', fl); const f = nodes.flap; if (f) { f.position.z = f.userData.home.z + (c.flap || 0) * 0.08; f.position.y = f.userData.home.y - (c.flap || 0) * 0.06; } turn('elev', el); turn('rud', rud); }
-    else {
+    else if (P.id === 'b2') {      // no tail: edges at the back do everything. Both halves of an outer edge open like a book to brake that side, and that turns the nose
+      const A = (c.ail || 0) * 22, E = -(c.el || 0) * 20, R = c.rud || 0, slow = (c.flap || 0) * 24, brk = sp * (c.down ? 62 : 38), op = q => clamp(slow + brk + Math.max(0, q) * 34, 0, 66), l = op(-R), r = op(R);
+      turn('elAL', E * 0.8 + A * 0.25); turn('elAR', E * 0.8 - A * 0.25); turn('elBL', E + A * 0.7); turn('elBR', E - A * 0.7); turn('elCL', E * 0.7 + A); turn('elCR', E * 0.7 - A); turn('tail', E * 0.4 - clamp((c.alpha || 0) * 57 - 4, 0, 10) * 0.6); turn('rudLu', -l * 0.72); turn('rudLd', l * 0.72); turn('rudRu', -r * 0.72); turn('rudRd', r * 0.72);
+      bay += ((c.bay ? 1 : 0) - bay) * (1 - Math.exp(-dt * 2.2)); const y = 84 * bay; for (const k of ['L1', 'L2', 'R1', 'R2']) turn('bay' + k, -y); for (const k of ['roomL', 'roomR']) if (nodes[k]) nodes[k].visible = bay > 0.01; api.bay = bay;
+    } else {
       const ft = P.kind === 'fighter', br = ft ? sp * 25 : 0, own = !!nodes.ailL, mix = ft && !own ? ail * 0.8 : 0; turn('flapL', fl + mix - br); turn('flapR', fl - mix - br); turn('ailL', ail + (ft ? 0 : fl * 0.25)); turn('ailR', -ail + (ft ? 0 : fl * 0.25));
       const sl = -(c.flap || 0) * (SLAT[P.id] || 0) - (ft ? clamp((c.alpha || 0) * 57 - 4, 0, 18) * 0.8 : 0); turn('slatL', sl); turn('slatR', sl);
       const em = ft ? ail * 0.35 : 0; turn('elevL', el * 0.9 + em); turn('elevR', el * 0.9 - em); turn('rudL', rud - br); turn('rudR', rud + br); turn('rud', rud); turn('elev', el);
@@ -279,5 +285,5 @@ export function makePlane(P, accent) {
     for (const [k, v] of [['doorL', -70], ['doorR', 70], ['winL', -38], ['winR', 38]]) if (nodes[k]) { const w = (c.open || {})[k] || 0; ajar[k] = (ajar[k] || 0) + (w - (ajar[k] || 0)) * (1 - Math.exp(-dt * 4)); turn(k, v * ajar[k]); }
     if (nodes.prop) { const rps = c.off ? 0 : (10 + c.thr * 35) * (c.run ?? 1); propA += rps * 6.283 * dt; nodes.prop.rotation.z = -propA; const d = nodes.disc; d.material.opacity = 0.5 * clamp((rps - 8) / 10, 0, 1); }
   }
-  return Object.defineProperty(Object.assign(api, { pose, ready, uFlat }), 'real', { get: () => !!N });
+  return Object.defineProperty(Object.assign(api, { pose, ready, uFlat, node: n => nodes[n] }), 'real', { get: () => !!N });
 }

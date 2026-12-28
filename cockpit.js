@@ -11,14 +11,15 @@ import { makePane } from './pane.js';
 import { cduKey } from './cdu.js';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-export const INSIDE = { c172: 'c172', f16: 'f16', f22: 'f22', f35: 'f35', a388: 'a388', a359: 'a388', b77w: 'b77w' };      // the A350 borrows the A380's flight deck
+export const INSIDE = { c172: 'c172', f16: 'f16', f22: 'f22', f35: 'f35', a388: 'a388', a359: 'a388', b77w: 'b77w', b2: 'b2' };      // the A350 borrows the A380's flight deck
 const LOOK = {   // where the instrument and lever cameras point: right, up (radians), zoom
   c172: { instr: [0.1, -0.42, 1.5], levers: [0.42, -0.72, 1.7] }, f16: { instr: [0, -0.62, 1.45], levers: [-0.92, -0.86, 1.25] }, f22: { instr: [0, -0.55, 1.35], levers: [-0.8, -0.95, 1.4] }, f35: { instr: [0, -0.5, 1.35], levers: [-0.85, -0.85, 1.4] },
-  a388: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, a359: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, b77w: { instr: [0.1, -0.44, 1.5], levers: [0.85, -0.72, 1.4] },
+  a388: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, a359: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, b77w: { instr: [0.1, -0.44, 1.5], levers: [0.85, -0.72, 1.4] }, b2: { instr: [0, -0.58, 1.35], levers: [-0.72, -0.98, 1.4] },
 };
 // where the lamps are, and the colour of the lit lettering
 const NIGHT = {
   c172: { dome: [0.2, 0.42, 0.35], flood: [[0.05, -0.08, -0.42], [0.42, -0.08, -0.42]], warm: 0xff7a50, ink: [1, 0.62, 0.42] }, f16: { dome: [0, 0.2, 0.55], soft: 0.4, flood: [[-0.22, -0.18, -0.45], [0.22, -0.18, -0.45]], warm: 0xc8ffc8, ink: [0.55, 1, 0.6] }, f22: { dome: [0, 0.2, 0.6], soft: 0.4, flood: [[-0.25, -0.18, -0.45], [0.25, -0.18, -0.45]], warm: 0xa8ffb0, ink: [0.55, 1, 0.62] }, f35: { dome: [0, 0.2, 0.6], soft: 0.4, flood: [[-0.25, -0.2, -0.45], [0.25, -0.2, -0.45]], warm: 0xb8ffc0, ink: [0.6, 1, 0.66] },
+  b2: { dome: [0.66, 0.38, 0.1], flood: [[0, -0.30, -0.62], [1.32, -0.30, -0.62]], warm: 0xbfe8c8, ink: [0.72, 1, 0.80] },
   a388: { dome: [0.56, 0.62, 0.55], flood: [[0.10, -0.32, -0.40], [1.02, -0.32, -0.40]], warm: 0xffdcb0, ink: [1, 0.93, 0.80] }, b77w: { dome: [0.57, 0.62, 0.55], flood: [[0.10, -0.26, -0.42], [1.04, -0.26, -0.42]], warm: 0xffd2a0, ink: [1, 0.94, 0.82] },
 };
 // big things you can tap: the side windows

@@ -47,10 +47,12 @@ export function makeClock() { let t = null; return dt => { const now = performan
 // Moves the same stick, rudder and power lever that you move. Gives them back as { pitch, roll, yaw, thr }.
 // k: how fast it closes a gap (per second), d: how firmly it matches speed. R: sideways, U: up and down, T: power
 export const HANDS = { fighter: { kR: 0.3, dR: 1, kU: 0.3, dU: 1, kF: 0.25, T: [0.07, 0.022], bank: 65, n: 5, side: 13, kr: 3.5, lead: 0.9, ki: 0.05, close: 45, slow: 0.7 }, airliner: { kR: 0.12, dR: 0.4, kU: 0.15, dU: 0.45, kF: 0.12, T: [0.16, 0.012], bank: 36, n: 1.6, side: 5.5, kr: 1.4, lead: 0.9, ki: 0.01, close: 20, slow: 0.25 }, prop: { kR: 0.25, dR: 0.7, kU: 0.25, dU: 0.8, kF: 0.2, T: [0.12, 0.03], bank: 45, n: 2.2, side: 7, kr: 2, lead: 0, ki: 0.07, close: 12, slow: 0.5 } };
+HANDS.bomber = { ...HANDS.airliner, bank: 47, n: 1.8, side: 10 };      // the B-2 on its way to a target turns harder than an airliner
+HANDS.attack = { ...HANDS.fighter, bank: 72, side: 26 };
 export function makeHands() {
   let ti = null, iR = 0, iU = 0; const out = { pitch: 0, roll: 0, yaw: 0, thr: 0, slow: false };
   return { reset(thr = null) { ti = thr; iR = iU = 0; }, fly(s, P, S, dt, env, trim = 0, ahead = dt, soft = 1) {      // ahead: how much later the spot is than the plane, in seconds
-    const H = HANDS[P.kind], w = env.wind ? env.wind(s.p, s.t) : [0, 0, 0], va = [s.v[0] - w[0], s.v[1] - w[1], s.v[2] - w[2]], V = Math.max(20, len(va)), f = va.map(x => x / V), rho = air(s.p[1]).rho, R0 = cross(f, [0, 1, 0]), rl = Math.max(0.2, len(R0)), R = R0.map(x => x / rl), U = cross(R, f), e = [0, 1, 2].map(i => S.p[i] - s.p[i] - s.v[i] * ahead), ve = [0, 1, 2].map(i => S.v[i] - s.v[i]), E = len(e), eF = dot(e, f), eR = dot(e, R), eU = dot(e, U);
+    const H = HANDS[P.hands || P.kind], w = env.wind ? env.wind(s.p, s.t) : [0, 0, 0], va = [s.v[0] - w[0], s.v[1] - w[1], s.v[2] - w[2]], V = Math.max(20, len(va)), f = va.map(x => x / V), rho = air(s.p[1]).rho, R0 = cross(f, [0, 1, 0]), rl = Math.max(0.2, len(R0)), R = R0.map(x => x / rl), U = cross(R, f), e = [0, 1, 2].map(i => S.p[i] - s.p[i] - s.v[i] * ahead), ve = [0, 1, 2].map(i => S.v[i] - s.v[i]), E = len(e), eF = dot(e, f), eR = dot(e, R), eU = dot(e, U);
     // close in on the spot: quicker from far away, never faster than it can slow down again
     const vmax = Math.min(H.close, Math.sqrt(2 * H.slow * soft * E) + 0.2), c = Math.min(1, vmax / Math.max(0.01, Math.hypot(eF * H.kF, eR * H.kR, eU * H.kU))); if (E < 9) { iR = clamp(iR + eR * H.ki * dt, -1.2, 1.2); iU = clamp(iU + eU * H.ki * dt, -1.2, 1.2); } else iR = iU = 0;
     const aR = clamp(dot(S.a, R) + H.dR * (eR * H.kR * c + iR + dot(ve, R)), -H.side, H.side), aU = clamp(dot(S.a, U) + H.dU * (eU * H.kU * c + iU + dot(ve, U)), -7, H.side) + G * U[1], at = attitude(s), bk = at.bank * DEG, bank = clamp(Math.atan2(aR, Math.max(0.2 * G, aU)) / DEG, -H.bank, H.bank), n = clamp((aU * Math.cos(bk) + aR * Math.sin(bk)) / G, 0, H.n);
@@ -68,7 +70,7 @@ export function makeHands() {
 
 // ---------- fuel ----------
 // full: kilograms in its own tanks. dry and wet: kilograms an hour for each newton of push, without and with afterburner
-export const FUEL = { c172: { full: 144 }, b77w: { full: 145500, dry: 0.033 }, a388: { full: 254000, dry: 0.034 }, a359: { full: 111000, dry: 0.029 }, f16: { full: 3200, dry: 0.075, wet: 0.21 }, f22: { full: 8200, dry: 0.072, wet: 0.2 }, f35: { full: 8390, dry: 0.082, wet: 0.21 } };
+export const FUEL = { c172: { full: 144 }, b77w: { full: 145500, dry: 0.033 }, a388: { full: 254000, dry: 0.034 }, a359: { full: 111000, dry: 0.029 }, f16: { full: 3200, dry: 0.075, wet: 0.21 }, f22: { full: 8200, dry: 0.072, wet: 0.2 }, f35: { full: 8390, dry: 0.082, wet: 0.21 }, b2: { full: 75750, dry: 0.038 } };
 // kilograms a second right now
 export function burn(P, s) {
   const F = FUEL[P.id], run = s.run ?? 1; if (run < 0.05) return 0; if (P.kind === 'prop') return (4 + 26 * s.thr) / 3600 * run;

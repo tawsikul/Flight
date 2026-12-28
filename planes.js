@@ -120,6 +120,22 @@ const RAW = {
     spoilers: true, mcrit: 0.92, kwave: 0.043, machMax: 1.6, fins: 2,
     eye: [0, 1.05, -6.337], wingY: 0, dihedral: 0,
   },
+  // US Air Force fact sheet: span 172 ft, length 69 ft, height 17 ft, 4 x 17,300 lb of push, 160,000 lb empty, 336,500 lb at take-off, 167,000 lb of fuel.
+  // No flaps and no tail: the outer edges split open to brake one side. Estimates: maximum lift, roll rate, best glide
+  b2: {
+    name: 'B-2 Spirit', short: 'B-2', kind: 'airliner', mil: true, note: 'Flying wing bomber. No tail, four engines, two bomb bays.',
+    span: 52.42, length: 20.9, S: 478, sweep: 33, mass: 128000, body: 3.4, cgFrac: 0.6,
+    thrust: 4 * 77e3, engines: 4, engineR: 0.9, podClear: 2.4, spool: 0.28, idle: 0.05,
+    vref: 142, stallMass: 128000, CLmaxClean: 0.92,
+    CL0: 0.1, oswald: 0.86, LD: 21,
+    fbw: true, protect: 0.96, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 26,
+    Cmq: -10, margin: 0.12, Clp: -0.4, Clb: -0.05, Cnb: 0.07, Cnr: -0.22, Cnd: 0.02, Cna: -0.003, CYb: -0.35,
+    gyr: [0.23, 0.34, 0.40],
+    wheelbase: 9.76, track: 12.2, gearH: 3.24, noseShare: 0.12, tailStrike: 14, xwind: 30, crashVz: 5, steer: 60, steerV: 9,
+    autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.02, CDgear: 0.014,
+    spoilers: true, mcrit: 0.86, kwave: 0.25, noPods: true,
+    eye: [-0.66, 1.4, -7.5], wingY: 0, dihedral: 0,
+  },
 };
 
 // Work out everything the flight model needs from the figures above.
@@ -129,6 +145,7 @@ const RAW = {
 const LEGS = {
   c172: { main: 0.30, nose: 0.16, rest: 0.42, pre: 0.25, tyre: 0.03, steel: true },
   b77w: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.28, tyre: 0.075 }, a388: { main: 0.50, nose: 0.45, rest: 0.72, pre: 0.28, tyre: 0.08 }, a359: { main: 0.46, nose: 0.42, rest: 0.72, pre: 0.28, tyre: 0.075 },
+  b2: { main: 0.46, nose: 0.40, rest: 0.70, pre: 0.28, tyre: 0.07 },
   f16: { main: 0.27, nose: 0.25, rest: 0.60, pre: 0.25, tyre: 0.04 }, f22: { main: 0.32, nose: 0.30, rest: 0.60, pre: 0.25, tyre: 0.045 }, f35: { main: 0.33, nose: 0.30, rest: 0.60, pre: 0.25, tyre: 0.045 },
 };
 function derive(id, r) {
@@ -177,7 +194,7 @@ function derive(id, r) {
   const zNose = -r.cgFrac * L, zTail = (1 - r.cgFrac) * L, d = r.body, tipY = r.wingY + b / 2 * Math.tan(r.dihedral * DEG);
   P.zNose = zNose; P.zTail = zTail; P.tipY = tipY;
   P.hull = [[0, -d * 0.2, zNose], [b / 2, tipY, zm + 0.1 * b * Math.tan(r.sweep * DEG)], [-b / 2, tipY, zm + 0.1 * b * Math.tan(r.sweep * DEG)], [0, d * 0.5 + 0.12 * L, zTail], [0, d * 0.55, zNose * 0.5], [0, -d * 0.5, 0]];
-  if (r.kind === 'airliner') for (const f of (r.engines === 4 ? [0.3, 0.53] : [0.33])) for (const sx of [-1, 1]) P.hull.push([sx * f * b / 2, -h + r.podClear, zm - 0.12 * L * f * 2]);
+  if (r.kind === 'airliner' && !r.noPods) for (const f of (r.engines === 4 ? [0.3, 0.53] : [0.33])) for (const sx of [-1, 1]) P.hull.push([sx * f * b / 2, -h + r.podClear, zm - 0.12 * L * f * 2]);
   P.tailSkid = [0, -h + Math.tan(r.tailStrike * DEG) * (zTail * 0.92 - zm), zTail * 0.92];
   P.vmin = 0.4 * P.vsLand0;
   // a sensible approach speed: 1.3 x the landing stall speed, or for fighters the speed

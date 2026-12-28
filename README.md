@@ -4,7 +4,7 @@ A flight simulator that runs in the browser, on an iPad or a PC.
 
 Play it: https://tawsikul.github.io/Flight/
 
-- Seven aircraft, each flying from its published weight, wing and engine figures: Cessna 172S, Boeing 777-300ER, Airbus A380-800, Airbus A350-900, F-16C, F-22A, F-35A.
+- Eight aircraft, each flying from its published weight, wing and engine figures: Cessna 172S, Boeing 777-300ER, Airbus A380-800, Airbus A350-900, F-16C, F-22A, F-35A and B-2A.
 - Working cockpits, moving landing gear, real recorded sounds, weather, and a pilot who gets up in the cockpit, leans over to reach a switch, and can climb out and walk.
 - Start at a parking stand, push back, start the engines and follow the green line to the runway. Or start on the runway, on the approach, or just before landing.
 - An autopilot that holds speed, heading and height, flies a route (NAV, VNAV), catches the runway beams (LOC, APP) and lands an airliner by itself.
@@ -14,6 +14,10 @@ Play it: https://tawsikul.github.io/Flight/
 - Things to drive: the push-back tug, the passenger stairs and the jet bridge. A push-back plan lets you place the plane where the tug should leave it.
 - A radio with ready-made calls and spoken answers. A friend can work in the tower, with ready calls or with their own voice.
 - Fly with friends: open the Friends menu and send them your link. You can sit in the same plane and hand over the controls.
+- Fly together: formation behind a friend or a computer leader, coloured smoke, and fuel in the air from a tanker with a boom.
+- Talk to your friends with your own voice over the radio.
+- A practice range on the island. In a fighter you lock a target, the plane turns to it by itself and you tap Shoot. The B-2 does all of it alone: it flies there, opens its doors, drops and closes them.
+- Music on the plane: pick a song from your own device. Friends near your plane hear it, softer the further away they are. The song stays on your device.
 - The real Earth: open the Map, pick any of 11,000 airports, and fly over real ground, roads, houses and runways in the weather that is there right now. Only the part around you is loaded. The first island works without internet.
 
 `test_phys.mjs` checks every aircraft against its real stall, take-off and top speeds (`node test_phys.mjs`).

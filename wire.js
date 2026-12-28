@@ -15,7 +15,7 @@ function relay(url, topic, got, state) {
 }
 
 // code: the shared word. onState(id, data): a friend said where they are. onGone(id). onChange(): the connection changed.
-export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ice, direct = true, onVoice = null, onSound = null }) {
+export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ice, direct = true, onVoice = null, onSound = null, onMusic = null }) {
   const me = rnd(6), base = await crypto.subtle.digest('SHA-256', te.encode('flight room ' + code)), topic = 'flightsim-' + hex(base).slice(0, 24), key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', te.encode('flight key ' + code)), 'AES-GCM', false, ['encrypt', 'decrypt']);
   const friends = new Map(); let closed = false, n = 0;
   const seal = async o => { const iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(JSON.stringify(o)))), b = new Uint8Array(12 + c.length); b.set(iv); b.set(c, 12); return b; };
@@ -25,7 +25,7 @@ export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ic
   const hear = async b => {
     if (b.length > 20000) return; const o = await unseal(b); if (!o || closed || typeof o.from !== 'string' || o.from === me || o.from.length > 20) return; if (o.to && o.to !== me) return;
     let f = friends.get(o.from); if (!f) { if (friends.size >= 12) return; f = { id: o.from, at: 0, chAt: 0, pc: null, ch: null, tries: 0, next: 0 }; friends.set(o.from, f); say({ k: 'hi' }); change(); } f.at = Date.now();
-    if (o.k === 's') onState(f.id, o.d); else if (o.k === 'bye') gone(f); else if (o.k === 'v') { if (onSound && !line2(f)) onSound(f.id, o.a); } else if (o.k === 'offer' || o.k === 'answer') signal(f, o);
+    if (o.k === 's') onState(f.id, o.d); else if (o.k === 'bye') gone(f); else if (o.k === 'v') { if (onSound && !line2(f)) onSound(f.id, o.a); } else if (o.k === 'm') { if (onMusic && !(f.ch && f.ch.readyState === 'open')) onMusic(f.id, o.a, o.q); } else if (o.k === 'offer' || o.k === 'answer') signal(f, o);
   };
   // is there a straight line that also carries the voice?
   const line2 = f => !!(f.tx && f.ch && f.ch.readyState === 'open');
@@ -35,7 +35,7 @@ export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ic
   let mic = null; const lend = f => { if (f.tx) f.tx.sender.replaceTrack(mic).catch(() => {}); };
   const hang = f => { if (f.pc) { f.pc.onconnectionstatechange = null; try { f.pc.close(); } catch (e) { /* already closed */ } } f.pc = f.ch = null; };
   const ready = pc => new Promise(ok => { if (pc.iceGatheringState === 'complete') return ok(); const t = setTimeout(ok, 2500); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } }); });
-  function wire(f, ch) { f.ch = ch; ch.onopen = () => { f.chAt = Date.now(); change(); }; ch.onclose = () => { if (f.ch === ch) { hang(f); f.next = Date.now() + 1500; change(); } }; ch.onmessage = e => { if (typeof e.data !== 'string' || e.data.length > 4000) return; let d; try { d = JSON.parse(e.data); } catch (x) { return; } f.at = f.chAt = Date.now(); onState(f.id, d); }; }
+  function wire(f, ch) { f.ch = ch; ch.onopen = () => { f.chAt = Date.now(); change(); }; ch.onclose = () => { if (f.ch === ch) { hang(f); f.next = Date.now() + 1500; change(); } }; ch.onmessage = e => { if (typeof e.data !== 'string' || e.data.length > 4000) return; let d; try { d = JSON.parse(e.data); } catch (x) { return; } f.at = f.chAt = Date.now(); if (d && typeof d.m === 'string') { if (onMusic) onMusic(f.id, d.m, d.q); return; } onState(f.id, d); }; }
   function peer(f) { hang(f); const pc = f.pc = new RTCPeerConnection({ iceServers: ice || ICE }); f.tx = null; pc.ontrack = e => { if (e.track.kind === 'audio' && onVoice) onVoice(f.id, new MediaStream([e.track])); }; pc.onconnectionstatechange = () => { if (f.pc === pc && /failed|closed/.test(pc.connectionState)) { hang(f); change(); } }; return pc; }
   async function call(f) { f.tries++; f.next = Date.now() + Math.min(60000, 9000 * f.tries); try { const pc = peer(f); try { f.tx = pc.addTransceiver('audio', { direction: 'sendrecv' }); lend(f); } catch (e) { /* no sound line then */ } wire(f, pc.createDataChannel('p', { ordered: false, maxRetransmits: 0 })); await pc.setLocalDescription(await pc.createOffer()); await ready(pc); if (f.pc === pc) say({ k: 'offer', to: f.id, sdp: pc.localDescription.sdp }); } catch (e) { hang(f); } }
   async function signal(f, o) { if (typeof o.sdp !== 'string' || !direct || typeof RTCPeerConnection === 'undefined') return; try { if (o.k === 'offer') { const pc = peer(f); pc.ondatachannel = e => wire(f, e.channel); await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp }); const t = pc.getTransceivers ? pc.getTransceivers().find(q => q.receiver.track && q.receiver.track.kind === 'audio') : null; if (t) { t.direction = 'sendrecv'; f.tx = t; lend(f); } await pc.setLocalDescription(await pc.createAnswer()); await ready(pc); if (f.pc === pc) say({ k: 'answer', to: f.id, sdp: pc.localDescription.sdp }); } else if (f.pc && f.pc.signalingState === 'have-local-offer') await f.pc.setRemoteDescription({ type: 'answer', sdp: o.sdp }); } catch (e) { hang(f); } }
@@ -50,7 +50,9 @@ export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ic
   return {
     me, topic, friends, voice(track) { mic = track; for (const f of friends.values()) lend(f); }, get canTalk() { return [...friends.values()].some(line2); },
     // somebody has no straight line: my voice goes through the relay for them
-    get packets() { return [...friends.values()].some(f => !line2(f)); }, sound(a, q) { say({ k: 'v', a, q }); }, get up() { return line.up; }, get direct() { return [...friends.values()].filter(f => f.ch && f.ch.readyState === 'open').length; },
+    get packets() { return [...friends.values()].some(f => !line2(f)); }, sound(a, q) { say({ k: 'v', a, q }); },
+    // a piece of music, to everybody
+    music(a, q) { let need = false, t = null; for (const f of friends.values()) { if (f.ch && f.ch.readyState === 'open') { if (f.ch.bufferedAmount < 60000) f.ch.send(t = t || JSON.stringify({ m: a, q })); } else need = true; } if (need) say({ k: 'm', a, q }); }, get up() { return line.up; }, get direct() { return [...friends.values()].filter(f => f.ch && f.ch.readyState === 'open').length; },
     // send where we are: down the direct lines, and through the relay for anyone without a live one
     send(d) { const now = Date.now(); let need = false, txt = null; for (const f of friends.values()) { const open = f.ch && f.ch.readyState === 'open'; if (open && f.ch.bufferedAmount < 8000) f.ch.send(txt = txt || JSON.stringify(d)); if (!open || now - f.chAt > 2500) need = true; } if (need && now - slow > 45) { slow = now; say({ k: 's', d }); } },
     close() { closed = true; bye(); clearInterval(timer); removeEventListener('pagehide', bye); for (const f of friends.values()) hang(f); setTimeout(() => { line.close(); }, 250); },

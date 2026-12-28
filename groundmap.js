@@ -24,6 +24,7 @@ function shapesOf(a, i, ways) {
 }
 // the outline of a plane from above, to scale: nose up at 0,0 = the balance point
 export function planShape(g, P) {
+  if (P.id === 'b2') { const H = [[0, -12.5], [26.2, 4.5], [24.5, 5.6], [15.2, -0.4], [8.4, 7.1], [4.8, 4.8], [0, 8.4]]; g.beginPath(); H.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); H.slice(1, -1).reverse().forEach(([a, b]) => g.lineTo(-a, b)); g.closePath(); return; }
   const L = P.length, W = P.span / 2, b = (P.kind === 'airliner' ? 0.044 : 0.05) * L, f = -L * (P.cgFrac ? 1 - P.cgFrac * 0.86 : 0.45), t = f + L, sw = Math.tan((P.sweep || (P.kind === 'airliner' ? 32 : 2)) * DEG) * W, c = P.S / P.span, r = -c * 0.75, tip = c * (P.kind === 'fighter' ? 0.35 : 0.42);
   g.beginPath(); g.moveTo(0, f); g.quadraticCurveTo(b, f + L * 0.05, b, f + L * 0.13); g.lineTo(b, r); g.lineTo(W, r + sw); g.lineTo(W, r + sw + tip); g.lineTo(b, r + c * 1.55); g.lineTo(b * 0.8, t - L * 0.13); g.lineTo(W * 0.36, t - L * 0.045); g.lineTo(W * 0.36, t); g.lineTo(0, t - L * 0.02); g.lineTo(-W * 0.36, t); g.lineTo(-W * 0.36, t - L * 0.045); g.lineTo(-b * 0.8, t - L * 0.13); g.lineTo(-b, r + c * 1.55); g.lineTo(-W, r + sw + tip); g.lineTo(-W, r + sw); g.lineTo(-b, r); g.lineTo(-b, f + L * 0.13); g.quadraticCurveTo(-b, f + L * 0.05, 0, f); g.closePath();
 }

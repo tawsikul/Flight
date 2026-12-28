@@ -195,6 +195,7 @@ export function stir(dt, L) {      // L: what blows right now: [x, z, width, str
   GUST.uGustN.value = n;
 }
 export const GUST_GLSL = 'uniform vec4 uGust[8],uGustD[8];uniform int uGustN;vec2 gustAt(vec2 p){vec2 s=vec2(0.);for(int i=0;i<8;i++){if(i>=uGustN)break;vec4 g=uGust[i],d=uGustD[i];if(g.w<=0.)continue;vec2 e=p-g.xy;float q=dot(e,e)/(g.z*g.z);if(q>4.)continue;float k=g.w*exp(-q*1.6);vec2 away=e/max(length(e),1.);s+=k*(d.xy*(.75+.25*sin(d.z*6.+p.x*.7))*cos(min(d.z,6.)*2.1*step(.8,d.z))+away*.35*sin(d.z*7.+p.y*.9));}return s;}';
+export const CLEARED = [];      // round places without trees: { x, z, r }
 export async function makeTrees(gfx, cover) {
   const { scene } = gfx, [far, farN, M] = await Promise.all([pic('m/tree-far.webp', { srgb: 1, aniso: 4 }), pic('m/tree-farn.webp', { aniso: 2 }), loadModel('trees')]);
   const cv = document.createElement('canvas'), CS = cv.width = cv.height = 1024, cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(cover.image, 0, 0, CS, CS); const px = cx.getImageData(0, 0, CS, CS).data;
@@ -237,7 +238,7 @@ export async function makeTrees(gfx, cover) {
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
       const x = X + (i + r()) * STEP, z = Z + (j + r()) * STEP, p = r(), q = r(), w = r(); const f = cov(x, z, 0); let ok = p < Math.max(0, f - 0.25) * 1.35; const field = cov(x, z, 1);
       if (!ok && !swap.cover && p < 0.012 + field * 0.008) ok = cov(x, z, 2) < 0.4 && !AIRPORTS.some((a, k) => { const e = onRunway(a, x, z); return Math.abs(e.along) < clear[k] + 600 && e.across > -260 && e.across < 520; });
-      if (!ok) continue; const h = land(x, z); if (swap.cover ? cov(x, z, 2) > 0.4 : h < 5 || h > 1050 || cov(x, z, 2) > 0.55) continue;
+      if (!ok || !swap.cover && CLEARED.some(c => (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r)) continue; const h = land(x, z); if (swap.cover ? cov(x, z, 2) > 0.4 : h < 5 || h > 1050 || cov(x, z, 2) > 0.55) continue;
       const pine = swap.cover ? w < swap.cover.pines(h) : h + (w - 0.5) * 260 > 210, k = pine ? (q < 0.55 ? 3 : 4) : q < 0.42 ? 0 : q < 0.74 ? 1 : q < 0.86 ? 2 : 5, sc = (0.72 + w * 0.6) * (h > 800 && !swap.cover ? 0.7 : 1);
       s.tr[n * 4] = x; s.tr[n * 4 + 1] = h - 0.25; s.tr[n * 4 + 2] = z; s.tr[n * 4 + 3] = sc; s.kd[n * 2] = k; s.kd[n * 2 + 1] = q * 41 % 6.283; n++; lo = Math.min(lo, h); hi = Math.max(hi, h);
     }

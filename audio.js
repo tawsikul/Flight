@@ -5,6 +5,7 @@ const LOOPS = ['prop-idle', 'prop', 'horn', 'roll', 'wind', 'jet-idle', 'jet-roa
 // saw: the growl of a big fan whose tips run faster than sound, at high power only: [turns of the fan in a second, how loud]
 const KIND = {
   b77w: { fan: 0.86, roar: 0.80, deep: 1.25, air: 1, saw: [40.5, 1], own: ['b77-fan', 'b77-roar'] }, a388: { fan: 1, roar: 1, deep: 1, air: 0.85, saw: [47, 0.30] }, a359: { fan: 1.04, roar: 0.96, deep: 0.9, air: 0.9, saw: [44.5, 0.45], own: ['xwb-fan', 'xwb'] },
+  b2: { fan: 0.62, roar: 1.05, deep: 1.25, air: 0.8, saw: [38, 0.06] },
   f16: { jet: 1.10, deep: 0.80, roar: 1.05 }, f22: { jet: 0.93, deep: 1.25, roar: 1 }, f35: { jet: 0.82, deep: 1.45, roar: 0.95 }, c172: {},
 };
 export function makeAudio(loopLen) {
