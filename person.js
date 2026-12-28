@@ -14,7 +14,7 @@ function load(id) {
       const g = new THREE.BufferGeometry(), p = new Uint16Array(b, m.p, m.n * 4), P = new Float32Array(m.n * 3), uv = new Uint16Array(b, m.uv, m.n * 2), U = new Float32Array(m.n * 2); for (let i = 0; i < m.n; i++) { for (let k = 0; k < 3; k++) P[i * 3 + k] = p[i * 4 + k] / 65535 * m.s + m.mn[k]; U[i * 2] = m.u[0] + uv[i * 2] / 65535 * m.u[1]; U[i * 2 + 1] = m.u[2] + uv[i * 2 + 1] / 65535 * m.u[3]; }
       g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b, m.nn, m.n * 4), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(b, m.j, m.n * 4), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(b, m.w, m.n * 4), 4, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, m.ix, m.i), 1)); return [m.mat, g, m.tag];
     });
-    return { bones: H.bones, palm: H.palm, parts, mats };
+    return { bones: H.bones, palm: H.palm, ends: H.ends, parts, mats };
   })());
 }
 // a turn that takes one direction (and the way its joint bends) onto another
@@ -28,7 +28,9 @@ export function makePerson({ outfit = 'ga', skin = 'a' } = {}) {
   api.ready = load('man-' + outfit).then(async M => {
     const face = skin !== 'a' ? await pic('man-skin-' + skin + '.webp', true) : null, by = {}, list = M.bones.map(b => { const o = new THREE.Bone(); o.name = b.name; by[b.name] = o; return o; }); R = {}; Q = {}; P = {}; F = {};
     for (const b of M.bones) { R[b.name] = V(...b.p); Q[b.name] = new THREE.Quaternion(); P[b.name] = V(...b.p); const q = b.parent ? M.bones.find(k => k.name === b.parent).p : [0, 0, 0]; by[b.name].position.set(b.p[0] - q[0], b.p[1] - q[1], b.p[2] - q[2]); by[b.name].userData = { parent: b.parent }; if (b.parent) by[b.parent].add(by[b.name]); else group.add(by[b.name]); }
-    for (const f of ['L', 'R']) { const palm = V(...M.palm[f]), d = V().subVectors(R['fin' + f], R['hand' + f]).normalize(), th = V().subVectors(R['hand' + f], R['thu' + f]).negate().normalize(); F[f] = { palm, d, curl: V().crossVectors(d, palm).normalize(), thumb: V().crossVectors(th, palm).normalize(), arm: V().subVectors(R['hand' + f], R['fore' + f]) }; }
+    for (const f of ['L', 'R']) { const palm = V(...M.palm[f]), J = (a, c) => (c < 4 ? R['f' + a + c + f] : V(...M.ends[f][a - 1])), d = J(3, 1).clone().sub(R['hand' + f]).normalize(), over = J(5, 1).clone().sub(J(1, 1)).normalize(), ax = [], tip = J(2, 4).clone().sub(J(2, 3));
+      for (let a = 1; a < 6; a++) for (let c = 1; c < 4; c++) ax.push(V().crossVectors(J(a, c + 1).clone().sub(J(a, c)).normalize(), a > 1 ? palm : over).normalize());
+      const across = d.clone(); if (V().crossVectors(d, J(1, 2).clone().sub(J(1, 1))).dot(palm) < 0) across.negate(); F[f] = { palm, d, ax, across, tip, arm: V().subVectors(R['hand' + f], R['fore' + f]) }; }
     group.updateMatrixWorld(true); const inv = M.bones.map(b => new THREE.Matrix4().makeTranslation(-b.p[0], -b.p[1], -b.p[2])), sk = new THREE.Skeleton(list, inv);
     for (const [k, g, tag] of M.parts) {
       const [map, nrm, m] = M.mats[k]; if (gear === 'helmet' && k === 'hair') continue;
@@ -88,7 +90,7 @@ export function makePerson({ outfit = 'ga', skin = 'a' } = {}) {
       reach('leg' + f, 'shin' + f, 'foot' + f, goal, pole, FRONT); Q['foot' + f].setFromEuler(e.set(fp, -sd * (sit ? 0.08 : 0.13), 0)); child('toe' + f, 'foot' + f); Q['toe' + f].setFromEuler(e.set(fp + toe, -sd * 0.1, 0));
       // arms, then the hand: which way the fingers point and which way the palm faces
       const H = sit && S.hands && S.hands[f]; let k = 1.07; child('clav' + f, 'chest');
-      if (H) { hd.set(...H.f).normalize(); hn.set(...H.n).normalize(); goal.set(...H.p).add(off).addScaledVector(hd, -0.092).addScaledVector(hn, -0.022); }
+      if (H) { hd.set(...H.f).normalize(); hn.set(...H.n).normalize(); if (H.w) goal.set(...H.w).add(off); else goal.set(...H.p).add(off).addScaledVector(hd, -0.092).addScaledVector(hn, -0.022); }
       const full = (R['arm' + f].distanceTo(R['fore' + f]) + R['fore' + f].distanceTo(R['hand' + f])), turnIn = v2 => { Q['clav' + f].setFromEuler(e.set(0, sd * v2, sd * (H ? 0.02 : -0.12))).premultiply(Q.chest); child('arm' + f, 'clav' + f); return P['arm' + f].distanceTo(goal); }; let miss = turnIn(0) - full * 1.07; if (H && miss > -0.02) { miss = turnIn(clamp((miss + 0.02) * 5.5, 0, 0.55)) - full * 1.07; if (miss > -0.004) k = Math.min(1.24, (P['arm' + f].distanceTo(goal) + 0.004) / full); } let curl = 0.55;
       if (H) {
         pole.set(sd * (S.elbow ?? 0.85), -0.75, 0.25); reach('arm' + f, 'fore' + f, 'hand' + f, goal, pole, BACK, k); curl = H.c ?? 1.05;
@@ -98,11 +100,22 @@ export function makePerson({ outfit = 'ga', skin = 'a' } = {}) {
         hd.copy(P['hand' + f]).sub(P['fore' + f]).normalize(); hn.set(-sd, sit ? -1.2 : 0, 0.25); curl = 0.42 + run * 0.6;
       }
       aim(F[f].d, F[f].palm, hd, hn, Q['hand' + f]); Q['sho' + f].copy(Q['clav' + f]).slerp(Q['arm' + f], 0.5); child('sho' + f, 'clav' + f); child('twi' + f, 'fore' + f, k); for (const [c, p] of [['fore' + f, 'arm' + f], ['hand' + f, 'fore' + f], ['twi' + f, 'fore' + f]]) B[c].position.copy(R[c]).sub(R[p]).multiplyScalar(k); aim(F[f].arm, F[f].palm, u.copy(P['hand' + f]).sub(P['fore' + f]), hn, q0); Q['twi' + f].copy(Q['fore' + f]).slerp(q0, 0.6);
-      child('fin' + f, 'hand' + f); q0.setFromAxisAngle(F[f].curl, curl); Q['fin' + f].copy(Q['hand' + f]).multiply(q0); child('tip' + f, 'fin' + f); Q['tip' + f].copy(Q['fin' + f]).multiply(q0); child('thu' + f, 'hand' + f); q0.setFromAxisAngle(F[f].thumb, curl * 0.45); Q['thu' + f].copy(Q['hand' + f]).multiply(q0);
+      fingers(f, H && H.g ? H.g : loose(curl));
     }
     for (const k in B) { const o = B[k], p = o.userData.parent; if (p) { o.quaternion.copy(Q[p]).invert().multiply(Q[k]); } else { o.quaternion.copy(Q[k]); o.position.copy(P[k]); } }
   };
   const lerp = (a, b, k) => a + (b - a) * k;
+  // bend every joint of a hand. g: see seats.js
+  const qj = new THREE.Quaternion(), qk = new THREE.Quaternion(), soft = new Array(20).fill(0);
+  const joint = (f, a, c, g) => { const h = F[f]; qj.setFromAxisAngle(h.ax[(a - 1) * 3 + c - 1], g[(a - 1) * 3 + c] * RAD); if (c === 1) qj.premultiply(a === 1 ? qk.setFromAxisAngle(h.across, g[0] * RAD) : qk.setFromAxisAngle(h.palm, (g[14 + a] || 0) * RAD)); return qj; };
+  function fingers(f, g) { for (let a = 1; a < 6; a++) for (let c = 1; c < 4; c++) { const k = 'f' + a + c + f, p = c > 1 ? 'f' + a + (c - 1) + f : 'hand' + f; child(k, p); Q[k].copy(Q[p]).multiply(joint(f, a, c, g)); } }
+  // a hand at rest: the little finger bends a bit more than the first
+  function loose(c) { const d = c * 57; soft[0] = d * 0.3; soft[1] = -6; soft[2] = d * 0.2; soft[3] = d * 0.3; for (let a = 0; a < 4; a++) { const k = 0.72 + a * 0.12; soft[4 + a * 3] = d * 0.75 * k; soft[5 + a * 3] = d * 0.95 * k; soft[6 + a * 3] = d * 0.5 * k; } return soft; }
+  // where the wrist has to be for the first finger's tip to touch a spot. All measured from the eye
+  const qh = new THREE.Quaternion(), at0 = V();
+  api.wristFor = (f, tip, fd, pn, g, out) => {
+    if (!B) return out.copy(tip); aim(F[f].d, F[f].palm, hd.copy(fd).normalize(), hn.copy(pn), qh); at0.set(0, 0, 0); let p = 'hand' + f; for (let c = 1; c < 4; c++) { const k = 'f2' + c + f; at0.add(t.copy(R[k]).sub(R[p]).applyQuaternion(qh)); qh.multiply(joint(f, 2, c, g)); p = k; } return out.copy(tip).sub(at0).sub(t.copy(F[f].tip).applyQuaternion(qh));
+  };
   // where the eyes are when sitting with this lean and looking ahead: the seat is measured from there
   const sitEye = V(); function settle(lean) { P.hips.copy(R.hips); Q.hips.setFromEuler(e.set(lean + 0.10, 0, 0)); child('spine', 'hips'); Q.spine.setFromEuler(e.set(lean, 0, 0)); child('chest', 'spine'); Q.chest.setFromEuler(e.set(lean - 0.05, 0, 0)); child('neck', 'chest'); Q.neck.setFromEuler(e.set(lean * 0.4, 0, 0)); child('head', 'neck'); sitEye.set(0, 0.034, -0.126).add(P.head); }
   api.sitEye = sitEye;

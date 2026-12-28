@@ -68,6 +68,9 @@ export function buildCockpit(id, controls, sys) {
     scene, root, camera, mask: true, levers, loaded, id, val, fill: { f16: 2.4, a388: 4.2, a359: 4.2, c172: 1.8, b77w: 1.6 }[id] || 1.1, get ready() { return ready; }, seats: SEATS[id] || SEATS.c172,
     // where a spot on a moving part is now
     at(name, p) { const g = root.getObjectByName ? parts.find(q => q.name === name) : null; return g ? p.applyMatrix4(g.g.matrix) : p; },
+    turn(name, v) { const g = parts.find(q => q.name === name); return g ? v.transformDirection(g.g.matrix) : v; },
+    // where a finger goes for a switch, or for the lever that belongs to a control
+    poke(w, out) { if (w.c3) return out.copy(w.c3); const L = levers[w]; return L ? out.copy(L.grip).applyMatrix4(L.p.g.matrix) : null; },
     // the same sun and sky as outside. q: which way the plane points
     light(exposure, sunDir, sunLight, env, q) {
       scene.environment = env; sun.color.copy(sunLight.color); sun.intensity = sunLight.intensity; fill.intensity = 0.9 * api.fill / exposure; pt.copy(sunDir).applyQuaternion(q.clone().invert()); if (pt.angleTo(lastSun) > 0.004 || ++age > 20) { lastSun.copy(pt); age = 0; sun.position.copy(pt).multiplyScalar(4.5); sun.updateMatrixWorld(); sun.shadow.needsUpdate = true; }

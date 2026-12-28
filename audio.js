@@ -17,7 +17,7 @@ export function makeAudio(loopLen) {
   const was = { down: 0, burn: 0, mach: 0, crash: null, gear: 1, flap: 0, t: 0 };
   // inside: sitting in the cockpit. side: -1 = camera ahead of the plane, 1 = behind it. dist = metres to the camera
   function update(s, P, inside, side, dist, dt, X) {
-    if (!ctx || !low) return; const quiet = s.crashed ? 0 : 1, sp = s.ias, near = inside ? 1 : clamp(30 / Math.max(dist, 12), 0.15, 1.3), k = quiet * near, thr = s.thr; low.frequency.setTargetAtTime(inside ? 3800 : 17000, ctx.currentTime, 0.1); was.t += dt;
+    if (!ctx || !low) return; const quiet = s.crashed ? 0 : 1, sp = s.ias, near = inside ? 1 : clamp(30 / Math.max(dist, 12), 0.15, 1.3), k = quiet * near, thr = Math.max(s.thr, (s.rev || 0) * 0.78); low.frequency.setTargetAtTime(inside ? 3800 : 17000, ctx.currentTime, 0.1); was.t += dt;
     const prop = P.kind === 'prop', air = P.kind === 'airliner', ft = P.kind === 'fighter', behind = 0.55 + 0.45 * (side * 0.5 + 0.5), ahead = 0.55 + 0.45 * (0.5 - side * 0.5);
     loop('prop-idle', prop ? k * (1 - smooth(0.12, 0.45, thr)) * 0.8 : 0, 0.85 + thr * 0.7); loop('prop', prop ? k * smooth(0.08, 0.4, thr) * (0.55 + 0.45 * thr) : 0, 0.62 + thr * 0.42 + sp * 0.0012);
     const b = ft ? s.burner || 0 : 0;

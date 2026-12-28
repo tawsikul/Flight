@@ -51,7 +51,7 @@ function liftCurve(a, CL0, CLa, CLmax, CLmaxNeg) {
 
 export function newState(P) {
   return { P, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], thr: 0, flap: 0, gear: 1, spoil: 0, el: 0, ail: 0, rud: 0,
-    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0, dmg: [0, 0, 0, 0], fall: false, again: false };      // dmg: left wing, right wing, tail, engine, from 0 (whole) to 1 (gone)
+    crashed: null, comp: [0, 0, 0], sq: [0, 0, 0], on: [0, 0, 0], skid: [0, 0, 0], legs: P.wheels.map(() => ({ x: 0, v: 0, rim: 0 })), touch: 0, alphaK: 0, wheelsDown: 0, airT: 0, pc: 0, alpha: 0, beta: 0, ias: 0, mach: 0, stall: 0, g: 1, t: 0, burner: 0, rev: 0, scrape: 0, belly: false, felt: false, dmg: [0, 0, 0, 0], fall: false, again: false };      // dmg: left wing, right wing, tail, engine, from 0 (whole) to 1 (gone)
 }
 
 // Put the plane at x,z facing a compass heading (0 = north = -Z, 90 = east = +X).
@@ -81,7 +81,7 @@ export function attitude(s) {
 // Total engine push in newtons.
 function thrust(P, s, V, mach, sigma) {
   const run = s.run ?? 1; if (run < 1) { const keep = s.run; s.run = 1; const f = thrust(P, { ...s, run: 1 }, V, mach, sigma) * keep; s.run = keep; if (keep < 0.9) s.burner = 0; return f; }      // an engine that is starting or stopping
-  const t = s.thr;
+  const t = s.thr; if (s.rev > 0) return lerp(thrust(P, { ...s, rev: 0 }, V, mach, sigma), -P.reverse * P.thrust * sigma, s.rev);
   if (P.kind === 'prop') return t * Math.min(P.staticThrust, P.power * P.propEff / Math.max(V, 1)) * sigma;
   if (P.kind === 'airliner') return (P.idle + (1 - P.idle) * t) * P.thrust * sigma ** 0.7 * Math.max(0.4, 1 - 0.9 * mach + 0.4 * mach * mach);
   // fighter: full dry power at 85% of the lever, afterburner from there to 100%
@@ -110,7 +110,9 @@ export function step(s, inp, dt, env) {
 
   // ---- things that take time to move: engine, flaps, wheels, spoilers ----
   s.thr = approach(s.thr, clamp(inp.throttle, 0, 1), dt * P.spool);
-  const gearWant = P.fixedGear || onGround ? 1 : inp.gear ? 1 : 0;
+  const gearWant = P.fixedGear || onGround ? 1 : s.belly ? s.gear : inp.gear ? 1 : 0;
+  // reverse thrust: doors behind the fan turn the air forwards. Only on the ground, with the levers at idle
+  s.rev = approach(s.rev || 0, P.reverse && onGround && s.thr < 0.12 ? clamp(inp.rev || 0, 0, 1) : 0, dt * 0.9);
   s.gear = approach(s.gear, gearWant, dt / (P.kind === 'airliner' ? 9 : 4));
   const flapWant = P.autoFlap ? (gearWant ? 1 : 0) : P.flaps[clamp(inp.flaps | 0, 0, P.flaps.length - 1)][1];
   s.flap = approach(s.flap, flapWant, dt * (P.kind === 'airliner' ? 0.07 : 0.2));
@@ -200,15 +202,15 @@ export function step(s, inp, dt, env) {
     const t = rotInv(q, cross(rw, Fw)); tq[0] += t[0]; tq[1] += t[1]; tq[2] += t[2];
   };
   let down = 0;
-  const speed = Math.hypot(s.v[0], s.v[1], s.v[2]);
+  const speed = Math.hypot(s.v[0], s.v[1], s.v[2]), brake = clamp(Math.max(inp.brake || 0, inp.pedal || 0), 0, 1);
   if (s.gear > 0.95) for (let i = 0; i < P.wheels.length; i++) {
     const wh = P.wheels[i], leg = s.legs[i], rw = rot(q, wh.r), px = s.p[0] + rw[0], pz = s.p[2] + rw[2], gy0 = env.height(px, pz);
     const pen = gy0 - (s.p[1] + rw[1]);                  // how far the fully stretched wheel would be below the ground
     const vp = rot(q, cross(s.w, wh.r)); vp[0] += s.v[0]; vp[1] += s.v[1]; vp[2] += s.v[2];
     if (pen > 0) {
       if (env.isWater(px, pz)) { s.crashed = 'You went into the water'; return; }
-      if (vp[1] < -P.crashVz * (wh.steer ? 1.6 : 1) && !s.on[i]) { s.crashed = 'Landed too hard'; return; }
-      if (pen > wh.S + wh.t0 * 6 + 0.35) { s.crashed = 'You hit the ground'; return; }
+      if (vp[1] < -P.crashVz * 1.45 * (wh.steer ? 1.6 : 1) && !s.on[i]) { s.crashed = 'Landed too hard'; return; }
+      if (pen > wh.S + wh.t0 * 6 + 0.9) { s.crashed = 'You hit the ground'; return; }
     }
     // leg and tyre in four small steps: x = how far the leg is pressed in, d = how far the tyre is squashed
     let Fs = 0, N = 0, d = 0; const hs = dt / 4;
@@ -236,22 +238,30 @@ export function step(s, inp, dt, env) {
       const slip = vf - leg.rim;                         // a wheel that is not turning yet scrubs until it is up to speed
       if (Math.abs(slip) > 1.5) { const F = 0.7 * grip * N * Math.sign(slip); leg.rim += clamp(F / wh.meq * dt, -Math.abs(slip), Math.abs(slip)); Fw[0] -= fw[0] * F; Fw[2] -= fw[2] * F; s.skid[i] = Math.min(1, Math.abs(slip) / 45) * Math.min(1.4, N / wh.load); } else leg.rim = vf;
       s.skid[i] = Math.max(s.skid[i], smooth(3, 9, side) * 0.7);
-      const mu = (hard ? 0.02 : 0.07) + (wh.brake ? clamp(inp.brake, 0, 1) * 0.5 * grip : 0);
-      const Ff = -clamp(vf * (9 + (wh.brake ? 60 * clamp(inp.brake, 0, 1) : 0)) * wh.share * m, -mu * Fn, mu * Fn);
+      const mu = (hard ? 0.02 : 0.07) + (wh.brake ? brake * 0.5 * grip : 0);
+      const Ff = -clamp(vf * (9 + (wh.brake ? 60 * brake : 0)) * wh.share * m, -mu * Fn, mu * Fn);
       const Fr = -clamp(dot(vp, rt) * 24 * wh.share * m, -0.85 * grip * Fn, 0.85 * grip * Fn);
       Fw[0] += fw[0] * Ff + rt[0] * Fr; Fw[2] += fw[2] * Ff + rt[2] * Fr;
     }
     push(rw, Fw); down++;
   } else { s.on[0] = s.on[1] = s.on[2] = 0; s.skid[0] = s.skid[1] = s.skid[2] = 0; }
-  for (const h of [...P.hull, P.tailSkid]) {
-    const rw = rot(q, h), px = s.p[0] + rw[0], pz = s.p[2] + rw[2];
-    const pen = env.height(px, pz) - (s.p[1] + rw[1]);
+  // ---- the body itself touching the ground ----
+  // A light touch scrapes, a hard knock breaks. What counts is how fast that spot moves into the ground, not how fast you fly along it.
+  const all = P.hull.length; s.scrape = 0; s.belly = false;
+  for (let i = 0; i <= all; i++) {
+    const h = i < all ? P.hull[i] : P.tailSkid, rw = rot(q, h), px = s.p[0] + rw[0], pz = s.p[2] + rw[2], gy0 = env.height(px, pz), pen = gy0 - (s.p[1] + rw[1]);
     if (pen <= 0) continue;
     if (env.isWater(px, pz)) { s.crashed = 'You went into the water'; return; }
     const vp = rot(q, cross(s.w, h)); vp[0] += s.v[0]; vp[1] += s.v[1]; vp[2] += s.v[2];
-    if (h === P.tailSkid ? vp[1] < -6 : speed > 7) { s.crashed = s.gear < 0.95 && s.v[1] > -8 && env.paved(px, pz) ? 'You landed with the wheels up' : 'You hit the ground'; return; }
-    const Fn = Math.max(0, 60 * m * Math.min(pen, 0.5) - 6 * m * vp[1]);
-    push(rw, [-clamp(vp[0] * 2 * m, -0.6 * Fn, 0.6 * Fn), Fn, -clamp(vp[2] * 2 * m, -0.6 * Fn, 0.6 * Fn)]);
+    let nx = (env.height(px - 1.5, pz) - env.height(px + 1.5, pz)) / 3, nz = (env.height(px, pz - 1.5) - env.height(px, pz + 1.5)) / 3; const nl = Math.hypot(nx, 1, nz); nx /= nl; nz /= nl; const ny = 1 / nl;
+    const into = -(vp[0] * nx + vp[1] * ny + vp[2] * nz), along = Math.sqrt(Math.max(0, dot(vp, vp) - into * into)), wing = i === 1 || i === 2, pod = i > 5 && i < all, tail = i === all || i === 3, most = wing ? 12 : pod ? 7 : tail ? 9 : i === 4 ? 3 : 7;
+    if (into > most || pen > 2.2 || (i === 4 && along > 12)) { s.crashed = s.gear < 0.95 && into < 10 && env.paved(px, pz) && !wing ? 'You landed too hard with the wheels up' : 'You hit the ground'; return; }
+    const part = wing ? (i === 1 ? 1 : 0) : tail ? 2 : 3, knock = clamp((into - most * 0.45) / most, 0, 1), rub = along > 4 ? dt * along * (wing ? 0.00035 : 0.0007) : 0;
+    s.dmg[part] = Math.min(1, s.dmg[part] + (s.dmg[part] < 0.35 ? rub : 0) + (s.airT > 0 || !s.felt ? knock * 0.3 : 0)); s.felt = knock > 0;
+    if (along > 2) { s.scrape = Math.max(s.scrape, along); s.at = [px, gy0, pz]; s.rub = part; } if (!wing && !tail) s.belly = s.belly || s.gear < 0.95;
+    // it carries as much weight as it can at that distance from the middle
+    const me = 1 / (1 / m + h[0] * h[0] / P.Iz + h[2] * h[2] / P.Ix), Fn = Math.max(0, me * (420 * Math.min(pen, 0.5) + 20 * into)), mu = wing ? 0.12 : env.paved(px, pz) ? 0.34 : 0.45;
+    push(rw, [-clamp(vp[0] * 2 * me, -mu * Fn, mu * Fn), Fn, -clamp(vp[2] * 2 * me, -mu * Fn, mu * Fn)]);
   }
 
   // ---- move ----

@@ -35,7 +35,7 @@ export function makeSystems({ s, inp, set, plane, att, KT, FT }) {
       case 'cutL': case 'cutR': sys[k] = b; return (plane().engines > 1 ? (k === 'cutL' ? 'Left engine ' : 'Right engine ') : 'Engine ') + (b ? 'fuel cut' : 'fuel on');
       case 'start': sys.cutL = sys.cutR = 0; sys.mags = 3; sys.mixture = Math.max(sys.mixture, 0.9); return 'Engine start';
       case 'winL': case 'winR': case 'doorL': case 'doorR': sys[k] = sys[k] ? 0 : 1; return { winL: 'Left window ', winR: 'Right window ', doorL: 'Left door ', doorR: 'Right door ' }[k] + (sys[k] ? 'open' : 'closed');
-      case 'park': set.brake(b); return 'Brakes ' + on(b);
+      case 'park': set.brake(b); return 'Parking brake ' + on(b);
       case 'ap': return sys.engage(!ap.on); case 'apOff': return sys.engage(false);
       case 'apHdg': ap.hdg = !ap.hdg || !ap.on; ap.tHdg = Math.round(att().heading) % 360; if (!ap.on) sys.engage(true); return 'Heading hold ' + on(ap.hdg); case 'apHdgOff': ap.hdg = false; return 'Heading hold off';
       case 'apAlt': ap.alt = !ap.alt || !ap.on; ap.vs = false; ap.tAlt = Math.max(500, Math.round(s.p[1] * FT / 100) * 100); if (!ap.on) sys.engage(true); return 'Altitude hold ' + on(ap.alt); case 'apAltOff': ap.alt = false; return 'Altitude hold off';

@@ -80,7 +80,7 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
   <button id="bSpoil">Spoilers<small id="tSpoil">off</small></button>
   <button id="bTrim">Trim<small id="tTrim">0%</small></button>
   <button id="bFlap">Flaps<small id="tFlap">up</small></button>
-  <button id="bPark">Brakes<small id="tPark">on</small></button>
+  <button id="bPark">Park brake<small id="tPark">on</small></button>
 </div>
 <div class="col" id="colR">
   <button id="bSound">Sound<small id="tSound">on</small></button>
@@ -114,26 +114,30 @@ button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 <div id="feet"><button id="bOut" hidden>Get out</button><button id="bSeat" hidden>Change seat</button><button id="bCtl" hidden></button></div><div id="veil"></div>
 
 <style>
-.stick{display:none;position:fixed;bottom:calc(var(--bar) + 14px);width:var(--stick);height:var(--stick);border-radius:50%;background:var(--glass);border:1px solid var(--line)}
+.stick{display:none;transition:transform .16s ease-out;position:fixed;bottom:calc(var(--bar) + 20px + var(--btn));width:var(--stick);height:var(--stick);border-radius:50%;background:var(--glass);border:1px solid var(--line)}
 body.touchy .stick{display:block}
 #stL{left:calc(max(8px,env(safe-area-inset-left)) + var(--col) + 26px)}#stR{right:calc(max(8px,env(safe-area-inset-right)) + var(--col) + 26px)}
 /* width and margin are both measured against the ring, so the dot stays centred */
 .knob{position:absolute;left:50%;top:50%;width:34%;height:34%;margin:-17%;border-radius:50%;background:rgba(255,255,255,.88);box-shadow:0 2px 8px rgba(0,0,0,.35);transition:transform .14s ease-out;pointer-events:none}
-.stick.held{z-index:4}.stick.held .knob{transition:none}
+.stick.held{z-index:4;transition:none}.stick.held .knob{transition:none}
 /* a thumb that lands beside the ring still counts */
 .stick::before{content:"";position:absolute;inset:-34px -22px -14px}
 #bStick{position:fixed;left:50%;bottom:calc(var(--bar) + 12px);transform:translateX(-50%);background:var(--glass);border:1px solid var(--warm);border-radius:7px;min-height:var(--btn);padding:4px 16px}
 #bStick[hidden],#feet button[hidden]{display:none}
 #feet{position:fixed;left:50%;bottom:calc(var(--bar) + 12px);transform:translateX(-50%);display:flex;gap:8px;pointer-events:none}#feet button{pointer-events:auto;background:var(--glass);border:1px solid var(--line);border-radius:7px;min-height:var(--btn);padding:4px 16px;white-space:nowrap}#feet button:active{background:rgba(255,255,255,.28)}
 #veil{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .24s;z-index:3}#veil.on{opacity:1}
-.cap{position:absolute;left:50%;transform:translateX(-50%);top:-20px;font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.7);white-space:nowrap;pointer-events:none}
-#pw{display:none;position:fixed;bottom:calc(var(--bar) + 14px);left:calc(max(8px,env(safe-area-inset-left)) + var(--col) + 10px);width:8px;height:var(--stick);border-radius:4px;background:var(--glass);border:1px solid var(--line);overflow:hidden}
+.cap{position:absolute;left:50%;transform:translateX(-50%);top:-20px;font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.7);white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
+#pw{display:none;position:fixed;bottom:calc(var(--bar) + 20px + var(--btn));left:calc(max(8px,env(safe-area-inset-left)) + var(--col) + 10px);width:8px;height:var(--stick);border-radius:4px;background:var(--glass);border:1px solid var(--line);overflow:hidden}
 body.touchy #pw{display:block}
-#pwFill{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--warm)}
+#pwFill{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--warm)}#pwFill.rev{bottom:auto;top:0;background:#fff}
+/* under the power stick */
+#under{display:none;position:fixed;bottom:calc(var(--bar) + 9px);left:calc(max(8px,env(safe-area-inset-left)) + var(--col) + 10px);width:calc(var(--stick) + 30px);gap:6px}body.touchy #under:not([hidden]){display:flex}
+#under button{flex:1 1 0;min-width:0;min-height:var(--btn);padding:0 4px;background:var(--glass);border:1px solid var(--line);border-radius:7px;touch-action:none}#under button.on{border:2px solid var(--warm);background:rgba(255,138,42,.32)}#under button[hidden]{display:none}
 </style>
-<div class="stick" id="stL"><span class="cap" id="capL">Power / rudder</span><div class="knob" id="knL"></div></div>
+<div class="stick" id="stL"><span class="cap" id="capL">Power 0%</span><div class="knob" id="knL"></div></div>
 <div id="pw"><div id="pwFill"></div></div>
-<div class="stick" id="stR"><span class="cap" id="capR">Roll / pitch</span><div class="knob" id="knR"></div></div>
+<div id="under"><button id="bRev" hidden>Reverse</button><button id="bPed">Brake</button></div>
+<div class="stick" id="stR"><span class="cap" id="capR">Roll 0%</span><div class="knob" id="knR"></div></div>
 
 <style>
 #bar{position:fixed;left:0;right:0;bottom:0;height:var(--bar);display:flex;justify-content:center;gap:clamp(10px,3.2vw,44px);align-items:center;background:rgba(12,18,26,.72);border-top:1px solid rgba(255,255,255,.18);font-variant-numeric:tabular-nums;padding:0 8px;white-space:nowrap}
