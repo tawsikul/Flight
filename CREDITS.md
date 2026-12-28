@@ -17,6 +17,7 @@ Parts of this game come from open projects. Each keeps its own licence.
 The models were converted for the web: joined, thinned, resized and given baked shade. The converted files (in `m/` and `w/`) are shared under the same licences as their sources. GPL-2.0 text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
 - Rain and thunder: recordings from the F-16 project above (GPL-2.0), cut and levelled for this game
 - Pilots: body, face, hair, clothes and shoes from the MakeHuman project's asset packs, CC0-1.0 (http://www.makehumancommunity.org), read from the data files of the npm package ara3d-data. The flight suit, captain's uniform, helmet, headset, skeleton and movement were made for this game
+- Cockpit voices (heights, V1, minimums, retard, sink rate, pull up, terrain, bank angle and the rest): the FlightGear A320-family project (https://github.com/legoboyvdlp/A320-family) and the FlightGear data package, mk-viii warning computer (https://sourceforge.net/projects/flightgear), GPL-2.0, cut and levelled for this game. "Rotate", "Positive climb" and the speed calls are spoken by the voice built into your device
 - Footsteps: Kenney's RPG audio pack, CC0-1.0 (https://kenney.nl), from the npm package game-sound-effects
 
 ## The real Earth (web version)

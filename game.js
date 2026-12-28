@@ -22,6 +22,7 @@ import { makeGlobe, openBook, metres } from './globe.js';
 import { makeAtlas } from './atlas.js';
 import { liveWeather } from './livewx.js';
 import { makeBump, PARTS } from './bump.js';
+import { makeCalls } from './calls.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -84,7 +85,7 @@ const set = {
 
 let crowded = false;                  // is a friend in the same plane?
 function start(inAir, saved, onFoot) {
-  SYS.fresh(); if (crew && !onFoot) crew.reset(); if (bump) bump.rest();
+  SYS.fresh(); calls.reset(); offPower = false; if (crew && !onFoot) crew.reset(); if (bump) bump.rest();
   const a = AIRPORTS[0];
   if (inAir) {
     const out = Math.max(2600, P.vApp * 70), p = startPoint(a, true, 0, out);
@@ -139,7 +140,7 @@ let sticksFly = false;                // free and drone cameras: false = the sti
 // ---------- the pilot ----------
 const veil = $c('veil'); let veilOn = false;
 function fade(go, no) { if (no) { tell(no); return; } if (sim.manual) { go(); return; } if (veilOn) return; veilOn = true; veil.classList.add('on'); setTimeout(() => { go(); draw(0.016); setTimeout(() => { veil.classList.remove('on'); veilOn = false; }, 90); }, 260); }
-const crew = makeCrew({ scene, env, s, inp, set, sys: SYS, look, camera, plane: () => P, model: () => me, cockpit: () => cockpit, cams, audio, tell: t => tell(t), fade, crowd: () => crowded }); cams.walker(crew.foot); crew.body = store.get('body', 'on') !== 'off';
+const crew = makeCrew({ scene, env, s, inp, set, sys: SYS, look, camera, plane: () => P, model: () => me, cockpit: () => cockpit, cams, audio, tell: t => tell(t), fade, crowd: () => crowded, how: () => hands() }); cams.walker(crew.foot); crew.body = store.get('body', 'on') !== 'off';
 // the buttons that belong to the pilot: get out, get in, next seat
 function feet() {
   const o = $c('bOut'), st = $c('bSeat'), can = !crew.why() && !(cams.moves && !cams.walk), seats = crew.seats(); o.hidden = crew.on ? !crew.near() : !can; txt('bOut', crew.on ? 'Get in' : 'Get out'); st.hidden = crew.on ? !crew.near() || seats.length < 2 || !!ride : !(cams.panel && seats.length > 1); if (!st.hidden) txt('bSeat', crew.on ? 'Get in the ' + seats[1].name.toLowerCase() + ' seat' : 'Change seat');
@@ -151,6 +152,13 @@ const SEATCAM = ['captain', 'first', 'third', 'fourth'];
 $c('bOut').onclick = () => { act.out(); }; $c('bSeat').onclick = () => { if (crew.on) crew.in(1); else { const n = crew.seats().length; let i = (cams.seat + 1) % n; for (let k = 0; k < n && sitter(i); k++) i = (i + 1) % n; if (sitter(i)) return; fade(() => { pickCam(SEATCAM[i]); tell(crew.seats()[i].name); }); } };
 function pickCam(k) { const c0 = cams.CAMS[k], who = c0 && c0.seat !== undefined && !c0.view ? sitter(c0.seat) : null; if (who) { tell(called(who) + ' sits there'); return; } if (crew && crew.on && k !== 'walk') { crew.inNow(); tell('Back in the plane'); } cams.set(k); sticksFly = false; const v = cams.part && seatView(P.id, cams.part); if (v) { [look.yaw, look.pitch, look.zoom] = v; } hint2 = cams.moves ? 6 : 0; }
 let hint2 = 0;
+// my own hands: on the controls only while I fly. On an airliner's take-off the power hand comes off at V1 and goes back once you climb
+let offPower = false;
+function hands() {
+  if (ride ? !ride.have : !!gave) return 'rest'; const kt = s.ias * KT, vr = P.vRotate * KT, agl = (s.p[1] - env.height(s.p[0], s.p[2])) * FT;
+  if (P.kind === 'airliner') { if (s.wheelsDown && inp.throttle > 0.5 && kt >= vr - 5) offPower = true; else if (offPower && (inp.throttle < 0.5 || kt < 60 || (!s.wheelsDown && agl > 400))) offPower = false; } else offPower = false;
+  return SYS.ap.on ? 'rest' : offPower ? 'up' : 'fly';
+}
 // the pilot's hand goes to a switch or a lever. Seen from the seat, a switch moves when the finger gets there
 const poke = (what, done, hold) => crew.press(out => cockpit && cockpit.poke(what, out), done, hold);
 const act = {
@@ -363,7 +371,7 @@ const takeBack = () => { gave = 0; lastU = null; tell('You have the controls'); 
 function inside(o, d, dt) {
   const mate = ride ? d.r === ride.r || d.rd === ride.r : d.rd === net.luck; if (!mate && !d.rd) { o.in = false; return false; }
   const h = mate ? null : byLuck(d.rd), ho = h && others.get(idOf(h)); if (!mate && !ho) { o.in = false; return false; } if (!o.in) { o.in = true; o.rig.pose({ thr: 0, burner: 0 }, camera, dt); }
-  o.plane.group.visible = false; o.tag.style.display = 'none'; o.plane.group.position.copy(mate ? me.group.position : ho.plane.group.position); crew.aboard(o, d.st || 0, ho, dt, o.hash); return true;
+  o.plane.group.visible = false; o.tag.style.display = 'none'; o.plane.group.position.copy(mate ? me.group.position : ho.plane.group.position); crew.aboard(o, d.st || 0, ho, dt, o.hash, d.rd ? (ride && d.rd === ride.r ? (byLuck(ride.r) || {}).gv === d.r : ho ? h.gv === d.r : gave === d.r) : !d.gv); return true;
 }
 function board(id) {
   const d = net.peers.get(id); if (!d || d.rd || d.down || d.far || !PLANES[d.plane]) return; const busy = new Set([d.st || 0, ...[...net.peers.values()].filter(e => e.rd && e.rd === d.r).map(e => e.st || 0)]), n = SEATS[d.plane].length; let seat = -1; for (let i = 1; i <= n && seat < 0; i++) if (!busy.has(i % n)) seat = i % n; if (seat < 0) { tell('No free seat in that plane'); return; }
@@ -480,6 +488,13 @@ function place(tag, x, y, z, text, minDist) {
   tag.style.transform = `translate(${(va.x + 1) / 2 * innerWidth}px,${(1 - va.y) / 2 * innerHeight}px) translate(-50%,-6px)`;
 }
 
+// ---------- the voices in the cockpit ----------
+const calls = makeCalls({ audio, show: t => tell(t) });
+function speakUp(agl, vs, kt, a) {
+  if (going || ride) return; let closing = false; if (!s.wheelsDown && agl < 1500 && s.ias > 40) { const g0 = env.height(s.p[0], s.p[2]); for (const T of [4, 7, 10]) { const g = env.height(s.p[0] + s.v[0] * T, s.p[2] + s.v[2] * T); if (g > s.p[1] + s.v[1] * T - 20 && g > g0 + 70) closing = true; } }
+  const low = P.wheels[1] ? P.wheels[1].r[1] : 0; calls.update({ kind: P.kind, airbus: /^a3/.test(P.id), agl: Math.max(0, (agl + low) * FT), vs, kt, ground: s.wheelsDown > 0, thr: inp.throttle, gear: s.gear, bank: a.bank, stall: s.stall > 0.35, crashed: !!s.crashed, vr: P.vRotate * KT, v1: P.vRotate * KT - 5, vapp: P.vApp * KT, flapsOk: P.autoFlap || inp.flaps >= P.flaps.length - 2, min: 200, closing, low: false, over: s.belly }, 0.1);
+}
+
 // ---------- instruments ----------
 let hudT = 0, flown = false;
 const txt = (id, v) => { const e = $c(id); if (e.textContent !== v) e.textContent = v; };
@@ -489,6 +504,7 @@ function hud(dt) {
   const hd = String(Math.round(a.heading) % 360).padStart(3, '0'), pwr = Math.round(s.thr * 100) + '%' + (s.burner > 0.05 && P.kind === 'fighter' ? ' AB' : ''), rv = s.rev > 0.02 ? 'REV ' + Math.round(s.rev * 100) + '%' : '';
   txt('vSpd', kt + ' kt' + (s.mach > 0.5 ? '  M' + s.mach.toFixed(2) : '')); txt('vAlt', alt.toLocaleString('en') + ' ft'); txt('vHdg', hd + '°'); txt('vVs', (vs > 0 ? '+' : '') + vs); txt('vPwr', rv || pwr); txt('vG', (s.wheelsDown ? 1 : s.g).toFixed(1));
   txt('vRwy', km(Math.hypot(s.p[0] - AIRPORTS[0].x, s.p[2] - AIRPORTS[0].z)));
+  speakUp(agl, vs, kt, a);
   // the buttons say what each thing is doing
   const gearTxt = P.fixedGear ? 'fixed' : s.gear > 0.95 ? 'down' : s.gear < 0.05 ? 'up' : 'moving', flapTxt = P.autoFlap ? 'auto' : P.flaps[inp.flaps][0].toLowerCase();
   const spTxt = !P.spoilers ? 'none' : ['off', 'flight', 'armed'][inp.spoilers], trimTxt = P.fbw ? 'auto' : (inp.trim > 0 ? '+' : '') + Math.round(inp.trim * 100) + '%';
@@ -568,7 +584,7 @@ function drawNow(dt) {
   weather.update(dt, camera, s.v, cams.inside && cams.panel); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4));
 }
 
-const sim = { THREE, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
+const sim = { THREE, calls, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
 let left = 0, last = performance.now();
 // the autopilot flies until you take the stick
 function autopilot(dt) {
