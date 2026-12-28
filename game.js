@@ -1,5 +1,7 @@
 // The game: draws the world, reads the controls, runs the flight model,
 // shows the instruments and the other players.
+import { makeCdu } from './cdu.js';
+import { makeCduBox } from './cdubox.js';
 import { makeChute } from './chute.js';
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { step, spawn, newState, attitude, rot, rotInv, air, REV_OFF } from './phys.js';
@@ -137,11 +139,20 @@ function setPlane(id) { ride = null; fit(id); store.set('plane', P.id); start(be
 // ---------- cockpit levers (same settings as the buttons) ----------
 // the switches and what hangs on them
 const SYS = makeSystems({ s, inp, set, plane: () => P, att: () => attitude(s), KT, FT });
+// the airliners' flight computer. nav, globe and the airport book come later in this file; they are looked up when a key is pressed
+const cduPlace = d => (d ? (d.p ? d.p.icao : AIRPORTS[d.i].name.toUpperCase().slice(0, 4)) : ''), cduFind = async t => { const B = await openBook(); const p = B.code(t) || (t.length > 3 ? B.find(t, 1)[0] : null); return p ? { p } : null; };
+const cdu = makeCdu({ s, sys: SYS, plane: () => P, KT, FT, tell: t => tell(t), get nav() { return nav; }, heading: () => attitude(s).heading, wind: () => { const w = WEATHER[weather.id].wind; return [w[0] * KT, w[2] ?? 0]; }, changed: () => { if (panel) panel.draw(); if (cockpit) cockpit.agree(); }, code: cduPlace, label: d => (d.p ? townOf(d.p) : AIRPORTS[d.i].name),
+  here: () => { const p = globe.on && globe.spot; return p ? (p[0] < 0 ? 'S' : 'N') + Math.abs(p[0]).toFixed(2) + ' ' + (p[1] < 0 ? 'W' : 'E') + Math.abs(p[1]).toFixed(2) : 'ISLAND'; }, origin: () => (globe.on ? globe.here && globe.here.icao : port0().name.toUpperCase().slice(0, 4)), originRwy: () => { const e = s.wheelsDown && ground0(); return e || ''; },
+  speeds: () => ({ vr: Math.round(P.vRotate * KT), vapp: Math.round(P.vApp * KT), clean: Math.round(Math.sqrt(2 * P.mass * 9.81 / (1.225 * P.S * P.CLmaxClean)) * KT * 1.25) }),
+  lookup: t => { if (globe.on) return cduFind(t); const i = AIRPORTS.findIndex(a => a.name.toUpperCase().startsWith(t)); return i >= 0 ? { i } : null; },
+  around: () => { if (!globe.on) return AIRPORTS.map((a, i) => ({ d: { i }, m: Math.hypot(a.x - s.p[0], a.z - s.p[2]) })).sort((a, b) => a.m - b.m); const L = []; openBook().then(B => { const e = globe.spot; for (const [m, q] of B.near(e[0], e[1], 420000).filter(q => q[1].size > 0).slice(0, 5)) L.push({ d: { p: q }, m }); cdu.say(''); }); return L; } });
+const ground0 = () => { const L = nav.ends(port0()); const e = L.map(q => [Math.hypot(q.x - s.p[0], q.z - s.p[2]), q]).sort((a, b) => a[0] - b[0])[0]; return e && e[0] < 5000 ? e[1].name : ''; };
+SYS.cdu = cdu;
 let guide = null, trip2 = null, rolling = false, tug = null;      // trip2: where the main menu said to go
 let sayT = 0; const tell = t => { if (!t) return; const e = $('say'); e.textContent = t; e.classList.add('on'); sayT = 2.2; };
 function makeCockpit() {
   if (cockpit) cockpit.dispose();
-  setSmall(gfx.level.q < 2); cockpit = buildCockpit(P.id, [
+  setSmall(gfx.level.q < 1); cockpit = buildCockpit(P.id, [
     { id: 'thr', get: () => inp.throttle, set: v => { powerHand((v - inp.throttle) * 3); set.throttle(v); } }, { id: 'spoil', get: () => inp.spoilers / 2, set: v => set.spoilers(v * 2) },
     { id: 'flaps', get: () => (P.autoFlap ? s.flap : inp.flaps / (P.flaps.length - 1)), set: v => set.flaps(v * (P.flaps.length - 1)) }, { id: 'brake', get: () => inp.brake, set: v => set.brake(v > 0.5), toggle: true },
     { id: 'trim', get: () => (inp.trim + 1) / 2, set: v => set.trim(v * 2 - 1), lo: -1 }, { id: 'gear', get: () => inp.gear, set: v => set.gear(v > 0.5), toggle: true },
@@ -165,6 +176,7 @@ function feet() {
   const o = $c('bOut'), st = $c('bSeat'), can = !crew.why() && !(cams.moves && !cams.walk && !cams.roam), seats = crew.seats(); o.hidden = crew.on ? !crew.near() : !can; txt('bOut', crew.on ? 'Get in' : 'Get out'); st.hidden = crew.on ? !crew.near() || seats.length < 2 || !!ride : !(cams.panel && seats.length > 1); if (!st.hidden) txt('bSeat', crew.on ? 'Get in the ' + seats[1].name.toLowerCase() + ' seat' : 'Change seat');
   // up and about in the cockpit, or leaning over from the seat
   { const u = $c('bUp'), near = crew.roaming ? crew.seatNear(i => !!sitter(i)) : -1; u.hidden = crew.on || !cams.panel || !!cams.part || !!tug || (crew.roaming && near < 0); if (!u.hidden) txt('bUp', !crew.roaming ? (crew.hasDeck() ? 'Get up' : 'Lean') : crew.hasDeck() ? 'Sit down: ' + seats[near].name.toLowerCase() : 'Sit back'); if (crew.roaming) st.hidden = true; }
+  { const l = $c('bLit'), m = $c('bCdu'); l.hidden = !cams.panel || crew.on; if (!l.hidden) txt('tLit', ['all on', 'panel', 'off'][litNow()]); m.hidden = !cams.panel || P.kind !== 'airliner' || crew.on; m.classList.toggle('on', cduBox.on); if (cduBox.on && (P.kind !== 'airliner' || home1.on)) cduBox.toggle(false); }
   // friends: get in beside them, hand the controls over
   const by = crew.on && !crew.near() ? beside() : null, ct = $c('bCtl'), pal = ride ? null : company()[0]; if (by) { o.hidden = false; txt('bOut', 'Get in with ' + called(by)); } if (ride) { o.hidden = false; txt('bOut', crew.why() ? 'Leave the plane' : 'Get out'); }
   ct.hidden = !(ride || pal) || crew.on; if (!ct.hidden) txt('bCtl', ride ? (ride.have ? 'Hand the controls back' : 'Ask for the controls') : gave ? 'Take the controls' : 'Give ' + called(pal) + ' the controls');
@@ -178,6 +190,7 @@ let hint2 = 0;
 // my own hands: on the controls only while I fly. On an airliner's take-off the power hand comes off at V1 and goes back once you climb
 let offPower = false;
 function hands() {
+  if (inp.rev > 0.02) return 'pull';
   if (crew.roaming || (ride ? !ride.have : !!gave)) return 'rest'; const kt = s.ias * KT, vr = P.vRotate * KT, agl = (s.p[1] - env.height(s.p[0], s.p[2])) * FT;
   if (P.kind === 'airliner') { if (s.wheelsDown && inp.throttle > 0.5 && kt >= vr - 5) offPower = true; else if (offPower && (inp.throttle < 0.5 || kt < 60 || (!s.wheelsDown && agl > 400))) offPower = false; } else offPower = false;
   return SYS.ap.on ? 'rest' : offPower ? 'up' : 'fly';
@@ -326,18 +339,20 @@ function drawChutes(dt) {
 addEventListener('contextmenu', e => e.preventDefault());
 
 // on the picture: one finger grabs a cockpit lever or looks around, two fingers zoom, a double tap puts the view back
-const fingers = new Map(); let glide = null, main = null, grab = null, moved = 0, tapT = 0, pinch = null, knob = null, turned = 0;
+const fingers = new Map(); let glide = null, main = null, grab = null, moved = 0, tapT = 0, pinch = null, twist = null, knob = null, turned = 0; const tilt2 = () => { const [a, b] = [...fingers.values()]; return Math.atan2(b.y - a.y, b.x - a.x); };
 const spread = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)); };
 const hold1 = (id, x, y) => { main = { id, x, y, yaw: look.yaw, pitch: look.pitch }; };
 canvas.addEventListener('pointerdown', e => {
   if (touchy && e.pointerType !== 'mouse') for (const t of [thumbL, thumbR]) if (t.near(e.clientX, e.clientY) && !(cams.panel && (cockpit.pick(e.clientX, e.clientY) || cockpit.find(e.clientX, e.clientY))) && t.start(e, canvas)) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* older browsers */ } e.preventDefault(); glide = null; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (fingers.size === 2) { grab = null; moved = 99; pinch = { d: spread(), z: look.zoom }; return; } if (fingers.size > 2) return;
+  if (fingers.size === 2) { const [q1, q2] = [...fingers.values()], w = cams.panel && spread() < Math.max(230, innerHeight * 0.3) ? [knob, cockpit.find((q1.x + q2.x) / 2, (q1.y + q2.y) / 2)].find(k => k && k.k === 'a') : null; grab = null; moved = 99; if (w) { twist = { w, a: tilt2(), sum: 0, n: 0 }; knob = null; return; } pinch = { d: spread(), z: look.zoom }; return; } if (fingers.size > 2) return;
   moved = 0; hold1(e.pointerId, e.clientX, e.clientY); grab = cams.panel ? cockpit.pick(e.clientX, e.clientY) : null; if (grab && !crew.reaches(out => cockpit.poke(grab.c.id, out))) { poke(grab.c.id); grab = null; } knob = cams.panel ? cockpit.find(e.clientX, e.clientY) : null; if (knob && grab && !grab.near) knob = null; turned = 0;
   if (grab && !grab.c.toggle) { const v = cockpit.along(grab, e.clientX, e.clientY); if (v !== null) grab.c.set(v); } if (grab && grab.c.id !== 'thr') { const g0 = grab; poke(grab.c.id, null, () => grab === g0); }
 });
 canvas.addEventListener('pointermove', e => {
   const f = fingers.get(e.pointerId); if (!f) return; f.x = e.clientX; f.y = e.clientY;
+  // two fingers on a knob: twist them like on the real thing. One click for every twelve degrees
+  if (twist) { if (fingers.size < 2) return; const a = tilt2(); twist.sum += Math.atan2(Math.sin(a - twist.a), Math.cos(a - twist.a)); twist.a = a; const n = Math.trunc(twist.sum / 0.21); if (n !== twist.n) { const w = twist.w; if (!crew.busy) { const t0 = twist; poke(w, null, () => twist === t0); } tell(cockpit.flip(w, n - twist.n)); audio.shot('click', 0.35, 1.5); twist.n = n; } return; }
   if (pinch) { if (fingers.size >= 2) look.zoom = clamp(pinch.z * spread() / pinch.d, 0.4, 8); return; }
   if (!main || main.id !== e.pointerId) return; const dx = e.clientX - main.x, dy = e.clientY - main.y; moved = Math.max(moved, Math.hypot(dx, dy));
   if (grab) { const v = cockpit.along(grab, e.clientX, e.clientY); if (v !== null && (!grab.c.toggle || moved > 8)) grab.c.set(v); return; }
@@ -346,6 +361,7 @@ canvas.addEventListener('pointermove', e => {
 });
 const lift = e => {
   if (!fingers.delete(e.pointerId)) return;
+  if (twist) { if (!fingers.size) twist = null; main = null; return; }
   if (pinch) { if (fingers.size < 2) { pinch = null; const [r] = fingers; if (r) hold1(r[0], r[1].x, r[1].y); else main = null; } return; }
   if (!main || main.id !== e.pointerId) return; main = null;
   if (grab) { if (grab.c.toggle && moved <= 8) grab.c.set(grab.c.get() > 0.5 ? 0 : 1); grab = null; return; }
@@ -658,6 +674,11 @@ const townOf = p => (p.city || '').replace(/\s*\(.*$/, '') || p.name, panel = ma
   },
   runways(at) { openMenu(at, nav.list(nav.dest).map(q => ({ label: 'Runway ' + q.name, note: Math.round(q.len / 10) * 10 + ' m' + (q.soft ? ', grass' : ''), cur: nav.end().name === q.name, pick: () => { nav.runway(q.name); tell('Landing on runway ' + q.name); } }))); } });
 
+const cduBox = makeCduBox({ box: $c('cdu'), cdu, click: () => audio.shot('click', 0.45, 1.25) }); $c('bCdu').onclick = () => { cduBox.toggle(); if (cduBox.on) panel.toggle(false); };
+// cockpit lights: everything on, only the soft panel light, or all off so that just the lettering glows
+const LIGHTS = [['All on', 'Ceiling lamp and panel light', 0.85, 0.7, 0.75], ['Panel light', 'Soft light on the instruments', 0, 0.4, 0.65], ['Lights off', 'Only the lettering and the screens glow', 0, 0, 0.5]], litNow = () => (SYS.dome > 0.15 ? 0 : SYS.flood > 0.05 ? 1 : 2);
+const setLit = i => { [SYS.dome, SYS.flood, SYS.panel] = LIGHTS[i].slice(2); store.set('lit', i); if (cockpit) cockpit.agree(); }; { const i = +store.get('lit', '1'); setLit(LIGHTS[i] ? i : 1); }
+$c('bLit').onclick = e => openMenu(e.currentTarget, LIGHTS.map(([label, note], i) => ({ label, note, cur: litNow() === i, pick: () => { setLit(i); audio.shot('click', 0.5, 0.9); } })));
 // ---------- instruments ----------
 let hudT = 0, flown = false;
 const txt = (id, v) => { const e = $c(id); if (e.textContent !== v) e.textContent = v; };
@@ -704,14 +725,14 @@ function draw(dt) {
 }
 // everything the cockpit needs to know, every frame
 let insideT = ['', '', '', '']; const eng = { n1: 20, egt: 420 };
-const swing = { winL: 0, winR: 0, doorL: 0, doorR: 0 };
+const swing = { winL: 0, winR: 0, doorL: 0, doorR: 0 }; let revNow = 0;
 function inCockpit(dt, g) {
   const a = attitude(s), e2 = 1 - Math.exp(-dt * 7), gz = s.wheelsDown ? 1 : s.g, gr = Math.hypot(s.v[0], s.v[2]), dq = nav.dest ? nav.end() : null, h0 = dq || port0(), dx = h0.x - s.p[0], dz = h0.z - s.p[2];
   
   const prop = P.kind === 'prop', n1 = prop ? 0 : 20 + 78 * Math.max(s.thr, s.rev * 0.72), k = 1 - Math.exp(-dt * 1.2); eng.n1 += ((prop ? (700 + 1950 * s.thr) / 27 : n1) - eng.n1) * k; eng.egt += ((prop ? 560 + 180 * s.thr : 390 + 380 * s.thr + 120 * (s.burner || 0)) - eng.egt) * k * 0.6;
   qi[0] = -s.q[0]; qi[1] = -s.q[1]; qi[2] = -s.q[2]; qi[3] = s.q[3]; const v = rot(qi, s.v), go = gr > 12, vs = s.v[1] * FT * 60, turnRate = go ? 9.81 * Math.tan(clamp(a.bank, -75, 75) * Math.PI / 180) / Math.max(gr, 30) * 57.3 : 0;
-  cockpit.light(gfx.exposure, U.uSunDir.value, gfx.suns[0], scene.environment, g.quaternion); cockpit.look(cams.head, cams.zoom);
-  cockpit.work(dt); for (const k in swing) swing[k] += (SYS[k] - swing[k]) * (1 - Math.exp(-dt * 4)); cockpit.sync({ ...swing, ias: s.ias * KT, mach: s.mach, alt: s.p[1] * FT, vs, vsf: vs / 60, roll: a.bank, pitch: a.pitch, hdg: a.heading, turn: clamp(turnRate / 3, -2, 2), slip: go ? clamp(-v[0] / gr * 8, -1, 1) : 0, elev: -inp.pitch, ail: inp.roll, rud: inp.yaw, rpm: 700 + 1950 * s.thr, n1: eng.n1, n2: 60 + 0.4 * eng.n1 });
+  cockpit.light(gfx.exposure, U.uSunDir.value, gfx.suns[0], scene.environment, g.quaternion); cockpit.look(cams.head, cams.zoom); cockpit.glass(g.quaternion, U.uSunDir.value, gfx.suns[0], U.uAmbUp.value, weather.fall || 0, s.ias, dt); cduBox.draw();
+  cockpit.work(dt); for (const k in swing) swing[k] += (SYS[k] - swing[k]) * (1 - Math.exp(-dt * 4)); revNow += (inp.rev - revNow) * (1 - Math.exp(-dt * 7)); cockpit.sync({ ...swing, rev: revNow, ias: s.ias * KT, mach: s.mach, alt: s.p[1] * FT, vs, vsf: vs / 60, roll: a.bank, pitch: a.pitch, hdg: a.heading, turn: clamp(turnRate / 3, -2, 2), slip: go ? clamp(-v[0] / gr * 8, -1, 1) : 0, elev: -inp.pitch, ail: inp.roll, rud: inp.yaw, rpm: 700 + 1950 * s.thr, n1: eng.n1, n2: 60 + 0.4 * eng.n1 });
   const [gearT, flapT, spT, trT] = insideT, D = Math.hypot(dx, dz);
   cockpit.page({ speed: s.ias * KT, mach: s.mach, alt: s.p[1] * FT, agl: (s.p[1] - env.height(s.p[0], s.p[2])) * FT, ground: s.wheelsDown, vs, heading: a.heading, pitch: a.pitch, bank: a.bank, g: gz, gs: gr * KT, stall: s.stall > 0.35, x: s.p[0], z: s.p[2], range: SYS.range ? [8, 15, 30, 60][SYS.range] : gr > 90 ? 15 : 8, ap: SYS.text(),
     ils: beamsNow(), route: dq ? (nav.drawn() || {}).line : null, to: dq ? nav.short : '', home: (D / 1000).toFixed(1) + ' km', homeHdg: Math.atan2(dx, -dz) * 57.3, vapp: Math.round(P.vApp * KT / 5) * 5, vr: Math.round(P.vRotate * KT / 5) * 5, slip: go ? Math.atan2(v[0], -v[2]) : 0, path: go ? Math.atan2(v[1], -v[2]) : 0, engines: P.engines || 1, prop, n1: eng.n1, rpm: eng.n1 * 27, egt: eng.egt, burner: P.kind === 'fighter' ? s.burner || 0 : 0, power: s.thr, gear: P.fixedGear ? 1 : s.gear,

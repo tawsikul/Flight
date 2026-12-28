@@ -17,7 +17,7 @@ const WHAT = [
 export const role = (w, four) => { const t = (w.prop || '') + '|' + w.label; if (four && /engine\[1\]\/cutoff/i.test(t)) return 'cutL'; for (const [k, r] of WHAT) if (r.test(w.label) && /^\^/.test(r.source) || r.test(t)) return k === 'breaker' ? null : k; return null; };
 
 export function makeSystems({ s, inp, set, plane, att, KT, FT }) {
-  const L = { nav: 1, beacon: 1, strobe: 1, land: 0, taxi: 0, logo: 1 }, sys = { L, battery: 1, gen: 1, avionics: 1, dome: 0, panel: 0.6, mixture: 1, mags: 3, cutL: 0, cutR: 0, winL: 0, winR: 0, doorL: 0, doorR: 0, range: 0, run: 1, ap: { on: false, hdg: true, alt: true, spd: true, vs: false, nav: false, vnav: false, loc: false, app: false, gs: false, tHdg: 0, tAlt: 3000, tSpd: 200, tVs: 0, mine: {} } };
+  const L = { nav: 1, beacon: 1, strobe: 1, land: 0, taxi: 0, logo: 1 }, sys = { L, battery: 1, gen: 1, avionics: 1, dome: 0, flood: 0.35, panel: 0.6, mixture: 1, mags: 3, cutL: 0, cutR: 0, winL: 0, winR: 0, doorL: 0, doorR: 0, range: 0, run: 1, ap: { on: false, hdg: true, alt: true, spd: true, vs: false, nav: false, vnav: false, loc: false, app: false, gs: false, tHdg: 0, tAlt: 3000, tSpd: 200, tVs: 0, mine: {} } };
   const ap = sys.ap, on = v => (v ? 'on' : 'off');
   const grab = () => { const a = att(), m = ap.mine; if (!m.tHdg) ap.tHdg = Math.round(a.heading) % 360; if (!m.tAlt) ap.tAlt = Math.max(500, Math.round(s.p[1] * FT / 100) * 100); if (!m.tSpd) ap.tSpd = Math.round(s.ias * KT / 5) * 5; ap.mine = {}; };
   const free = () => { ap.nav = false; if (ap.loc === 'on') ap.loc = ap.app = ap.gs = false; };      // you steer by heading again

@@ -7,12 +7,19 @@ import { PAGES } from './screens.js';
 import { mod } from './gfx.js';
 import { role } from './systems.js';
 import { SEATS } from './seats.js';
+import { makePane } from './pane.js';
+import { cduKey } from './cdu.js';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const INSIDE = { c172: 'c172', f16: 'f16', f22: 'f22', f35: 'f35', a388: 'a388', a359: 'a388', b77w: 'b77w' };      // the A350 borrows the A380's flight deck
 const LOOK = {   // where the instrument and lever cameras point: right, up (radians), zoom
   c172: { instr: [0.1, -0.42, 1.5], levers: [0.42, -0.72, 1.7] }, f16: { instr: [0, -0.62, 1.45], levers: [-0.92, -0.86, 1.25] }, f22: { instr: [0, -0.55, 1.35], levers: [-0.8, -0.95, 1.4] }, f35: { instr: [0, -0.5, 1.35], levers: [-0.85, -0.85, 1.4] },
   a388: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, a359: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, b77w: { instr: [0.1, -0.44, 1.5], levers: [0.85, -0.72, 1.4] },
+};
+// where the lamps are, and the colour of the lit lettering
+const NIGHT = {
+  c172: { dome: [0.2, 0.42, 0.35], flood: [[0.05, -0.08, -0.42], [0.42, -0.08, -0.42]], warm: 0xff7a50, ink: [1, 0.62, 0.42] }, f16: { dome: [0, 0.2, 0.55], soft: 0.4, flood: [[-0.22, -0.18, -0.45], [0.22, -0.18, -0.45]], warm: 0xc8ffc8, ink: [0.55, 1, 0.6] }, f22: { dome: [0, 0.2, 0.6], soft: 0.4, flood: [[-0.25, -0.18, -0.45], [0.25, -0.18, -0.45]], warm: 0xa8ffb0, ink: [0.55, 1, 0.62] }, f35: { dome: [0, 0.2, 0.6], soft: 0.4, flood: [[-0.25, -0.2, -0.45], [0.25, -0.2, -0.45]], warm: 0xb8ffc0, ink: [0.6, 1, 0.66] },
+  a388: { dome: [0.56, 0.62, 0.55], flood: [[0.10, -0.32, -0.40], [1.02, -0.32, -0.40]], warm: 0xffdcb0, ink: [1, 0.93, 0.80] }, b77w: { dome: [0.57, 0.62, 0.55], flood: [[0.10, -0.26, -0.42], [1.04, -0.26, -0.42]], warm: 0xffd2a0, ink: [1, 0.94, 0.82] },
 };
 // big things you can tap: the side windows
 const PANES = { c172: [['Open/Close Left Window', [-0.31, -0.13, 0.06], 0.2], ['Open/Close Right Window', [0.73, -0.13, 0.06], 0.2]] };
@@ -32,24 +39,33 @@ const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)'
 export function buildCockpit(id, controls, sys) {
   const file = INSIDE[id] + '-in', scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(68, 1, 0.05, 30); camera.rotation.order = 'YXZ'; let base = 68, ready = false, gone = false;
   const sun = new THREE.DirectionalLight(0xffffff, 1); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -1.9, right: 1.9, top: 1.9, bottom: -1.9, near: 0.5, far: 9 }); sun.shadow.bias = -0.0022; sun.shadow.normalBias = 0.014; sun.shadow.autoUpdate = false; const fill = new THREE.HemisphereLight(0xcfdcf0, 0x8d8a84, 0); scene.add(sun, sun.target, fill);
+  // night light: a dome lamp in the ceiling and a soft flood under the glareshield. The lettering has its own lamps behind it
+  const GL = NIGHT[INSIDE[id]] || NIGHT.b77w, dome = new THREE.PointLight(0xffe9cc, 0, 6, 2), flood = GL.flood.map(q => { const l = new THREE.PointLight(GL.warm, 0, 2.6, 2); l.position.set(...q); return l; }); dome.position.set(...GL.dome); scene.add(dome, ...flood); const pane = makePane(INSIDE[id]); scene.add(pane.mesh);
   const val = { ias: 0, mach: 0, alt: 0, vs: 0, vsf: 0, roll: 0, pitch: 0, hdg: 0, turn: 0, slip: 0, elev: 0, ail: 0, rud: 0, thr: 0, flaps: 0, gear: 1, spoil: 0, trim: 0, brake: 0, winL: 0, winR: 0, doorL: 0, doorR: 0, rpm: 0, n1: 20, n2: 60, 0: 0 };
   let airWas = NaN, SW = [], movers = [], tab = null, table = null, press = []; const glow = [];
-  const parts = [], screens = [], levers = {}, m = new THREE.Matrix4(), t1 = new THREE.Matrix4(), ax = new THREE.Vector3(), pt = new THREE.Vector3(), lastSun = new THREE.Vector3(), root = new THREE.Group(); scene.add(root); let turn = 0, age = 0, lit = 1;
+  const parts = [], screens = [], levers = {}, m = new THREE.Matrix4(), t1 = new THREE.Matrix4(), ax = new THREE.Vector3(), pt = new THREE.Vector3(), lastSun = new THREE.Vector3(), ax4 = new THREE.Quaternion(), root = new THREE.Group(); scene.add(root); let turn = 0, age = 0, lit = 1;
   // where a part sits for given figures: every rule in turn, the first one outermost
   const place = (an, v, out) => { out.identity(); for (const r of an) { const y = amount(r, v[r.ch] || 0); if (r.k === 'r') { t1.makeTranslation(r.c[0], r.c[1], r.c[2]); out.multiply(t1); t1.makeRotationAxis(ax.set(...r.a), y * DEG); out.multiply(t1); t1.makeTranslation(-r.c[0], -r.c[1], -r.c[2]); } else t1.makeTranslation(r.a[0] * y, r.a[1] * y, r.a[2] * y); out.multiply(t1); } return out; };
   const loaded = loadModel(file).then(M => {
     if (gone) return; const node = { body: root };
-    for (const p of M.parts) { const g = node[p.name] = new THREE.Group(); g.matrixAutoUpdate = false; root.add(g); parts.push({ g, an: p.an, key: '', name: p.name }); }
+    const near = { b77w: 0.10, a388: 0.17 }[INSIDE[id]] || 0; for (const p of M.parts) { for (const r of p.an || []) if (near && r.ch === 'rud' && r.k === 't' && !r.set) { r.o += near * Math.sign(r.a[2]); r.set = 1; } const g = node[p.name] = new THREE.Group(); g.matrixAutoUpdate = false; root.add(g); parts.push({ g, an: p.an, key: '', name: p.name }); }
     SW = (M.switches || []).map(w => ({ ...w, v: w.i || (Array.isArray(w.v) ? w.v[0] : 0), now: w.i || 0, role: role(w, INSIDE[id] === 'a388'), c3: new THREE.Vector3(...w.c), mv: [], list: Array.isArray(w.v) ? w.v : null })); movers = (M.movers || []).map((q, i) => ({ an: q.an, s: q.s, row: i + 1 })); movers.forEach(q => { q.on = q.an.some(r => /^(win|door)/.test(r.ch)); SW[q.s].mv.push(q); }); for (const [label, c, r] of PANES[id] || []) { const w = { label, c, r, k: 'm', prop: '', v: 0, now: 0, mv: [], c3: new THREE.Vector3(...c), pane: 1 }; w.role = role(w); SW.push(w); }
     tab = new Float32Array((movers.length + 1) * 16); for (let r = 0; r <= movers.length; r++) for (let d = 0; d < 4; d++) tab[r * 16 + d * 5] = 1; table = new THREE.DataTexture(tab, 4, movers.length + 1, THREE.RGBAFormat, THREE.FloatType); table.needsUpdate = true;
     for (const w of SW) { const v = w.role && sys ? sys.read(w.role) : null; if (v !== null && v !== undefined) w.v = w.k === 'a' && (w.role === 'dome' || w.role === 'panel') ? w.lo + v * (w.hi - w.lo) : v; w.now = NaN; }
     for (const k of ['sheet', 'decal']) if (M.mats[k] && M.mats[k].map) { M.mats[k].emissiveMap = M.mats[k].map; M.mats[k].emissive.setScalar(0); glow.push(M.mats[k]); }
     for (const q of M.meshes) { const o = new THREE.Mesh(q.g, q.part === 'sw' ? swMaterial(M.mats[q.mat], table, q.s, q.mn) : M.mats[q.mat]); if (q.part === 'sw') glow.push(o.material); o.position.set(...q.mn); o.scale.setScalar(q.s); o.castShadow = q.part === 'body'; o.receiveShadow = true; o.frustumCulled = false; if (q.mat === 'decal') { o.renderOrder = 2; o.material.polygonOffset = true; o.material.polygonOffsetFactor = -2; o.material.polygonOffsetUnits = -10; } (node[q.part] || root).add(o); if (q.mat !== 'decal' && q.part !== 'sw') o.layers.enable(1); }
     for (const s of M.screens || []) {
-      const W = s.page.startsWith('wide') ? 1024 : s.page === 'hud' ? 640 : 512, c = document.createElement('canvas'); c.width = W; c.height = Math.max(64, Math.round(W * s.h / s.w)); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = s.page !== 'hud'; if (s.page === 'hud') t.minFilter = THREE.LinearFilter;
+      const W = s.page.startsWith('wide') ? 1024 : s.page === 'hud' ? 640 : 512, c = document.createElement('canvas'); c.width = W; c.height = Math.max(64, Math.round(W * s.h / s.w)); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = s.page !== 'hud'; if (s.page === 'hud') t.minFilter = THREE.LinearFilter;
       const same = screens.find(x => x.page === s.page && s.page !== 'hud'), tex = same ? same.t : t, mat = new THREE.MeshBasicMaterial({ map: tex, transparent: s.page === 'hud', depthWrite: s.page !== 'hud', blending: s.page === 'hud' ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, side: THREE.DoubleSide });
       const o = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat), r = new THREE.Vector3(...s.r), u = new THREE.Vector3(...s.u); o.matrixAutoUpdate = false; o.matrix.makeBasis(r, u, new THREE.Vector3().crossVectors(r, u)).setPosition(...s.c); if (s.page === 'hud') o.renderOrder = 9; root.add(o);
-      screens.push({ page: s.page, last: -1e9, every: { hud: 32, pfd: 55, ded: 200, nd: 190, eng: 240, map: 400, wideL: 90, wideR: 160 }[s.page] || 450, g: c.getContext('2d', TOUCH ? { willReadFrequently: true } : undefined), c, t: tex, mat, own: !same, q: { w: s.w, h: s.h, dist: Math.abs(s.c[2]), x: s.c[0], y: s.c[1] } });
+      screens.push({ page: s.page, last: -1e9, every: { hud: 32, pfd: 55, ded: 200, nd: 190, eng: 240, map: 400, wideL: 90, wideR: 160 }[s.page] || 450, g: c.getContext('2d', TOUCH ? { willReadFrequently: true } : undefined), c, t: tex, mat, own: !same, vw: W, vh: c.height, k: 1, ask: 1, askN: 0, c3: new THREE.Vector3(...s.c), q: { w: s.w, h: s.h, dist: Math.abs(s.c[2]), x: s.c[0], y: s.c[1] } });
+    }
+    // the flight computer: two small screens between the seats in the 777, the two lower ones in the Airbus
+    if (sys && sys.cdu) {
+      const CD = { b77w: [[0.386, -0.6165, -0.7795], [0.7555, -0.6165, -0.7795]] }[INSIDE[id]];
+      if (CD) { const W = 512, w = 0.110, h = 0.0795, c = document.createElement('canvas'); c.width = W; c.height = Math.round(W * h / w); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const u = new THREE.Vector3(0, 0.543, -0.8397), r = new THREE.Vector3(1, 0, 0), n = new THREE.Vector3().crossVectors(r, u); CD.forEach((q, i) => { const mat = new THREE.MeshBasicMaterial({ map: t, fog: false }), o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); o.matrixAutoUpdate = false; o.matrix.makeBasis(r, u, n).setPosition(q[0] + n.x * 0.0016, q[1] + n.y * 0.0016, q[2] + n.z * 0.0016); root.add(o); screens.push({ page: 'cdu', last: -1e9, every: 260, g: i ? screens[screens.length - 1].g : c.getContext('2d', TOUCH ? { willReadFrequently: true } : undefined), c, t, mat, own: !i, vw: W, vh: c.height, k: 1, ask: 1, askN: 0, c3: new THREE.Vector3(...q), q: { w, h, dist: Math.abs(q[2]), x: q[0], y: q[1] } }); }); }
+      for (const S of M.screens || []) if (S.page === 'fms') { const r = new THREE.Vector3(...S.r), u = new THREE.Vector3(...S.u); for (const sd of [-1, 1]) for (let i = 0; i < 6; i++) { const y = 0.5 - (3 + i * 2) * (1 / 14.4), c = new THREE.Vector3(...S.c).addScaledVector(r, sd * S.w * 0.36).addScaledVector(u, y * S.h); SW.push({ prop: '', label: 'Btn side ' + (sd < 0 ? 'l' : 'r') + ' ' + (i + 1), k: 'm', c: c.toArray(), r: 0.012, v: 0, now: 0, mv: [], c3: c, role: null }); } }
+      for (const s of screens) if (s.page === 'fms') { s.page = 'cdu'; s.every = 260; } for (const w of SW) w.cdu = cduKey(w.label);
     }
     // find each lever's grip: the point that travels furthest from its hinge
     for (const c of controls) {
@@ -64,6 +80,13 @@ export function buildCockpit(id, controls, sys) {
   const chv = (c, t) => (c.id === 'trim' ? t * 2 - 1 : t);
   const px = (L, t) => { pt.copy(L.grip).applyMatrix4(place(L.p.an, { ...val, [L.c.id]: chv(L.c, t) }, m)); pt.project(camera); return [(pt.x + 1) / 2 * innerWidth, (1 - pt.y) / 2 * innerHeight, pt.z]; };
   const nearest = (L, x, y) => { let b = 1e9, bt = 0; for (let i = 0; i <= 24; i++) { const [a, c, z] = px(L, i / 24); if (z > 1) continue; const d = Math.hypot(a - x, c - y); if (d < b) { b = d; bt = i / 24; } } return [b, bt]; };
+  // A screen is drawn with as many dots as it covers on your glass: far away few, close up or zoomed in many, so the figures stay sharp
+  const dpr = Math.min(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, 2);
+  function fit(s) {
+    let best = 0; for (const q of screens) if (q.t === s.t) { pt.copy(q.c3).sub(camera.position); const far = Math.max(0.12, pt.length()), front = pt.applyQuaternion(ax4.copy(camera.quaternion).invert()).z < -0.5 * far; best = Math.max(best, (front ? 1 : 0.35) * q.q.w / far * innerHeight * dpr / (2 * Math.tan(camera.fov * DEG / 2))); }
+    const top = s.page === 'hud' ? 2 : TOUCH ? 2.5 : 3, want = Math.min(top, best / s.vw * 1.1), k = [0.75, 1, 1.5, 2, 2.5, 3].find(v => v >= want) || top; if (k === s.k) { s.askN = 0; return; } if (s.ask !== k) { s.ask = k; s.askN = 0; return; } if (++s.askN < 2) return;
+    s.k = k; s.askN = 0; s.c.width = Math.round(s.vw * k); s.c.height = Math.round(s.vh * k); s.t.dispose();
+  }
   const pt2 = new THREE.Vector3(), api = {
     scene, root, camera, mask: true, levers, loaded, id, val, fill: { f16: 2.4, a388: 4.2, a359: 4.2, c172: 1.8, b77w: 1.6 }[id] || 1.1, get ready() { return ready; }, seats: SEATS[id] || SEATS.c172,
     // where a spot on a moving part is now
@@ -73,10 +96,12 @@ export function buildCockpit(id, controls, sys) {
     poke(w, out) { if (w.c3) return out.copy(w.c3); const L = levers[w]; return L ? out.copy(L.grip).applyMatrix4(L.p.g.matrix) : null; },
     // the same sun and sky as outside. q: which way the plane points
     light(exposure, sunDir, sunLight, env, q) {
-      scene.environment = env; sun.color.copy(sunLight.color); sun.intensity = sunLight.intensity; fill.intensity = 0.9 * api.fill / exposure; pt.copy(sunDir).applyQuaternion(q.clone().invert()); if (pt.angleTo(lastSun) > 0.004 || ++age > 20) { lastSun.copy(pt); age = 0; sun.position.copy(pt).multiplyScalar(4.5); sun.updateMatrixWorld(); sun.shadow.needsUpdate = true; }
+      scene.environment = env; sun.color.copy(sunLight.color); sun.intensity = sunLight.intensity; fill.intensity = 0.9 * api.fill / exposure * Math.min(1, 1.6 / exposure + 0.04); pt.copy(sunDir).applyQuaternion(q.clone().invert()); if (pt.angleTo(lastSun) > 0.004 || ++age > 20) { lastSun.copy(pt); age = 0; sun.position.copy(pt).multiplyScalar(4.5); sun.updateMatrixWorld(); sun.shadow.needsUpdate = true; }
       const k = 1 / exposure, up = sys ? (sys.power() ? 1 : 0) : 1; lit += (up - lit) * 0.12; for (const s of screens) s.mat.color.setScalar((s.page === 'hud' ? 2.2 : 0.62) * k * lit);
-      const day = Math.min(1, 1.2 / exposure), e = (0.05 * day + 0.16 * (sys ? sys.panel * lit : 0.5) * (1 - 0.55 * day)) / Math.min(exposure, 3) * 1.6; for (const m of glow) m.emissive.setRGB(e, e * 0.96, e * 0.88); fill.intensity += (sys ? sys.dome * lit : 0) * 0.9 / exposure;
+      const day = Math.min(1, 1.2 / exposure), P1 = sys ? sys.panel : 0.6, e = lit * (0.05 * day + (0.12 + 1.15 * P1) * (1 - day)) * k; for (const m of glow) m.emissive.setRGB(e * GL.ink[0], e * GL.ink[1], e * GL.ink[2]);
+      const D1 = sys ? sys.dome * lit : 0, F1 = sys ? (sys.flood ?? 0.35) * lit : 0; dome.intensity = D1 * 4.6 * k; fill.intensity += D1 * 0.30 * k + (1 - day) * 0.004 * k; for (const l of flood) l.intensity = (GL.soft || 1) * (F1 * 0.62 * (1 - day * 0.92) + D1 * 0.1) * k; api.glow = (F1 * 0.25 + D1) * k * 0.6 + 0.35 * day;
     },
+    glass(q, sunDir, sunLight, sky, rain, speed, dt) { pane.update(camera, q, sunDir, sunLight.color, sunLight.intensity, sky, api.glow || 0, rain, speed, dt); }, glow: 0,
     look(head, zoom = 1) { camera.position.set(...head.at); camera.quaternion.copy(head.q); const f = 2 * Math.atan(Math.tan(base * DEG / 2) / zoom) / DEG; if (Math.abs(f - camera.fov) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } },
     resize(aspect) { camera.aspect = aspect; camera.fov = base = 62; camera.updateProjectionMatrix(); },
     // the switch under the finger
@@ -86,6 +111,7 @@ export function buildCockpit(id, controls, sys) {
     },
     // move it: a tap flips, steps or presses; dragging turns a knob. gives back what to say
     flip(w, drag) {
+      if (w.cdu && sys && sys.cdu) { press.push({ w, t: 0.18 }); w.v = 1; sys.cdu.key(w.cdu); return ''; }
       let v = w.v, dir = 1; if (w.k === 't') v = w.v > 0.5 ? 0 : 1; else if (w.k === 'c') { const i = w.v0i = ((w.v0i ?? Math.max(0, w.v.indexOf ? 0 : w.vals ? w.vals.indexOf(w.v) : 0)) + 1); const V = w.list || [0, 1]; v = V[i % V.length]; }
       else if (w.k === 'a') { dir = drag || 1; const step = drag !== undefined ? Math.max(w.step, (w.hi - w.lo) / 60) * drag : w.hi - w.lo <= 6 && w.step >= 0.5 ? w.step : (w.hi - w.lo) / 5; v = w.v + step; if (v > w.hi + 1e-6) v = drag !== undefined && !w.wrap ? w.hi : w.lo; if (v < w.lo - 1e-6) v = w.wrap ? w.hi : w.lo; }
       else { press.push({ w, t: 0.22 }); w.v = 1; }
@@ -109,12 +135,12 @@ export function buildCockpit(id, controls, sys) {
     along(L, x, y) { camera.updateMatrixWorld(); return nearest(L, x, y)[1]; },
     where(i, t) { camera.updateMatrixWorld(); return levers[i] ? px(levers[i], t) : null; },
     handleAt(i) { return controls.find(c => c.id === i).get(); },
-    // move the stick, levers and needles. v: live figures
-    sync(v) { Object.assign(val, v); for (const c of controls) val[c.id] = chv(c, c.get()); if (!ready) return; for (const p of parts) { let k = ''; for (const r of p.an) k += Math.round((val[r.ch] || 0) * (r.ch === 'hdg' || r.ch === 'roll' || r.ch === 'pitch' ? 20 : 400)) + ','; if (k !== p.key) { p.key = k; place(p.an, val, p.g.matrix); p.g.matrixWorldNeedsUpdate = true; } } },
+    // move the stick, levers and needles. v: live figures. An Airbus goes into reverse by pulling the thrust levers back past idle
+    sync(v) { Object.assign(val, v); for (const c of controls) val[c.id] = chv(c, c.get()); if (v.rev > 0 && INSIDE[id] === 'a388') val.thr = -0.24 * v.rev; if (!ready) return; for (const p of parts) { let k = ''; for (const r of p.an) k += Math.round((val[r.ch] || 0) * (r.ch === 'hdg' || r.ch === 'roll' || r.ch === 'pitch' ? 20 : 400)) + ','; if (k !== p.key) { p.key = k; place(p.an, val, p.g.matrix); p.g.matrixWorldNeedsUpdate = true; } } },
     // redraw one screen at a time, so no frame has to draw them all
     // the attitude picture often, the others only as often as they change. Sending a screen to the graphics chip is slow on a tablet
-    page(d) { if (!ready) return; const now = performance.now(); let s = null, b = 1; for (const q of screens) { if (!q.own) continue; const late = (now - q.last) / q.every; if (late >= b) { b = late; s = q; } } if (!s) return; s.last = now; s.g.setTransform(1, 0, 0, 1, 0, 0); PAGES[s.page](s.g, s.c.width, s.c.height, d, s.q); s.t.needsUpdate = true; },
-    dispose() { gone = true; for (const s of screens) { s.t.dispose(); s.mat.dispose(); } if (sun.shadow.map) sun.shadow.map.dispose(); if (table) table.dispose(); dropModel(file); },
+    page(d) { if (!ready) return; const now = performance.now(); let s = null, b = 1; for (const q of screens) { if (!q.own) continue; const late = q.page === 'cdu' && sys.cdu.version !== q.ver ? 99 : (now - q.last) / q.every; if (late >= b) { b = late; s = q; } } if (!s) return; s.last = now; fit(s); s.g.setTransform(s.k, 0, 0, s.k, 0, 0); if (s.page === 'cdu') { if (sys && sys.cdu) { s.ver = sys.cdu.version; sys.cdu.draw(s.g, s.vw, s.vh); } } else PAGES[s.page](s.g, s.vw, s.vh, d, s.q); s.t.needsUpdate = true; },
+    dispose() { gone = true; pane.dispose(); for (const s of screens) { s.t.dispose(); s.mat.dispose(); } if (sun.shadow.map) sun.shadow.map.dispose(); if (table) table.dispose(); dropModel(file); },
   };
   return api;
 }

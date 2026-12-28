@@ -153,7 +153,7 @@ const pass = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: V, fra
 const DESK = typeof matchMedia !== 'undefined' && matchMedia('(pointer:fine)').matches && !matchMedia('(pointer:coarse)').matches;
 export const LEVELS = {
   high: { name: 'High', q: 2, sharp: DESK ? 1.4 : 2, px: DESK ? 8.4e6 : 5.2e6, start: 3.0e6, min: 0.7, msaa: 4, sh: [2048, 2048, 2048], bloom: 6, trees: 1, reflect: 1, aniso: 8, vol: [3, 7, 6], ao: 1 },
-  medium: { name: 'Medium', q: 1, sharp: 1.7, px: 2.4e6, start: 2.4e6, min: 0.75, msaa: 4, sh: [2048, 1024, 1024], bloom: 5, trees: 0.6, reflect: 1, aniso: 4, vol: [4, 5, 5] },
+  medium: { name: 'Medium', q: 1, sharp: 2, px: 3.4e6, start: 2.6e6, min: 0.7, msaa: 4, sh: [2048, 1024, 1024], bloom: 5, trees: 0.6, reflect: 1, aniso: 4, vol: [4, 5, 5] },
   low: { name: 'Low', q: 0, sharp: 1.3, px: 1.3e6, start: 1.3e6, min: 0.8, msaa: 2, sh: [1024, 1024, 512], bloom: 4, trees: 0.3, reflect: 0, aniso: 2 },
 };
 // light for land, trees and grass: sun plus soft sky light, without the costly reflections

@@ -101,5 +101,5 @@ export function makeWeather(gfx, terrain, env, audio) {
     for (let i = claps.length - 1; i >= 0; i--) if ((claps[i][0] -= dt) < 0) { audio.shot('thunder' + claps[i][2], claps[i][1], 0.85 + Math.random() * 0.25); claps.splice(i, 1); }
     audio.weather(kind ? 0 : fallNow, inside);
   }
-  return { set, update, strike, cell, get rough() { return air.total; }, get id() { return id; }, get above() { return above; }, get wind() { return W.wind; } };
+  return { set, update, strike, cell, get rough() { return air.total; }, get fall() { return W.rain ? fallNow : 0; }, get id() { return id; }, get above() { return above; }, get wind() { return W.wind; } };
 }

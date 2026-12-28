@@ -137,7 +137,9 @@ export function makePerson({ outfit = 'ga', skin = 'a' } = {}) {
   api.eye = out => (B ? out.set(0, 0.034, -0.126).applyQuaternion(Q.head).add(P.head) : out.set(0, 1.6, -0.1));
   // looking out of your own eyes, the head is not drawn but still throws its shadow
   const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }); let own = false;
-  api.first = on => { if (own === on || !B) return; own = on; for (const o of api.body) if (o.userData.head) { if (on) { o.userData.mat = o.material; o.material = ghost; } else o.material = o.userData.mat; } };
+  api.first = on => { if (own === on || !B) return; own = on; for (const o of api.body) if (o.userData.head) { if (on) { o.userData.mat = o.material; o.material = ghost; } else o.material = o.userData.mat; } else if (o.material.side === THREE.DoubleSide && !o.material.alphaTest || o.userData.thin) {
+    // from your own eyes: only the outside of the clothes. Lean your head over a shoulder and you look past it, never into the sleeve
+    if (on) { const m = o.material; if (!o.userData.thin) { const t = o.userData.thin = m.clone(); t.side = THREE.FrontSide; t.onBeforeCompile = m.onBeforeCompile; const key = m.customProgramCacheKey(); t.customProgramCacheKey = () => key; } o.userData.mat = m; o.material = o.userData.thin; } else if (o.userData.mat) o.material = o.userData.mat; } };
   api.free = () => { group.removeFromParent(); for (const o of api.body) { (o.userData.mat || o.material).dispose(); if (!o.isSkinnedMesh) o.geometry.dispose(); } };
   return api;
 }
