@@ -54,7 +54,7 @@ function eng(g, S, H, d) {
   g.fillStyle = '#05070a'; g.fillRect(0, 0, S, H); const n = d.engines, r = Math.min(S / (n * 2.45), H * 0.19); text(g, 'ENGINE', S / 2, 18, C, 20, 'center', 700);
   for (let i = 0; i < n; i++) { const x = S * (i + 0.5) / n; dial(g, x, H * 0.26, r, d.n1 / 110, d.prop ? 'RPM' : 'N1 %', d.prop ? Math.round(d.rpm) : d.n1.toFixed(1), G, 0.96); dial(g, x, H * 0.62, r * 0.82, (d.egt - 200) / 800, 'EGT °C', Math.round(d.egt), d.burner > 0.05 ? A : G, 0.92); }
   if (d.burner > 0.05) { g.fillStyle = A; g.fillRect(S * 0.3, H * 0.845, S * 0.4, 30); text(g, 'AFTERBURNER ' + Math.round(d.burner * 100) + '%', S / 2, H * 0.845 + 16, '#000', 19, 'center', 700); } else text(g, 'POWER ' + Math.round(d.power * 100) + '%', S / 2, H * 0.88, W, 22, 'center', 700);
-  text(g, 'FUEL FLOW ' + Math.round(d.flow) + ' kg/h', S / 2, H * 0.955, '#9fb2c4', 17);
+  text(g, (d.fuel === undefined ? 'FUEL' : 'FUEL ' + Math.round(d.fuel).toLocaleString('en') + ' kg') + '   FLOW ' + Math.round(d.flow).toLocaleString('en') + ' kg/h', S / 2, H * 0.955, d.low ? A : '#9fb2c4', 17);
 }
 function sys(g, S, H, d) {
   g.fillStyle = '#05070a'; g.fillRect(0, 0, S, H); text(g, 'SYSTEMS', S / 2, 18, C, 20, 'center', 700); const cx = S * 0.5, y0 = H * 0.27, u = Math.min(S, H) / 400;

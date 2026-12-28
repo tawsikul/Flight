@@ -15,7 +15,7 @@ function relay(url, topic, got, state) {
 }
 
 // code: the shared word. onState(id, data): a friend said where they are. onGone(id). onChange(): the connection changed.
-export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ice, direct = true, onVoice = null }) {
+export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ice, direct = true, onVoice = null, onSound = null }) {
   const me = rnd(6), base = await crypto.subtle.digest('SHA-256', te.encode('flight room ' + code)), topic = 'flightsim-' + hex(base).slice(0, 24), key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', te.encode('flight key ' + code)), 'AES-GCM', false, ['encrypt', 'decrypt']);
   const friends = new Map(); let closed = false, n = 0;
   const seal = async o => { const iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(JSON.stringify(o)))), b = new Uint8Array(12 + c.length); b.set(iv); b.set(c, 12); return b; };
@@ -25,8 +25,10 @@ export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ic
   const hear = async b => {
     if (b.length > 20000) return; const o = await unseal(b); if (!o || closed || typeof o.from !== 'string' || o.from === me || o.from.length > 20) return; if (o.to && o.to !== me) return;
     let f = friends.get(o.from); if (!f) { if (friends.size >= 12) return; f = { id: o.from, at: 0, chAt: 0, pc: null, ch: null, tries: 0, next: 0 }; friends.set(o.from, f); say({ k: 'hi' }); change(); } f.at = Date.now();
-    if (o.k === 's') onState(f.id, o.d); else if (o.k === 'bye') gone(f); else if (o.k === 'offer' || o.k === 'answer') signal(f, o);
+    if (o.k === 's') onState(f.id, o.d); else if (o.k === 'bye') gone(f); else if (o.k === 'v') { if (onSound && !line2(f)) onSound(f.id, o.a); } else if (o.k === 'offer' || o.k === 'answer') signal(f, o);
   };
+  // is there a straight line that also carries the voice?
+  const line2 = f => !!(f.tx && f.ch && f.ch.readyState === 'open');
   const gone = f => { hang(f); if (friends.delete(f.id)) { onGone(f.id); change(); } };
   // ---- the direct line ----
   // a line for the voice is always there, silent until somebody presses the talk button
@@ -46,7 +48,9 @@ export async function joinSky(code, { onState, onGone, onChange, own = RELAY, ic
   const bye = () => say({ k: 'bye' }); addEventListener('pagehide', bye);
   let slow = 0;
   return {
-    me, topic, friends, voice(track) { mic = track; for (const f of friends.values()) lend(f); }, get canTalk() { return [...friends.values()].some(f => f.tx && f.ch && f.ch.readyState === 'open'); }, get up() { return line.up; }, get direct() { return [...friends.values()].filter(f => f.ch && f.ch.readyState === 'open').length; },
+    me, topic, friends, voice(track) { mic = track; for (const f of friends.values()) lend(f); }, get canTalk() { return [...friends.values()].some(line2); },
+    // somebody has no straight line: my voice goes through the relay for them
+    get packets() { return [...friends.values()].some(f => !line2(f)); }, sound(a, q) { say({ k: 'v', a, q }); }, get up() { return line.up; }, get direct() { return [...friends.values()].filter(f => f.ch && f.ch.readyState === 'open').length; },
     // send where we are: down the direct lines, and through the relay for anyone without a live one
     send(d) { const now = Date.now(); let need = false, txt = null; for (const f of friends.values()) { const open = f.ch && f.ch.readyState === 'open'; if (open && f.ch.bufferedAmount < 8000) f.ch.send(txt = txt || JSON.stringify(d)); if (!open || now - f.chAt > 2500) need = true; } if (need && now - slow > 45) { slow = now; say({ k: 's', d }); } },
     close() { closed = true; bye(); clearInterval(timer); removeEventListener('pagehide', bye); for (const f of friends.values()) hang(f); setTimeout(() => { line.close(); }, 250); },

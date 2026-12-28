@@ -8,11 +8,11 @@ const KIND = {
   f16: { jet: 1.10, deep: 0.80, roar: 1.05 }, f22: { jet: 0.93, deep: 1.25, roar: 1 }, f35: { jet: 0.82, deep: 1.45, roar: 0.95 }, c172: {},
 };
 export function makeAudio(loopLen) {
-  let ctx = null, out = null, low = null, on = true; const L = {}, S = {}; let VT = null, VB = null, vEnd = 0, inside_ = true;
+  let ctx = null, out = null, low = null, soft = null, on = true; const L = {}, S = {}; let VT = null, VB = null, vEnd = 0, inside_ = true;
   async function wake() {
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ctx = new AC(); if (ctx.state === 'suspended') ctx.resume();
-    out = ctx.createGain(); out.gain.value = on ? 0.8 : 0; const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 6; low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 18000; low.connect(lim); lim.connect(out); out.connect(ctx.destination);
+    out = ctx.createGain(); out.gain.value = on ? 0.8 : 0; const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 6; low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 18000; low.connect(lim); soft = ctx.createGain(); lim.connect(soft); soft.connect(out); out.connect(ctx.destination);
     const get = async n => new Promise(async (ok, no) => { try { const b = await (await fetch('s/' + n + '.mp3')).arrayBuffer(); ctx.decodeAudioData(b, ok, no); } catch (e) { no(e); } });
     for (const n of LOOPS) get(n).then(b => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.loop = true; s.loopStart = 0.15; s.loopEnd = 0.15 + loopLen[n]; g.gain.value = 0; s.connect(g); g.connect(low); s.start(0, 0.15); L[n] = { s, g }; }).catch(() => {});
     for (const n of SHOTS) get(n).then(b => { S[n] = b; }).catch(() => {});
@@ -64,5 +64,7 @@ export function makeAudio(loopLen) {
   // one word of the cockpit voice; words wait for each other
   function voice(n) { if (!ctx || !VB || !VT || !VT[n]) return; const t0 = Math.max(ctx.currentTime, vEnd); if (t0 - ctx.currentTime > 1.6) return; const [a, d] = VT[n], s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = VB; g.gain.value = inside_ ? 1 : 0.55; s.connect(g); g.connect(out); s.start(t0, a, d); vEnd = t0 + d + 0.05; }
   const weather = (k, inside) => { if (!ctx || !low) return; const b = api.shower ? 0.8 : 0; loop('rain', Math.max(k, b) * (inside ? 0.35 : 0.8)); loop('rain-glass', inside ? Math.max(k, b) * 0.75 : 0); };
-  const api = { effort: 0, shower: 0, shot, voice, weather, update, wake, set(v) { on = v; if (out) out.gain.setTargetAtTime(v ? 0.8 : 0, ctx.currentTime, 0.05); }, get on() { return on; }, get ready() { return Object.keys(L).length; }, get ctx() { return ctx; }, get bus() { return out; } }; return api;
+  const api = { effort: 0, shower: 0, shot, voice, weather, update, wake,
+    // everything but the voices gets quieter while somebody talks
+    duck(v) { if (soft) soft.gain.setTargetAtTime(v ? 0.42 : 1, ctx.currentTime, 0.12); }, set(v) { on = v; if (out) out.gain.setTargetAtTime(v ? 0.8 : 0, ctx.currentTime, 0.05); }, get on() { return on; }, get ready() { return Object.keys(L).length; }, get ctx() { return ctx; }, get bus() { return out; } }; return api;
 }
