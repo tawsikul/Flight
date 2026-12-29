@@ -269,7 +269,7 @@ $c('bAP').onclick = () => panel.toggle();
 $c('bFlap').onclick = e => openMenu(e.currentTarget, P.flaps.map(([name], i) => ({ label: 'Flaps ' + name.toLowerCase(), cur: i === inp.flaps, pick: () => { poke('flaps'); set.flaps(i); } })));
 $c('bSpoil').onclick = e => openMenu(e.currentTarget, [['Off', 'Tucked away'], ['Flight', 'Slows you down in the air'], ['Armed', 'Pop up by themselves on landing']].map(([label, note], i) => ({ label, note, cur: i === inp.spoilers, pick: () => { poke('spoil'); set.spoilers(i); } })));
 $c('bTrim').onclick = e => openMenu(e.currentTarget, [['Nose up', 0.05], ['Centre', 0], ['Nose down', -0.05]].map(([label, d]) => ({ label, stay: true, pick: () => { poke('trim'); set.trim(d ? inp.trim + d : 0); } })));
-$c('bGfx').onclick = e => openMenu(e.currentTarget, Object.keys(LEVELS).map(id => ({ label: LEVELS[id].name, note: gfx.level === LEVELS[id] ? `Now ${gfx.info.w} x ${gfx.info.h}, ${gfx.info.fps} frames a second${gfx.given.length ? ', tuned for this device' : ''}. Tap to tune again` : { high: 'Best picture, for iPad and PC', medium: 'Lighter, for phones', low: 'Lightest, for older phones' }[id], cur: gfx.level === LEVELS[id], pick: () => { store.set('gfx', id); store.set('give-' + id, '[]'); gfx.setLevel(id); trees.dispose(); makeTrees(gfx, terrain.cover).then(t => { trees = t; }); } })).concat([{ label: 'Speed test', note: 'Finds what slows this device', pick: speedTest }]));
+$c('bGfx').onclick = e => openMenu(e.currentTarget, Object.keys(LEVELS).map(id => ({ label: LEVELS[id].name, note: gfx.level === LEVELS[id] ? `Now ${gfx.info.w} x ${gfx.info.h}, ${gfx.info.fps} frames a second${gfx.given.length ? ', tuned for this device' : ''}. Tap to tune again` : { high: 'Best picture, for iPad and PC', medium: 'Lighter, for phones', low: 'Lightest, for older phones' }[id], cur: gfx.level === LEVELS[id], pick: () => { store.set('gfx', id); store.set('give-' + id, '[]'); gfx.setLevel(id); trees.dispose(); makeTrees(gfx, terrain.cover).then(t => { trees = t; }); } })).concat([{ label: 'Speed test', note: 'Finds what slows this device', pick: speedTest }, { label: 'Frame counter', note: FPS.on ? 'At the top of the screen. Tap to hide it' : 'Shows frames a second at the top of the screen', cur: FPS.on, pick: () => { FPS.on = !FPS.on; FPS.list.length = 0; store.set('fps', FPS.on ? 'on' : 'off'); $c('fps').hidden = !FPS.on; } }]));
 // Speed test: the same view with one thing left out at a time, so it shows what this very device finds hard
 let testing = false;
 async function speedTest() {
@@ -969,8 +969,13 @@ function advance(dt) {
 // Screens show frames at an even beat, but the browser's clock wobbles. Even out the time between frames
 // and pay back the difference a little at a time.
 let beat = 1 / 60, owed = 0, simT = 0, odd = false;
+// the frame counter at the top: pictures drawn in the last second, and the slowest single one of them
+const FPS = { on: store.get('fps', 'on') === 'on', list: [], at: 0, big: document.createTextNode(''), low: document.createElement('i') }; $c('fps').append(FPS.big, ' ', FPS.low); $c('fps').hidden = !FPS.on;
+function countFrame(now) {
+  if (!FPS.on) return; const L = FPS.list; L.push(now); while (L.length > 3 && now - L[0] > 1000) L.shift(); if (now - FPS.at < 500 || L.length < 3) return; FPS.at = now; let worst = 0; for (let i = 1; i < L.length; i++) worst = Math.max(worst, L[i] - L[i - 1]); FPS.big.data = Math.round((L.length - 1) * 1000 / (now - L[0])) + ' FPS'; FPS.low.textContent = 'low ' + Math.round(1000 / Math.max(worst, 1));
+}
 function frame(now) {
-  requestAnimationFrame(frame); if (gfx.every > 1 && (odd = !odd)) return;
+  requestAnimationFrame(frame); if (gfx.every > 1 && (odd = !odd)) return; countFrame(now);
   const raw = Math.max(0, (now - last) / 1000); last = now;
   if (sim.manual || !raw) return;
   if (!testing && !paused) gfx.pace(raw); let dt = Math.min(raw, 0.1);
