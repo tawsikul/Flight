@@ -13,6 +13,7 @@ Parts of this game come from open projects. Each keeps its own licence.
 - Cockpits: the flight decks come from the same FlightGear projects, GPL-2.0: Cessna (c172p team), F-16 (Nikolai V. Chr. and team), F-22A (racerretrocoder), F-35A (Paolo Amoroso), A380 (LincolnWorks A380-omega) and 777 (the 777-VMD project). No free A350 flight deck exists, so the A350 borrows the A380's. The screens, the head-up display and the F-35 throttle were made for this game
 - Trees: the branches, leaf clusters and far pictures were rebuilt here from trees grown with EZ-Tree by Daniel Greenheck, MIT. https://github.com/dgreenheck/ez-tree
 - 3D drawing: three.js, MIT. https://github.com/mrdoob/three.js
+- The new engine (WebGPU, in the folder gpu) is written for this game. It turns the shaders into the language of WebGPU with naga from the wgpu project, in the build naga-wasm by Ryan Suhartanto, MIT or Apache 2.0. https://github.com/gfx-rs/wgpu and https://github.com/kekkon-nexus/naga-wasm (licence text in gpu/LICENSE-naga.txt)
 
 The models were converted for the web: joined, thinned, resized, cleaned up (loose doors, gaps and upside-down pictures put right) and given baked shade. The converted files (in `m/` and `w/`) are shared under the same licences as their sources. GPL-2.0 text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
 - Rain and thunder: recordings from the F-16 project above (GPL-2.0), cut and levelled for this game

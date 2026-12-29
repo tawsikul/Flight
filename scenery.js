@@ -81,6 +81,7 @@ function terminal(len) {                      // a long glass hall with a floati
 
 // Every separate thing costs the processor time, however small it is. So all pieces with the same skin, at every
 // airport, are poured into one shape and drawn in one go. The picture is exactly the same.
+const fine = [];
 function fuse(groups, scene) {
   const by = new Map(), v = new THREE.Vector3(), nm = new THREE.Matrix3();
   for (const g of groups) { g.updateMatrixWorld(true); g.traverse(o => { if (!o.isMesh || o.material.userData.own) return; const k = [o.material.uuid, o.renderOrder, o.castShadow, o.receiveShadow].join(); if (!by.has(k)) by.set(k, []); by.get(k).push(o); }); }
@@ -90,6 +91,8 @@ function fuse(groups, scene) {
     for (const o of list) { const q = o.geometry.attributes, ix = o.geometry.index, m = o.matrixWorld; nm.getNormalMatrix(m); for (let i = 0; i < q.position.count; i++) { v.fromBufferAttribute(q.position, i).applyMatrix4(m).toArray(P, (b + i) * 3); v.fromBufferAttribute(q.normal, i).applyMatrix3(nm).normalize().toArray(N, (b + i) * 3); T[(b + i) * 2] = q.uv.getX(i); T[(b + i) * 2 + 1] = q.uv.getY(i); } if (C) C.set(q.color.array, b * 4); for (let i = 0; i < ix.count; i++) I[e + i] = ix.getX(i) + b; b += q.position.count; e += ix.count; o.removeFromParent(); o.geometry.dispose(); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(T, 2)); if (C) g.setAttribute('color', new THREE.BufferAttribute(C, 4, true)); g.setIndex(new THREE.BufferAttribute(I, 1));
     const m = new THREE.Mesh(g, A.material); m.renderOrder = A.renderOrder; m.castShadow = A.castShadow; m.receiveShadow = A.receiveShadow; m.name = 'port'; m.matrixAutoUpdate = false; scene.add(m);
+    // low, finely made rows (lamps, signs, fences) are smaller than a dot from a few kilometres away: leave them out there
+    g.computeBoundingBox(); const h = g.boundingBox.max.y - g.boundingBox.min.y; if (h < 5 && k > 24000) { g.computeBoundingSphere(); const c = g.boundingSphere, F = m.layers; m.userData.fine = p => { const d = Math.hypot(p.x - c.center.x, p.y - c.center.y, p.z - c.center.z) - c.radius; if (d > 4200) F.disable(0); else F.enable(0); }; fine.push(m); }
   }
 }
 // every lamp is at least a pixel or two wide, however far away
@@ -170,7 +173,7 @@ export async function makeAirports(gfx) {
   const lamps = lampSet(new THREE.Points(b, lampSkin()), pts), real = makeFixtures(scene); lamps.frustumCulled = false; lamps.renderOrder = 9; scene.add(lamps); let away = false;
   const shell = []; scene.traverse(o => { if (o.isMesh && o.material.userData && o.material.userData.hall) shell.push(o); });
   return { groups, lamps, shell, show(v) { away = !v; lamps.visible = v; groups.forEach(g => { g.visible = v; }); scene.children.forEach(o => { if (o.name === 'port') o.visible = v; }); }, get away() { return away; },
-    update(cam) { if (!away) groups.forEach((g, i) => { g.visible = Math.hypot(cam.position.x - AIRPORTS[i].x, cam.position.z - AIRPORTS[i].z) < 16000; }); lamps.material.uniforms.uH.value = gfx.renderer.domElement.height * gfx.scale / (2 * Math.tan(cam.fov * DEG / 2)); const e = G.uSunE.value; const dark = lamps.material.uniforms.uDark.value = 1 - Math.min(1, (e.r + e.g + e.b) / 5); real.update(cam, dark, false); } };
+    update(cam) { for (const m of fine) m.userData.fine(cam.position); if (!away) groups.forEach((g, i) => { g.visible = Math.hypot(cam.position.x - AIRPORTS[i].x, cam.position.z - AIRPORTS[i].z) < 16000; }); lamps.material.uniforms.uH.value = gfx.renderer.domElement.height * gfx.scale / (2 * Math.tan(cam.fov * DEG / 2)); const e = G.uSunE.value; const dark = lamps.material.uniforms.uDark.value = 1 - Math.min(1, (e.r + e.g + e.b) / 5); real.update(cam, dark, false); } };
 }
 
 // ---------- trees ----------

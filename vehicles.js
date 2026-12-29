@@ -50,7 +50,7 @@ function bridgeShape(num) {
 // ---------- how they move ----------
 // x: { scene, env, s, inp, plane(), model(), tell, shot, stick(): {x,y}, planes(): others near [{ id, r, P, g }] }
 export function makeVehicles(x) {
-  const { scene, env } = x, root = new THREE.Group(); root.name = 'vehicles'; scene.add(root); const v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), q4 = new THREE.Quaternion(), m4 = new THREE.Matrix4(), list = [], others = new Map(); let drive = null;
+  const { scene, env } = x, root = new THREE.Group(); root.name = 'vehicles'; scene.add(root); const v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), q4 = new THREE.Quaternion(), m4 = new THREE.Matrix4(), list = [], others = new Map(); let drive = null, hid = false;
   const base = (k, name, g, o) => { const v = { k, name, g, x: 0, y: 0, z: 0, h: 0, v: 0, st: 0, on: false, up: 0, floors: [], ...o }; g.visible = false; root.add(g); list.push(v); return v; };
   const bar = barShape(); bar.visible = false; root.add(bar);
   const mk = { tug: () => base('tug', 'tug', tugShape(), { r: 3.1, wb: 3.4, max: 8, eye: [-0.72, 1.98, -0.32], hook: null, path: null }), stairs: () => { const v = base('stairs', 'stairs', stairShape(), { r: 4.6, wb: 5.7, max: 7, up: 2.6, eye: null }); v.floors = [makeFloor({ v, plates: [[0, 0, 0, 0, 0, 0]] })]; return v; }, bridge: num => { const v = base('bridge', 'jet bridge', bridgeShape(num), { r: 2.4, ext: BMIN + 1, a: 0, y0: 4.4, yc: 4.4, cy: 0, rest: null, docked: false }); v.floors = [makeFloor({ v, plates: [[-1.7, 1.7, -2.2, 1.7, 0, 0]] }), makeFloor({ v, plates: [[-0.98, 0.98, 0, 1, 0, 0]] }), makeFloor({ v, plates: [[-1.4, 1.4, -1.7, 2.15, 0, 0]], solids: [[-1.6, -0.75, 1.02, 1.45]] })]; return v; } };
@@ -79,6 +79,7 @@ export function makeVehicles(x) {
   const quiet = v => v.on && v !== drive && !v.by && !(v === tug && (v.hook || v.path)) && !v.live;
   function settle(cam, dt) {
     const L = list.filter(quiet); let k = L.length; for (const v of L) for (const q of [list.indexOf(v), v.x, v.y, v.z, v.h, v.a, v.ext, v.cy, v.yc, v.up]) k = (k * 31.7 + (q || 0) * 1.37 + 0.11) % 1e9; k = Math.round(k * 10); if (k !== sig) { sig = k; calm = 0; const was = [...held]; loose(); was.forEach(pose); } else if (!still && L.length && (calm += dt || 0.02) > 0.4) { still = joined(L.map(v => v.g)); scene.add(still); for (const v of L) { held.add(v); v.g.traverse(o => { if (o.name === 'solid') o.visible = false; }); } }
+    { let d = others.size ? 0 : 1e9; for (const v of list) if (v.on) d = Math.min(d, Math.hypot(v.x - cam.x, v.y - cam.y, v.z - cam.z)); root.visible = !hid && d < 5000; }      // from kilometres away they are smaller than a dot
     if (still) still.visible = root.visible; for (const v of list) { let S = signs.get(v); if (!S) { S = []; v.g.traverse(o => { if (o.name === 'sign') S.push(o); }); signs.set(v, S); } const near = Math.hypot(v.x - cam.x, v.y - cam.y, v.z - cam.z) < 420; if (held.has(v)) v.g.visible = near && S.length > 0; for (const q of S) q.visible = near; }
   }
   function loose() { if (!still) return; still.removeFromParent(); still.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); still = null; for (const v of held) { v.g.visible = v.on; v.g.traverse(o => { if (o.name === 'solid') o.visible = true; }); } held.clear(); }
@@ -127,7 +128,7 @@ export function makeVehicles(x) {
       const e = v.fresh ? 1 : 1 - Math.exp(-dt * 9); v.fresh = false; if (k === 'bridge') { const b = v.own || v; b.x = w[1]; b.z = w[2]; b.y = env.height(b.x, b.z); b.out = w[8]; b.a += wrap(w[3] - b.a) * e; b.ext += (clamp(w[4], BMIN, BMAX) - b.ext) * e; b.cy += wrap(w[5] - b.cy) * e; b.yc += (clamp(w[6], 1.5, 7) - b.yc) * e; pose(b); return v; }
       v.x += (w[1] - v.x) * e; v.z += (w[2] - v.z) * e; if (Math.hypot(w[1] - v.x, w[2] - v.z) > 20) { v.x = w[1]; v.z = w[2]; } v.h += wrap(w[3] - v.h) * e; v.y = env.height(v.x, v.z); v.v = w[4]; v.st = w[5]; v.up += (clamp(w[6], 0.8, 7) - v.up) * e; v.with = w[7]; v.s1 = w[8]; pose(v); return v;
     },
-    clear() { for (const id of [...others.keys()]) api.friend(id, null, 0); }, hideAll(v) { root.visible = !v; if (still) still.visible = !v; }, pose, mouthOf, bar,
+    clear() { for (const id of [...others.keys()]) api.friend(id, null, 0); }, hideAll(v) { hid = v; root.visible = !v; if (still) still.visible = !v; }, pose, mouthOf, bar,
   };
   return api;
 }

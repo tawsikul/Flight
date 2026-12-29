@@ -169,8 +169,8 @@ export const SOFT = sh => {
   sh.fragmentShader = 'uniform vec3 uAmbUp,uAmbDn;\n' + FILL + sh.fragmentShader.replace('#include <lights_fragment_maps>', 'irradiance+=skyFill(mix(uAmbDn,uAmbUp,clamp((geometryNormal*mat3(viewMatrix)).y*.5+.5,0.,1.)));');
 };
 const clampN = x => (x < 0 ? 0 : x > 1 ? 1 : x);
-export function createView(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', depth: false, stencil: false });
+export function createView(canvas, context) {
+  const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: false, powerPreference: 'high-performance', depth: false, stencil: false });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
   const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xffffff, 1, 2);
@@ -377,20 +377,20 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
   function render(cam, over, focus, focusR, own = null, often = false) {
     const gl = renderer.getContext(); renderer.info.reset(); ahead.set(0, 0, -1).applyQuaternion(cam.quaternion); ahead.y = 0; ahead.normalize();
     if (!off.shadows) shadows(focus, focusR, cam.position, often); if (over && (over !== seat || seatN++ % 120 === 0)) { if (over !== seat) sortSeat(over); else over.scene.traverse(q => { if (q.isMesh && q.material.transparent && q.renderOrder < 1e9) q.layers.set(2); }); }
-    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (newRing) base0.copy(suns[0].shadow.matrix);
-    renderer.setRenderTarget(rt); renderer.setClearColor(0, 1); renderer.clear();
+    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } gl.tag = 'Shadows'; renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (newRing) base0.copy(suns[0].shadow.matrix);
+    gl.tag = 'The scene'; renderer.setRenderTarget(rt); renderer.setClearColor(0, 1); renderer.clear();
     if (over) { gl.depthRange(0, 0.019); part(over.scene, over.camera, true); }      // the cockpit first, so nothing is worked out behind it
     gl.depthRange(0.02, 1); part(scene, cam, !!over);
     if (over) { gl.depthRange(0, 0.019); over.camera.layers.set(2); part(over.scene, over.camera, false); over.camera.layers.set(0); }
     gl.depthRange(0, 1); scene.matrixWorldAutoUpdate = true;
     { const f = renderer.properties.get(rt).__webglMultisampledFramebuffer; if (f) { renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, f); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]); renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null); } }      // the rough copy is done with
-    if (over) vSeat.value.copy(over.camera.matrixWorld); const fog = !off.air && air(cam), film = fog ? film1 : film0; down.uniforms.fog.value = 0;
+    gl.tag = 'Haze, beams and glow'; if (over) vSeat.value.copy(over.camera.matrixWorld); const fog = !off.air && air(cam), film = fog ? film1 : film0; down.uniforms.fog.value = 0;
     down.uniforms.ex.value = exposure; film.uniforms.ex.value = exposure; film.uniforms.asp.value = W / H;
     let src = rt; mips.forEach((m, i) => { down.uniforms.t.value = src.texture; down.uniforms.first.value = i ? 0 : 1; down.uniforms.fog.value = !i && fog ? 1 : 0; down.uniforms.px.value.set(1 / src.width, 1 / src.height); blit(down, m); src = m; });
     for (let i = mips.length - 1; i > 0; i--) { up.uniforms.t.value = mips[i].texture; up.uniforms.px.value.set(1 / mips[i].width, 1 / mips[i].height); blit(up, mips[i - 1]); }
-    film.uniforms.t.value = rt.texture; film.uniforms.b.value = mips[0].texture; blit(film, ldr[0]);
-    edge.uniforms.t.value = ldr[0].texture; edge.uniforms.px.value.set(1 / W, 1 / H); { const same = W >= Math.round(innerWidth * Math.min(devicePixelRatio || 1, 2)) - 1; edge.uniforms.k.value = same ? 0.6 : 0; blit(edge, same ? null : ldr[1]); if (same) return; }      // already full size: sharpen in the same go and skip a pass
-    grow.uniforms.t.value = ldr[1].texture; grow.uniforms.sz.value.set(W, H); blit(grow, null);
+    gl.tag = 'Colour and sharpness'; film.uniforms.t.value = rt.texture; film.uniforms.b.value = mips[0].texture; blit(film, ldr[0]);
+    edge.uniforms.t.value = ldr[0].texture; edge.uniforms.px.value.set(1 / W, 1 / H); { const same = W >= Math.round(innerWidth * Math.min(devicePixelRatio || 1, 2)) - 1; edge.uniforms.k.value = same ? 0.6 : 0; blit(edge, same ? null : ldr[1]); if (same) { if (gl.isGPU) gl.flush(); return; } }      // already full size: sharpen in the same go and skip a pass
+    grow.uniforms.t.value = ldr[1].texture; grow.uniforms.sz.value.set(W, H); blit(grow, null); if (gl.isGPU) gl.flush();
   }
   // The speed watcher. If frames come slowly it gives something up from the list above, looks whether that helped, and takes it back if not.
   // When there is time to spare it tries to bring things back. What a device needs is remembered for next time.

@@ -53,15 +53,28 @@ const KT = 1.94384, FT = 3.28084, STEP = 1 / 120;
 // ---------- picture ----------
 const canvas = $('c');
 const store = { get(k, d) { try { return localStorage.getItem('fs-' + k) || d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('fs-' + k, v); } catch (e) { /* private mode */ } } };
-let gfx;
-try { gfx = createView(canvas); } catch (e) { $('fail').style.display = 'flex'; throw e; }
+let gfx, engine = null, engineSaid = '';
+// Two engines can draw the same picture: WebGL (the old one) and WebGPU (the new one). If the new one ever fails to come up, the game goes back to the old one by itself
+{
+  const back = why => { store.set('engine', ''); store.set('engine-try', ''); store.set('engine-why', why); engineSaid = why; };
+  if (/[?&]gpu\b/.test(location.search) || store.get('engine', '') === 'gpu') {
+    if (store.get('engine-try', '') === '1') back('it did not get past the start');
+    else { store.set('engine-try', '1'); try { engine = await (await import('./gpu/start.js')).openEngine(canvas); } catch (e) { console.error('WebGPU: ' + (e.message || e)); back(String(e.message || e).slice(0, 160)); } }
+    addEventListener('pagehide', () => { if (!engine || !engine.lost) store.set('engine-try', ''); });
+  }
+}
+try { gfx = createView(canvas, engine || undefined); } catch (e) { if (engineSaid && !/[?&]gpu\b/.test(location.search)) location.reload(); else $('fail').style.display = 'flex'; throw e; }
+const GIVEN = engine ? 'give3-' : 'give2-';
 const { renderer, scene } = gfx;
 const camera = new THREE.PerspectiveCamera(62, 1, 0.6, 250000);
 let cockpit = null;
 const slow = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 700;      // phones start on Medium, tablets and computers on High
+let seenAt = 0; document.addEventListener('visibilitychange', () => { if (!document.hidden) seenAt = performance.now(); });
 // if the device runs out of graphics memory, come back on the lightest setting
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (store.get('gfx', '') !== 'low') { store.set('gfx', 'low'); location.reload(); } else $('fail').style.display = 'flex'; });
-const gave_ = id => { try { return JSON.parse(store.get('give2-' + id, '[]')); } catch (e) { return []; } }; { const id = store.get('gfx', slow ? 'medium' : 'high'); gfx.setLevel(id, gave_(id)); } gfx.onTune = g => store.set('give2-' + (Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high'), JSON.stringify(g)); setAniso(gfx.level.aniso); { const t = store.get('time', 'morning'); if (t === 'live') gfx.setSun(gfx.sunAt(Date.now(), 24.4, -new Date().getTimezoneOffset() / 4)); gfx.setTime(t); }
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); if (engine) { const n = +store.get('engine-lost', '0'); if (document.hidden || performance.now() - seenAt < 6000 || n < 1) store.set('engine-lost', String(n + 1)); else { store.set('engine', ''); store.set('engine-lost', '0'); store.set('engine-why', 'the graphics chip stopped: ' + (engine.lostWhy || '').slice(0, 200)); store.set('engine-tell', '1'); } store.set('engine-try', ''); location.reload(); return; }
+  if (store.get('gfx', '') !== 'low') { store.set('gfx', 'low'); location.reload(); } else $('fail').style.display = 'flex'; });
+const gave_ = id => { try { return JSON.parse(store.get(GIVEN + id, '[]')); } catch (e) { return []; } }; { const id = store.get('gfx', slow ? 'medium' : 'high'); gfx.setLevel(id, gave_(id)); } gfx.onTune = g => store.set(GIVEN + (Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high'), JSON.stringify(g)); setAniso(gfx.level.aniso); { const t = store.get('time', 'morning'); if (t === 'live') gfx.setSun(gfx.sunAt(Date.now(), 24.4, -new Date().getTimezoneOffset() / 4)); gfx.setTime(t); }
 function resize() {
   gfx.size(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   if (cockpit) cockpit.resize(innerWidth / innerHeight);
@@ -269,15 +282,19 @@ $c('bAP').onclick = () => panel.toggle();
 $c('bFlap').onclick = e => openMenu(e.currentTarget, P.flaps.map(([name], i) => ({ label: 'Flaps ' + name.toLowerCase(), cur: i === inp.flaps, pick: () => { poke('flaps'); set.flaps(i); } })));
 $c('bSpoil').onclick = e => openMenu(e.currentTarget, [['Off', 'Tucked away'], ['Flight', 'Slows you down in the air'], ['Armed', 'Pop up by themselves on landing']].map(([label, note], i) => ({ label, note, cur: i === inp.spoilers, pick: () => { poke('spoil'); set.spoilers(i); } })));
 $c('bTrim').onclick = e => openMenu(e.currentTarget, [['Nose up', 0.05], ['Centre', 0], ['Nose down', -0.05]].map(([label, d]) => ({ label, stay: true, pick: () => { poke('trim'); set.trim(d ? inp.trim + d : 0); } })));
-$c('bGfx').onclick = e => openMenu(e.currentTarget, Object.keys(LEVELS).map(id => ({ label: LEVELS[id].name, note: gfx.level === LEVELS[id] ? `Now ${gfx.info.w} x ${gfx.info.h}, ${gfx.info.fps} frames a second${gfx.given.length ? ', tuned for this device' : ''}. Tap to tune again` : { high: 'Best picture, for iPad and PC', medium: 'Lighter, for phones', low: 'Lightest, for older phones' }[id], cur: gfx.level === LEVELS[id], pick: () => { store.set('gfx', id); store.set('give-' + id, '[]'); gfx.setLevel(id); trees.dispose(); makeTrees(gfx, terrain.cover).then(t => { trees = t; }); } })).concat([{ label: 'Speed test', note: 'Finds what slows this device', pick: speedTest }, { label: 'Frame counter', note: FPS.on ? 'At the top of the screen. Tap to hide it' : 'Shows frames a second at the top of the screen', cur: FPS.on, pick: () => { FPS.on = !FPS.on; FPS.list.length = 0; store.set('fps', FPS.on ? 'on' : 'off'); $c('fps').hidden = !FPS.on; } }]));
+$c('bGfx').onclick = e => openMenu(e.currentTarget, Object.keys(LEVELS).map(id => ({ label: LEVELS[id].name, note: gfx.level === LEVELS[id] ? `Now ${gfx.info.w} x ${gfx.info.h}, ${gfx.info.fps} frames a second${gfx.given.length ? ', tuned for this device' : ''}. Tap to tune again` : { high: 'Best picture, for iPad and PC', medium: 'Lighter, for phones', low: 'Lightest, for older phones' }[id], cur: gfx.level === LEVELS[id], pick: () => { store.set('gfx', id); store.set('give-' + id, '[]'); gfx.setLevel(id); trees.dispose(); makeTrees(gfx, terrain.cover).then(t => { trees = t; }); } })).concat([{ label: engine ? 'New engine (WebGPU) is on' : 'Try the new engine (WebGPU)', note: engine ? 'Tap to go back to the old one' : !navigator.gpu ? 'This browser does not have it yet' : store.get('engine-why', '') ? 'Last time: ' + store.get('engine-why', '') : 'Same picture, drawn another way. The game reloads', cur: !!engine, pick: () => { if (!engine && !navigator.gpu) { tell('This browser has no WebGPU. Update the iPad, or open the game in Safari', 5); return; } store.set('engine', engine ? '' : 'gpu'); store.set('engine-try', ''); store.set('engine-why', ''); store.set('engine-lost', '0'); location.reload(); } }, { label: 'Speed test', note: 'Finds what slows this device', pick: speedTest }, { label: 'Frame counter', note: FPS.on ? 'At the top of the screen. Tap to hide it' : 'Shows frames a second at the top of the screen', cur: FPS.on, pick: () => { FPS.on = !FPS.on; FPS.list.length = 0; store.set('fps', FPS.on ? 'on' : 'off'); $c('fps').hidden = !FPS.on; } }]));
 // Speed test: the same view with one thing left out at a time, so it shows what this very device finds hard
 let testing = false;
 async function speedTest() {
-  if (testing) return; testing = true; closeMenu(); const k = gfx.scale, out = [], next = () => new Promise(r => requestAnimationFrame(r));
-  const time = async () => { for (let i = 0; i < 14; i++) await next(); const a = []; let t = await next(); for (let i = 0; i < 40; i++) { const n = await next(); a.push(n - t); t = n; } a.sort((x, y) => x - y); return 1000 / a[20]; };
-  const flag = n => [() => { gfx.off[n] = true; }, () => { gfx.off[n] = false; }];
-  for (const [label, on, un] of [['As it is now', () => {}, () => {}], ['Half the dots', () => gfx.setScale(k * 0.71), () => gfx.setScale(k)], ['Without new shadows', ...flag('shadows')], ['Without beams and mist', ...flag('air')], ['Without trees and grass', ...flag('trees')], ['Without the water mirror', ...flag('mirror')], ['Without the land', () => { terrain.land.visible = false; }, () => { terrain.land.visible = true; }]]) { tell('Speed test: ' + label.toLowerCase()); on(); const f = await time(); un(); out.push({ label: label + ': ' + f.toFixed(0), pick() {} }); }
-  testing = false; gfx.fresh(); openMenu($c('bGfx'), [{ label: `Frames a second at ${gfx.info.w} x ${gfx.info.h}`, note: 'A big jump shows what is slow here', pick() {} }, ...out]);
+  if (testing) return; testing = true; closeMenu(); const id = Object.keys(LEVELS).find(q => LEVELS[q] === gfx.level), had = [...gfx.given], out = [], next = () => new Promise(r => requestAnimationFrame(r)), every = gfx.every;
+  gfx.setLevel(id, []); const k = gfx.scale, at = { ...gfx.info };      // the full picture, nothing given up, so two engines can be compared
+  const drawn = async () => { const n = CPU.all; let t; do t = await next(); while (CPU.all === n); return t; };
+  const time = async () => { for (let i = 0; i < 10; i++) await drawn(); const a = []; CPU.n = CPU.sum = 0; let t = await drawn(); for (let i = 0; i < 40; i++) { const n = await drawn(); a.push(n - t); t = n; if (i > 11 && a.reduce((x, y) => x + y, 0) > 3000) break; } a.sort((x, y) => x - y); return 1000 / (a.reduce((x, y) => x + y, 0) / a.length); };
+  const flag = n => [() => { gfx.off[n] = true; }, () => { gfx.off[n] = false; }]; let own = 0, chip = null;
+  for (const [label, on, un] of [['As it is now', () => { if (engine) engine.timing(true); }, () => { own = CPU.sum / Math.max(1, CPU.n); if (engine && engine.clock && engine.clock.frames) { const c = engine.clock; chip = { all: c.all / c.frames, L: Object.entries(c.sum).map(([n, v]) => [n, v / c.frames]).sort((x, y) => y[1] - x[1]) }; } if (engine) engine.timing(false); }], ['Half the dots', () => gfx.setScale(k * 0.71), () => gfx.setScale(k)], ['Without new shadows', ...flag('shadows')], ['Without beams and mist', ...flag('air')], ['Without trees and grass', ...flag('trees')], ['Without the water mirror', ...flag('mirror')], ['Without the land', () => { terrain.land.visible = false; }, () => { terrain.land.visible = true; }]]) { tell('Speed test: ' + label.toLowerCase()); on(); const f = await time(); un(); out.push({ label: label + ': ' + f.toFixed(0), pick() {}, f }); }
+  gfx.setLevel(id, had); testing = false; gfx.fresh(); const mine = engine ? 'gpu' : 'gl', other = engine ? 'gl' : 'gpu'; store.set('speed-' + mine, `${out[0].f.toFixed(0)} at ${at.w} x ${at.h}`); const was = store.get('speed-' + other, '');
+  const extra = [{ label: `The program itself: ${own.toFixed(1)} ms a picture`, note: 'Working out the flight and giving the orders', pick() {} }]; if (chip) extra.push({ label: `The graphics chip: ${chip.all.toFixed(1)} ms a picture`, note: chip.L.map(([n, v]) => n + ' ' + v.toFixed(1)).join(', '), pick() {} });
+  openMenu($c('bGfx'), [{ label: `Frames a second at ${at.w} x ${at.h}`, note: (engine ? 'New engine (WebGPU). ' : 'Old engine (WebGL). ') + (was ? `The other one had ${was}` : 'A big jump shows what is slow here'), pick() {} }, ...out, ...extra]);
 }
 $c('bTime').onclick = e => openMenu(e.currentTarget, [{ label: 'Live', note: 'The real time here: ' + clockAt(), cur: gfx.time === 'live', pick: () => setTime('live') }, ...Object.keys(TIMES).map(id => ({ label: TIMES[id].name, cur: gfx.time === id, pick: () => setTime(id) }))]);
 // live time: the sun stands where it really stands now, at the airport you are at. On the island it follows your own clock, as if it lay in Bangladesh
@@ -1016,13 +1033,15 @@ const FPS = { on: store.get('fps', 'on') === 'on', list: [], at: 0, big: documen
 function countFrame(now) {
   if (!FPS.on) return; const L = FPS.list; L.push(now); while (L.length > 3 && now - L[0] > 1000) L.shift(); if (now - FPS.at < 500 || L.length < 3) return; FPS.at = now; let worst = 0; for (let i = 1; i < L.length; i++) worst = Math.max(worst, L[i] - L[i - 1]); FPS.big.data = Math.round((L.length - 1) * 1000 / (now - L[0])) + ' FPS'; FPS.low.textContent = 'low ' + Math.round(1000 / Math.max(worst, 1));
 }
+const CPU = { n: 0, sum: 0, all: 0 }; let shown = 0;
 function frame(now) {
-  requestAnimationFrame(frame); if (gfx.every > 1 && (odd = !odd)) return; countFrame(now);
-  const raw = Math.max(0, (now - last) / 1000); last = now;
+  requestAnimationFrame(frame); if (engine && engine.full()) return; if (gfx.every > 1 && (odd = !odd)) return; countFrame(now);
+  const raw = Math.max(0, (now - last) / 1000), t0 = performance.now(); last = now;
   if (sim.manual || !raw) return;
   if (!testing && !paused) gfx.pace(raw); let dt = Math.min(raw, 0.1);
   beat += (dt - beat) * 0.1; owed += dt - beat; const pay = clamp(owed * 0.08, -0.0015, 0.0015); owed -= pay; if (Math.abs(owed) > 0.08) { owed = 0; beat = dt; } dt = beat + pay;
-  if (paused && net.peers.size) showSheet(true); if (!going && !paused) { advance(dt); globe.step(dt); } else hudT -= dt; simT += dt * 1000; net.tick(simT - left * 1000); draw(paused ? 0 : dt);
+  if (paused && net.peers.size) showSheet(true); if (!going && !paused) { advance(dt); globe.step(dt); } else hudT -= dt; simT += dt * 1000; net.tick(simT - left * 1000); draw(paused ? 0 : dt); CPU.sum += performance.now() - t0; CPU.n++; CPU.all++;
+  if (engine && ++shown < 400) { if (engine.errs.length > 12) { store.set('engine', ''); store.set('engine-try', ''); store.set('engine-why', engine.errs[0].slice(0, 300)); store.set('engine-tell', '1'); location.reload(); } else if (shown === 150) store.set('engine-try', ''); }
 }
 
 // keep the flight going if the page is updated while someone is flying
@@ -1032,4 +1051,5 @@ say('Rolling out the plane'); await Promise.race([me.ready, new Promise(r => set
 try { say('Warming up'); await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 6000))]); } catch (e) { /* it compiles on first use instead */ }
 if ('serviceWorker' in navigator && /(\.github\.io|^localhost)$/.test(location.hostname) && !/nosw/.test(location.search) && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});      // keeps the game on the device
 const boot = saved => { const go = /[?&]now\b/.test(location.search) || !!(saved && saved.p); if (saved && PLANES[saved.plane] && saved.plane !== P.id) { P = PLANES[saved.plane]; scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); } makeCockpit(); start(go ? false : 'stand', saved); window.__sim = sim; if (!go) { home1.show(); lastTrip().catch(() => {}); } draw(0.016); $('loading').remove(); last = performance.now(); requestAnimationFrame(frame); const back = go ? store.get('place', '') : ''; if (back && !inClaude) openBook().then(b => b.code(back)).then(p => p && visit(p, false, true), () => {}); };
+if (engineSaid || store.get('engine-tell', '')) { store.set('engine-tell', ''); setTimeout(() => tell('The new engine had a problem, so the old one is back. The Graphics menu says why', 7), 2500); }
 if (hot && hot.ready) hot.ready(d => boot(d || {})); else boot((hot && hot.data) || {});
