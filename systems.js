@@ -1,5 +1,5 @@
 // What the switches do: power, lights, engines and the autopilot. The cockpit shows it, the plane obeys it.
-const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 // first match wins: [what it is, what to look for in the switch's own name]
 const WHAT = [
   ['breaker', /circuit-breakers|xfr|jettison|oxy|hydraul|bleed|contact\/engine|cdu\/display|_Cover|obogs/i],
@@ -54,10 +54,32 @@ export function makeSystems({ s, inp, set, plane, att, KT, FT }) {
   };
   sys.power = () => sys.battery || (sys.gen && sys.run > 0.4);
   sys.text = () => (ap.on ? ['AP', ap.loc === 'on' ? 'LOC' : ap.nav ? 'NAV' : ap.hdg ? 'HDG ' + String(Math.round(ap.tHdg)).padStart(3, '0') : 'ROLL', ap.gs === 'on' ? 'G/S' : ap.vnav ? 'VNAV' : ap.vs ? 'V/S ' + ap.tVs : ap.alt ? 'ALT ' + ap.tAlt : 'PITCH', ap.gs === 'on' || ap.vnav ? 'SPD' : ap.spd ? 'SPD ' + ap.tSpd : ''].join('  ') : '');
-  sys.tick = dt => { sys.run += (sys.wantRun() - sys.run) * (1 - Math.exp(-dt * (sys.wantRun() > sys.run ? 0.55 : 0.8))); if (Math.abs(sys.run - 1) < 0.004) sys.run = 1; s.run = sys.run; };
+  // ---- starting ----
+  // An engine is no light switch. The starter turns it until it breathes by itself (r = 0.2 of its idle speed), then the fuel is lit: a puff of
+  // smoke, and it climbs to idle by its own strength. Big planes start one engine after the other. Until an engine is up it gives no push and
+  // does not listen to the lever. In flight the wind turns it already, so that goes much faster.
+  // r: speed, 1 = idle or more. lit: burning. cold: how cold it was at the light-up (smoke). up: gives push. cue: +1 at every start, for the sound
+  const E = sys.eng = [0, 1].map(() => ({ r: 1, lit: 1, cold: 0, up: 1, on: 1, wait: 0 })), HOW = { airliner: [5.2, 9.5, 0.30], fighter: [3.6, 7.5, 0.34], prop: [1.5, 1.1, 1.3] }, LIT = 0.2; sys.cue = 0; sys.say = null; let told = ''; s.eng = E;
+  const two = () => (plane().engines > 1 ? 2 : 1), wants = i => (sys.dry ? 0 : plane().kind === 'prop' ? (sys.mags > 0 && sys.mixture > 0.12 ? 1 : 0) : i ? (sys.cutR ? 0 : 1) : sys.cutL ? 0 : 1), one1 = i => (two() < 2 ? 'engine' : (i ? 'right ' : 'left ') + (plane().engines > 2 ? 'engines' : 'engine'));
+  sys.tick = dt => {
+    const P = plane(), n = two(), prop = P.kind === 'prop', [crank, climb, stop] = HOW[P.kind] || HOW.fighter, air = !s.wheelsDown && s.ias > 35, first = P.id === 'b77w' || P.kind === 'fighter' ? 1 : 0; let run = 0, push = 0, fire = 0;
+    for (let i = 0; i < n; i++) {
+      const e = E[i], o = E[1 - i], w = wants(i);
+      if (w && !e.on) { e.wait = !air && n > 1 && i !== first && wants(1 - i) && (!E[first].on || E[first].r < 0.92) ? 1 : 0; if (!e.wait) { e.on = 1; e.cold = clamp(1.2 - e.r * 6, 0, 1); sys.cue++; if (!air && told !== 'go' + i) { sys.say = 'Starting the ' + one1(i); told = 'go' + i; } } }
+      if (!w && e.on) { e.on = e.lit = 0; told = ''; }
+      if (e.on && e.r < 1) {
+        if (e.r < LIT) e.r += dt * LIT / (air ? 0.8 : crank) * (prop ? 0.55 + 0.9 * Math.abs(Math.sin(s.t * 13)) : 1.45 - 0.9 * e.r / LIT); else { e.lit = 1; const x = (e.r - LIT) / (1 - LIT); e.r += dt * (1 - LIT) / (air ? Math.min(climb, 4.2) : climb) * (0.42 + 1.25 * Math.sin(Math.PI * Math.min(0.94, x))); }
+        if (e.r >= 1) { e.r = 1; if (!air && told) { const all = n < 2 || o.r >= 1 || !wants(1 - i); if (all) { sys.say = (n > 1 && o.r >= 1 ? 'All engines are' : 'The ' + one1(i) + (P.engines > 2 ? ' are' : ' is')) + ' running' + (inp.brake ? '. Let the parking brake go when you want to roll' : ''); told = ''; } } }
+      } else if (!e.on) { e.r -= dt * (e.r * stop + 0.012); if (e.r < 0.004) e.r = 0; }
+      e.up = smooth(0.72, 1, e.r); run += e.r / n; push += e.up / n; fire = Math.max(fire, e.up);
+    }
+    sys.run = run > 0.9995 ? 1 : run; s.run = sys.run; s.push = push > 0.9995 ? 1 : push; s.fire = fire > 0.9995 ? 1 : fire;
+  };
+  const still = v => { for (const e of E) Object.assign(e, { r: v, lit: v, on: v, up: v, cold: 0, wait: 0 }); sys.run = s.run = s.push = s.fire = v; sys.say = null; told = ''; };
   // cold: parked with the engines off
-  sys.fresh = cold => { const c = cold ? 1 : 0; Object.assign(sys, { battery: 1, gen: 1, avionics: 1, mixture: 1, mags: c ? 0 : 3, cutL: c, cutR: c, run: 1 - c, winL: 0, winR: 0, doorL: 0, doorR: 0 }); Object.assign(L, { nav: 1, beacon: 1 - c, strobe: 1 - c, land: 0, taxi: 0, logo: 1 }); s.run = sys.run; ap.on = false; ap.nav = ap.vnav = ap.loc = ap.app = ap.gs = ap.vs = false; ap.hdg = ap.alt = ap.spd = true; };
+  sys.fresh = cold => { const c = cold ? 1 : 0; Object.assign(sys, { battery: 1, gen: 1, avionics: 1, mixture: 1, mags: c ? 0 : 3, cutL: c, cutR: c, run: 1 - c, winL: 0, winR: 0, doorL: 0, doorR: 0 }); Object.assign(L, { nav: 1, beacon: 1 - c, strobe: 1 - c, land: 0, taxi: 0, logo: 1 }); still(1 - c); ap.on = false; ap.nav = ap.vnav = ap.loc = ap.app = ap.gs = ap.vs = false; ap.hdg = ap.alt = ap.spd = true; };
   // all engines at once, for the button outside the cockpit
-  sys.engines = v => { if (v) { sys.write('start', 1, {}); L.beacon = 1; return 'Starting the engine' + (plane().engines > 1 ? 's' : ''); } if (plane().kind === 'prop') sys.mags = 0; else sys.cutL = sys.cutR = 1; return 'Engine' + (plane().engines > 1 ? 's' : '') + ' off'; };
+  // nobody starts an engine with the lever forward and the wheels free: standing still, the lever comes back and the parking brake goes on
+  sys.engines = v => { if (v) { if (s.wheelsDown && Math.hypot(s.v[0], s.v[2]) < 2) { set.throttle(0); if (!inp.brake) set.brake(1); } sys.write('start', 1, {}); L.beacon = 1; return null; } if (plane().kind === 'prop') sys.mags = 0; else sys.cutL = sys.cutR = 1; return 'Engine' + (plane().engines > 1 ? 's' : '') + ' off'; };
   return sys;
 }

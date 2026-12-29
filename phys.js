@@ -80,7 +80,7 @@ export function attitude(s) {
 
 // Total engine push in newtons.
 function thrust(P, s, V, mach, sigma) {
-  const run = s.run ?? 1; if (run < 1) { const keep = s.run; s.run = 1; const f = thrust(P, { ...s, run: 1 }, V, mach, sigma) * keep; s.run = keep; if (keep < 0.9) s.burner = 0; return f; }      // an engine that is starting or stopping
+  const up = s.push ?? s.run ?? 1; if (up < 1) { const f = thrust(P, { ...s, run: 1, push: 1 }, V, mach, sigma) * up; if (up < 0.9) s.burner = 0; return f; }      // an engine that is starting or stopping
   const t = s.thr; if (s.rev > 0) return lerp(thrust(P, { ...s, rev: 0 }, V, mach, sigma), -P.reverse * P.thrust * sigma, s.rev);
   if (P.kind === 'prop') return t * Math.min(P.staticThrust, P.power * P.propEff / Math.max(V, 1)) * sigma;
   if (P.kind === 'airliner') return (P.idle + (1 - P.idle) * t) * P.thrust * sigma ** 0.7 * Math.max(0.4, 1 - 0.9 * mach + 0.4 * mach * mach);
@@ -111,7 +111,7 @@ export function step(s, inp, dt, env) {
   s.airT = onGround ? Math.max(0, s.airT - dt * 2) : Math.min(1, s.airT + dt / 1.5);
 
   // ---- things that take time to move: engine, flaps, wheels, spoilers ----
-  s.thr = approach(s.thr, clamp(inp.throttle, 0, 1), dt * P.spool);
+  s.thr = approach(s.thr, clamp(inp.throttle, 0, 1) * (s.fire ?? 1), dt * P.spool);      // an engine that is not up yet does not listen to the lever
   const gearWant = P.fixedGear || onGround ? 1 : s.belly ? s.gear : inp.gear ? 1 : 0;
   // reverse thrust: doors behind the fan turn the air forwards. Only on the ground, with the levers at idle
   // and only while it rolls fast: at taxi speed the engines go back to idle and the doors close, so it can slow a plane down but never push it backwards
@@ -159,7 +159,7 @@ export function step(s, inp, dt, env) {
     s.chute = want && !s.chuteCut ? approach(s.chute, 1, dt * 0.85) : 0;
     if (s.chute > 0 && V > 0.5) { const D = qd * C.CdA * smooth(0.35, 1, s.chute) / V, r = C.at, x = -vb[0] * D, y = -vb[1] * D, z = -vb[2] * D; Fb[0] += x; Fb[1] += y; Fb[2] += z; chX = r[1] * z - r[2] * y; chY = r[2] * x - r[0] * z; }
   }
-  Fb[2] -= thrust(P, s, Math.max(-vb[2], 0), mach, A.sigma) * (1 - 0.85 * H[3]);
+  const pull = thrust(P, s, Math.max(-vb[2], 0), mach, A.sigma); Fb[2] -= pull * (1 - 0.85 * H[3]);
 
   // ---- what the controls ask for ----
   const pr = -s.w[2], qr = s.w[0], rr = -s.w[1];        // roll right, pitch up, yaw right
@@ -283,6 +283,7 @@ export function step(s, inp, dt, env) {
 
   // ---- move ----
   s.v[0] += F[0] / m * dt; s.v[1] += F[1] / m * dt; s.v[2] += F[2] / m * dt;
+  if (brake > 0.9 && down > 1 && pull < 2.6 * m && Math.hypot(s.v[0], s.v[2]) < 0.05) { s.v[0] *= 0.1; s.v[2] *= 0.1; }      // locked wheels stick to the ground: with the brake on, an engine at idle does not move it a hair
   s.p[0] += s.v[0] * dt; s.p[1] += s.v[1] * dt; s.p[2] += s.v[2] * dt;
 
   const w = s.w, Iw = [P.Ix * w[0], P.Iy * w[1], P.Iz * w[2]], gy = cross(w, Iw);

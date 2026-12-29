@@ -6,6 +6,8 @@ import { G, HEIGHT_GLSL, pic } from './terrain.js';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 // where each engine blows out: right, up, back, radius (metres from the plane's centre)
+// how much smoke each one coughs when it lights up cold
+const SMOKY = { b77w: 1, a388: 0.85, a359: 0.35, c172: 0.8, f16: 1, f22: 0.45, f35: 0.55, b2: 0.7 };
 export const JETS = {
   b2: [[-5.35, 0.75, 4.6, 0.8], [5.35, 0.75, 4.6, 0.8]],
   f35: [[0, 0.19, 3.95, 0.62]], f16: [[0, 0.19, 5.3, 0.42]], f22: [[-0.64, 0.03, 5.6, 0.36], [0.64, 0.03, 5.6, 0.36]],
@@ -168,7 +170,10 @@ export async function makeFx(gfx) {
         puff({ x, y: y + 0.25, z, vx: wx * v0 + s.v[0] * 0.05 + rs() * 3, vy: 0.4 + rnd() * (0.9 + 2.6 * pw), vz: wz * v0 + s.v[2] * 0.05 + rs() * 3, s: (0.5 + rnd() * 0.6) * big, gr: (3.2 + rnd() * 3.4) * big, life: 1.6 + rnd() * 2.2, c: k, a: amt * (0.55 + 0.45 * pw), up: 0.5, drag: 0.85 });
         if (!hard && wet < 0.3 && rnd() < 0.35 * pw) puff({ x, y: y + 0.1, z, vx: wx * v0 * 1.2 + rs() * 5, vy: 3 + rnd() * 6, vz: wz * v0 * 1.2 + rs() * 5, s: 0.045 + rnd() * 0.05, gr: 0.01, life: 0.9 + rnd() * 0.7, c: rnd() < 0.5 ? [0.16, 0.12, 0.07] : [0.24, 0.24, 0.09], a: 0.95, up: -9, drag: 0.5 }); }
       // starting up: a grey breath out of the tailpipe as the fuel lights
-      const lit = run > 0.10 && run < 0.62 && run > (R.wasRun ?? run); if (lit && !prop && rnd() < dt * 26) { const j = R.jets[Math.floor(rnd() * R.jets.length)], a = j && toW(q, p, [j[0], j[1], j[2] + 0.5]); if (a) puff({ x: a[0], y: a[1], z: a[2], vx: wx * 9 + rs(), vy: wy * 9 + 0.4, vz: wz * 9 + rs(), s: j[3] * 0.7, gr: 1.6 * big, life: 1.7, c: [0.62, 0.63, 0.66], a: 0.22 * (1 - run), up: 0.5, drag: 1.1 }); } if (lit && prop && rnd() < dt * 14) { const a = toW(q, p, [0.35, -0.5, -PL.length * 0.3]); puff({ x: a[0], y: a[1], z: a[2], vx: wx * 3, vy: 0.3, vz: wz * 3, s: 0.16, gr: 0.9, life: 1.1, c: [0.55, 0.56, 0.6], a: 0.25, drag: 1.4 }); } R.wasRun = run; }
+      // Fuel that is sprayed in before it burns comes out as a pale mist, then a short grey cough, then it runs clean. Some engines smoke more than others, a warm one hardly at all
+      if (visible && s.eng) s.eng.forEach((e, i) => { if (!e.on || !e.cold || e.r >= 0.62 || e.r < 0.17) return; const r = (e.r - 0.17) / 0.45, m = SMOKY[PL.id] ?? 0.6, k = m * (0.25 + 0.75 * e.cold) * (r < 0.10 ? r * 10 : Math.pow(1 - r, 1.6)), pale = r < 0.22, S = R.jets.filter(j => R.jets.length < 2 || (i ? j[0] > 0 : j[0] < 0));
+        if (prop) { if (i || rnd() > dt * 60 * k) return; const a = toW(q, p, [0.36, -0.62, -PL.length * 0.29]); puff({ x: a[0], y: a[1], z: a[2], vx: wx * 5 + rs() * 0.6, vy: -0.2 + rnd() * 0.5, vz: wz * 5 + rs() * 0.6, s: 0.14, gr: 1.1, life: 1.3 + rnd(), c: [0.58, 0.60, 0.66], a: 0.42 * k + 0.08, up: 0.35, drag: 1.5 }); return; }
+        for (const j of S) { if (rnd() > dt * (9 + 17 * k)) continue; const a = toW(q, p, [j[0] + rs() * j[3] * 0.4, j[1] + rs() * j[3] * 0.4, j[2] + 0.4]), v = 8 + 22 * r + 5 * rnd(), g = pale ? 0.86 : 0.50 + 0.12 * rnd(); puff({ x: a[0], y: a[1], z: a[2], vx: wx * v + rs() * 0.7, vy: wy * v + 0.3 + rnd() * 0.5, vz: wz * v + rs() * 0.7, s: j[3] * (0.45 + 0.5 * rnd()), gr: (1.0 + 1.3 * rnd()) * big, life: 1.8 + rnd() * 2.6, c: [g, g * 1.01, g * 1.04], a: 0.05 + 0.17 * k, up: 0.42, drag: 0.55 + 0.4 * rnd() }); } }); }
     // vapour: damp air turns to cloud where the wing pulls hard, and near the speed of sound
     const air = Math.exp(-Math.max(0, p.y) / 5200) * (wet > 0.5 ? 1.35 : 1), qn = clamp(sp / 140, 0, 1.2), lift = clamp((s.g - 3.4) / 4.2, 0, 1) * qn * air, ma = s.mach || 0, damp = smooth(0.46, 0.80, air), near = smooth(0.945, 0.985, ma) * (1 - smooth(1.015, 1.07, ma)); R.breath = (R.breath || 0) + dt;
     // it comes and goes as the plane flies through damper and drier air

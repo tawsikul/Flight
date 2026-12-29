@@ -229,10 +229,11 @@ export function createView(canvas, context) {
   const up = pass(`uniform sampler2D t;uniform vec2 px;uniform float k;void main(){vec3 c=texture2D(t,vUv).rgb*4.;c+=(texture2D(t,vUv+px*vec2(1.,0.)).rgb+texture2D(t,vUv-px*vec2(1.,0.)).rgb+texture2D(t,vUv+px*vec2(0.,1.)).rgb+texture2D(t,vUv-px*vec2(0.,1.)).rgb)*2.;c+=texture2D(t,vUv+px).rgb+texture2D(t,vUv-px).rgb+texture2D(t,vUv+px*vec2(1.,-1.)).rgb+texture2D(t,vUv-px*vec2(1.,-1.)).rgb;gl_FragColor=vec4(c/16.*k,1.);}`, { t: { value: null }, px: { value: new THREE.Vector2() }, k: { value: 0.85 } });
   up.blending = THREE.AdditiveBlending; up.transparent = true;
   // hot air behind up to four engines, seen from the camera. A: nozzle and its radius. D: which way it blows, and how strongly. L: length, where it starts, speed
+  const gee = { value: new THREE.Vector4() };      // what the pilot's body does to the picture: [colours fade, the view narrows, red, -]
   const v4 = () => [0, 1, 2, 3].map(() => new THREE.Vector4()), heat = { A: v4(), D: v4(), L: v4(), on: { value: 0 }, tv: { value: new THREE.Vector2(1, 1) } };
   const vSeat = { value: new THREE.Matrix4() }, vNF = { value: new THREE.Vector2(1, 1000) }, vRay = { value: new THREE.Matrix4() }, tD = { value: null }, FOG = { ao: { value: 0 }, tA: { value: null }, sa: { value: new THREE.Vector2(1, 1) }, tV: { value: null }, sz: { value: new THREE.Vector2(1, 1) }, sc: { value: new THREE.Color() }, ac: { value: new THREE.Color() } };
   const makeFilm = fog => pass(`${fog ? '\n#define AIR' : ''}
-uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],hD[4],hL[4];uniform vec2 nf,tv;
+uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;uniform vec4 hA[4],hD[4],hL[4];uniform vec2 nf,tv;
     #ifdef AIR
     uniform mat4 seat;${WATER}
     uniform highp sampler2D tD,tA,tV;uniform mat4 ray;uniform float ao;uniform vec2 sa,sz;uniform vec3 sc,ac;
@@ -271,8 +272,11 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
       c=mix(c*vec3(.975,.995,1.035),c*vec3(1.03,1.004,.965),smoothstep(.15,.75,l));                     // cool shade, warm light
       c=mix(c,c*c*(3.-2.*c),.12);
       c=mix(12.92*c,1.055*pow(max(c,vec3(.0031308)),vec3(1./2.4))-.055,step(.0031308,c));
+      // Heavy: blood leaves the eyes. First the colours go, then the edges, last a small round window is left. Pushed the other way, blood fills them and all goes red
+      if(gee.x+gee.y+gee.z>.002){float lg=dot(c,vec3(.30,.59,.11)),re=length((vUv-.5)*vec2(min(asp,1.9),1.))*1.55+(n2(vUv*5.+time*.35)-.5)*.10*gee.y;c=mix(c,vec3(lg)*mix(1.,.86,gee.x),gee.x*.94);
+        float in0=mix(1.75,.30,gee.y),in1=in0+mix(.70,.42,gee.y);c*=1.-smoothstep(in0,in1,re)*min(1.,gee.y*1.6)*.985;c=mix(c,vec3(lg*1.05+.10,lg*.20+.012,lg*.13+.008),gee.z*(.45+.45*min(1.,re)));}
       c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;gl_FragColor=vec4(c,1.);}`,
-    { t: { value: null }, b: { value: null }, ex: { value: 1 }, bl: { value: 0.09 }, time: U.uTime, wh: { value: 1 }, asp: { value: 1 }, hA: { value: heat.A }, hD: { value: heat.D }, hL: { value: heat.L }, heatOn: heat.on, tv: heat.tv, tD, nf: vNF, ray: vRay, seat: vSeat, drop, blow, ...FOG }), film0 = makeFilm(false), film1 = makeFilm(true);
+    { gee, t: { value: null }, b: { value: null }, ex: { value: 1 }, bl: { value: 0.09 }, time: U.uTime, wh: { value: 1 }, asp: { value: 1 }, hA: { value: heat.A }, hD: { value: heat.D }, hL: { value: heat.L }, heatOn: heat.on, tv: heat.tv, tD, nf: vNF, ray: vRay, seat: vSeat, drop, blow, ...FOG }), film0 = makeFilm(false), film1 = makeFilm(true);
 
   // find edges by brightness and blend along them (after Timothy Lottes' FXAA idea)
   const edge = pass(`uniform sampler2D t;uniform vec2 px;uniform float k;float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
@@ -411,5 +415,5 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
     if (f < goal * 1.08 && !given.length && scale < top - 0.01) { if (++good > 3) { good = 0; climb = { f, scale }; setScale(Math.min(top, scale + 0.06)); } return; } good = 0;
     if (given.length && (f < goal * 1.08 || lock) && ++calm > 14) { calm = 0; const i = given[given.length - 1]; climb = { i, f }; given = given.slice(0, -1); apply(); warm = 1; }
   }
-  return { get every() { return every; }, get tick() { return tick; }, renderer, scene, suns, NOISE, HGT, setTime, setSun, sunAt, setLevel, size, render, pace, heat, get level() { return level; }, get time() { return time; }, get exposure() { return exposure; }, get scale() { return scale; }, get info() { return { w: W, h: H, fps: Math.round(1 / frame) }; }, setScale, fresh, off, LEVELS, get given() { return given; }, get rest() { return rest; }, set onTune(f) { onTune = f; }, setSky, fogC, drop, blow, get wetFilm() { return vols.length > 0; } };
+  return { get every() { return every; }, get tick() { return tick; }, renderer, scene, suns, NOISE, HGT, setTime, setSun, sunAt, setLevel, size, render, pace, heat, gee, get level() { return level; }, get time() { return time; }, get exposure() { return exposure; }, get scale() { return scale; }, get info() { return { w: W, h: H, fps: Math.round(1 / frame) }; }, setScale, fresh, off, LEVELS, get given() { return given; }, get rest() { return rest; }, set onTune(f) { onTune = f; }, setSky, fogC, drop, blow, get wetFilm() { return vols.length > 0; } };
 }
