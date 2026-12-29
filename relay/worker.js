@@ -15,9 +15,20 @@ async function weather(url, origin) {
   return new Response(JSON.stringify(L.slice(0, 80).map(q => ({ id: q.icaoId, lat: q.lat, lon: q.lon, t: q.obsTime, dir: q.wdir, spd: q.wspd, gst: q.wgst, vis: q.visib, temp: q.temp, wx: q.wxString, clouds: (q.clouds || []).map(c => c.cover) }))), { headers: head });
 }
 
+// A typed radio message, spoken. POST the words as plain text, v = whose voice (0 to 11). The answer is an mp3; the game puts the radio sound on it.
+async function say(request, env, url) {
+  const origin = request.headers.get('Origin'), head = { vary: 'Origin', 'cache-control': 'no-store' }; if (!home(origin)) return new Response('Only the game can ask', { status: 403, headers: head }); head['access-control-allow-origin'] = origin;
+  if (request.method !== 'POST') return new Response('Send the words with POST', { status: 405, headers: head });
+  const t = (await request.text()).slice(0, 400).replace(/[^\p{L}\p{M}\p{N} .,!?'":;()&+%-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 140), v = Math.abs(Math.floor(+url.searchParams.get('v') || 0)) % SPEAKERS.length; if (!t) return new Response('Nothing to say', { status: 400, headers: head });
+  const sound = await env.SKY.getByName('voice', { locationHint: 'apac' }).voice(v, t); return sound ? new Response(sound, { headers: { ...head, 'content-type': 'audio/mpeg' } }) : new Response('No voice right now', { status: 503, headers: head });
+}
+// Two voice models on Workers AI: first the good one with twelve speakers, and when today's share of that is used up, a simpler one.
+// Letters a day, chosen so that both together stay under the free 10,000 neurons.
+const SPEAKERS = ['arcas', 'orion', 'zeus', 'perseus', 'helios', 'angus', 'orpheus', 'athena', 'luna', 'stella', 'asteria', 'hera'], GOOD_A_DAY = 5000, ALL_A_DAY = 60000;
+
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url); if (url.pathname === '/wx') return weather(url, request.headers.get('Origin'));
+    const url = new URL(request.url); if (url.pathname === '/wx') return weather(url, request.headers.get('Origin')); if (url.pathname === '/say') return say(request, env, url);
     const room = /^\/room\/(flightsim-[0-9a-f]{24})$/.exec(url.pathname);
     if (!room) return new Response('Flight relay is running', { headers: { 'content-type': 'text/plain' } });
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('This address is for the game', { status: 426 });
@@ -38,4 +49,14 @@ export class Sky extends DurableObject {
   }
   webSocketClose(ws) { try { ws.close(); } catch (e) { /* already closed */ } }
   webSocketError() {}
+  // One object, called 'voice', reads the typed messages out. The same words in the same voice are made once, so a room full of friends costs one reading.
+  voice(v, t) {
+    const L = (this.said ??= new Map()), k = v + '|' + t; if (!L.has(k)) { L.set(k, this.read(v, t).then(b => { if (!b) L.delete(k); return b; })); if (L.size > 24) L.delete(L.keys().next().value); } return L.get(k);
+  }
+  async read(v, t) {
+    const day = new Date().toISOString().slice(0, 10), q = await this.ctx.storage.get('letters'), used = (q && q[0] === day ? q[1] : 0) + t.length; await this.ctx.storage.put('letters', [day, used]);
+    if (used <= GOOD_A_DAY) try { const r = await this.env.AI.run('@cf/deepgram/aura-1', { text: t, speaker: SPEAKERS[v], encoding: 'mp3' }, { returnRawResponse: true }), b = r.ok ? await r.arrayBuffer() : null; if (b && b.byteLength) return b; } catch (e) { console.log('first voice: ' + e.message); }
+    if (used <= ALL_A_DAY) try { const r = await this.env.AI.run('@cf/myshell-ai/melotts', { prompt: t, lang: 'en' }); if (r && r.audio) return Uint8Array.from(atob(r.audio), c => c.charCodeAt(0)).buffer; } catch (e) { console.log('second voice: ' + e.message); }
+    return null;
+  }
 }

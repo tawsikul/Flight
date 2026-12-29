@@ -5,6 +5,7 @@ import { makeEarth, X_, Y_, latOf, lonOf, metres } from './earth.js';
 import { findTerminal, terminalGates } from './terminal.js';
 import { AIRPORTS, PAVED, swap, DEG } from './world.js';
 import { U, mod, SOFT } from './gfx.js';
+import { SURF, SURF_GLSL, LAYER } from './surf.js';
 import { G } from './terrain.js';
 import { findStands } from './stands.js';
 import { tarmac, paint, runwayPicture, lampSkin, lampSet, PATCH } from './scenery.js';
@@ -153,10 +154,28 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
 
   // ---------- houses ----------
   const blocks = new Map(), wall = mod(new THREE.MeshLambertMaterial({ vertexColors: true }), 'blocks', sh => {
-    SOFT(sh); Object.assign(sh.uniforms, G); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=uv;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;uniform vec3 uSunE;uniform sampler2D uDetail;uniform float uWet,uSnow;float gWin;').replace('#include <map_fragment>', '').replace('#include <color_fragment>', `vec3 wp=cameraPosition+vRel;float dist=length(vRel),roof=step(.5,vColor.a);vec3 c=pow(vColor.rgb,vec3(2.2));gWin=0.;vec3 dt=texture2D(uDetail,roof>.5?wp.xz/9.:vec2(vW.x/11.,vW.y/9.)).rgb;c*=.80+.40*mix(.5,dt.r,1.-smoothstep(200.,900.,dist));
-      if(roof<.5){vec2 q=vW/vec2(3.1,3.2),f=abs(fract(q)-.5);float k=1.-smoothstep(180.,900.,dist);vec2 aa=fwidth(q)+.001;float w=(1.-smoothstep(.27-aa.x*.5,.27+aa.x*.5,f.x))*(1.-smoothstep(.25-aa.y*.5,.25+aa.y*.5,f.y));float on=step(.18,fract(sin(dot(floor(q),vec2(12.9,78.2)))*43758.5));w*=on;gWin=mix(.24,w,k);c=mix(c,vec3(.045,.06,.075),gWin*.82);c*=mix(.62,1.,smoothstep(0.,2.6,vW.y));}
-      else c=mix(c,vec3(.78,.82,.88),uSnow*.9);diffuseColor=vec4(c,1.);`).replace('#include <emissivemap_fragment>', 'float nightK=1.-smoothstep(.0,1.6,dot(uSunE,vec3(.33)));{vec2 id=floor(vW/vec2(3.1,3.2));float r=fract(sin(dot(id,vec2(39.3,11.1))+floor(vColor.r*97.)*7.)*43758.5);totalEmissiveRadiance+=vec3(1.,.70,.38)*nightK*gWin*step(.55,mix(r,.62,smoothstep(500.,900.,length(vRel))))*.30;}'); });
+    SOFT(sh); Object.assign(sh.uniforms, G); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;varying vec3 vWN0;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=uv;vWN0=normal;');
+    // Every house has a wall of its own (plaster, brick, concrete or sheets), windows of its own size with frames, sills, curtains and now and then a
+    // balcony, and in some streets shops on the ground floor. Nothing of that is built: it is worked out from the metres along the wall and up it
+    Object.assign(sh.uniforms, SURF); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec2 vW;varying vec3 vWN0;uniform vec3 uSunE;uniform sampler2D uDetail;uniform float uWet,uSnow;float gWin,gGls,gShop,gNear;vec2 gId;float h1(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}` + SURF_GLSL).replace('#include <map_fragment>', '').replace('#include <color_fragment>', `vec3 wp=cameraPosition+vRel;float dist=length(vRel),roof=step(.5,vColor.a);vec3 c=pow(vColor.rgb,vec3(2.2));gWin=gGls=gShop=0.;vec3 dt=texture2D(uDetail,roof>.5?wp.xz/9.:vec2(vW.x/11.,vW.y/9.)).rgb;c*=.80+.40*mix(.5,dt.r,1.-smoothstep(200.,900.,dist));
+      float hid=h1(floor(vColor.rg*251.)),hi2=h1(floor(vColor.gb*251.)+7.);gNear=1.-smoothstep(150.,330.,dist);sfC=vec3(1.);sfR=1.;sfB=vec2(0.);sfX=vec3(1.,0.,0.);sfY=vec3(0.,1.,0.);
+      if(gNear>.01){if(roof>.5)surf(hid<.5?${LAYER.roof}.:${LAYER.conc}.,0.,vec3(wp.x,0.,wp.z),vec3(0.,1.,0.));else surf(hid<.46?${LAYER.plaster}.:hid<.64?${LAYER.brick}.:hid<.86?${LAYER.conc}.:${LAYER.panel}.,0.,vec3(vW,0.),vec3(0.,0.,1.));c*=mix(vec3(1.),sfC,gNear);if(roof<.5&&hid>.46&&hid<.64)c=mix(c,c*vec3(1.16,.86,.72),gNear);}
+      if(roof<.5){float wd=mix(2.5,3.9,hi2);vec2 q=vW/vec2(wd,3.2);gId=floor(q);vec2 g=fract(q)-.5,f=abs(g),aa=fwidth(q)+.0008;float k=1.-smoothstep(180.,900.,dist),r=h1(gId+hid*31.),r2=h1(gId*1.7+hid*11.);vec2 hs=vec2(mix(.20,.36,h1(vec2(hid,3.))),mix(.21,.30,h1(vec2(hid,5.))));
+       bool shop=hi2>.42&&vW.y<3.15&&vW.y>0.;float on=step(.14,r);if(shop){hs=vec2(.45,.40);on=1.;}
+       float w=(1.-smoothstep(hs.x-aa.x*.5,hs.x+aa.x*.5,f.x))*(1.-smoothstep(hs.y-aa.y*.5,hs.y+aa.y*.5,f.y))*on;gWin=mix(.24,w,k);
+       float fw=min((hs.x-f.x)*wd,(hs.y-f.y)*3.2);float ln=gNear*w;vec3 pane=vec3(.035,.05,.062);float curt=step(.45,r2)*smoothstep(-.02,.02,(r2-.45)*1.1-(.5+g.y/hs.y*-.5)*.55);pane=mix(pane,vec3(.30,.28,.25)*(.6+.5*h1(gId+3.)),curt*.55);
+       if(shop){float ky=vW.y;bool shut=r>.55;vec3 sc=r2<.2?vec3(.05,.17,.11):r2<.4?vec3(.06,.13,.27):r2<.6?vec3(.27,.28,.28):r2<.75?vec3(.29,.06,.045):r2<.9?vec3(.40,.25,.06):vec3(.08,.21,.23);if(ky>2.45){pane=mix(vec3(.42),sc,.80)*1.15;gGls=0.;}else if(shut){float s=fract(ky/.095);pane=mix(vec3(.24,.255,.26),sc*.7,step(.4,h1(gId+5.))*.75)*(.70+.45*s);}else{gGls=1.;gShop=1.;pane=vec3(.05,.055,.06);}}else gGls=1.;
+       float fr=(1.-smoothstep(.055,.075,fw))+(shop?0.:1.-smoothstep(.02,.03,abs(g.x)*wd));vec3 fc=hid<.5?vec3(.62):hid<.8?vec3(.20,.13,.08):vec3(.10,.11,.12);if(!shop||pane.r<.06){pane=mix(pane,fc,clamp(fr,0.,1.)*gNear);gGls*=1.-clamp(fr,0.,1.)*gNear;}
+       float sh=smoothstep(hs.y-.10,hs.y,g.y)*.6*gNear;pane*=1.-sh;                                       // the shade of the wall above, on the glass
+       c=mix(c,pane,gWin*mix(.82,1.,gNear));gGls*=gWin*mix(.7,1.,gNear);
+       if(!shop&&gNear>.01){float sl=step(f.x,hs.x+.03)*on;float d1=(-g.y-hs.y)*3.2;c=mix(c,vec3(.50,.49,.46),gNear*sl*smoothstep(.0,.01,d1)*(1.-smoothstep(.07,.08,d1)));c*=1.-gNear*sl*.35*smoothstep(.08,.09,d1)*(1.-smoothstep(.09,.30,d1));
+        if(hid>.30&&hid<.62&&vW.y>3.2&&h1(vec2(gId.x,hid*9.))>.52){float by=(g.y+.5)*3.2;float sb=1.-smoothstep(.16,.17,by);c=mix(c,vec3(.44,.43,.40),sb*gNear);if(by>.17&&by<1.15&&f.x<.47){float bar=max(1.-smoothstep(.012,.022,abs(fract(vW.x/.13)-.5)*.13),1.-smoothstep(.02,.03,abs(by-1.10)));c=mix(c*.80,hid<.45?vec3(.05,.055,.06):vec3(.34,.35,.35),bar*gNear*.9);gGls*=1.-bar*gNear;}}
+        float pipe=1.-smoothstep(.05,.07,abs(vW.x-floor(vW.x/14.+.5)*14.-1.1));c=mix(c,vec3(.33,.34,.33),pipe*gNear*.7*(1.-w));}
+       float base=1.-smoothstep(.55,.60,vW.y);c=mix(c,c*vec3(.55,.54,.52),base*gNear*(1.-w));c*=mix(.62,1.,smoothstep(0.,2.6,vW.y));float drip=texture2D(uDetail,vec2(vW.x*.10,vW.y*.012)).g;c*=1.-.13*gNear*smoothstep(.50,.85,drip)*(1.-w)*smoothstep(0.,6.,vW.y);}
+      else c=mix(c,vec3(.78,.82,.88),uSnow*.9);diffuseColor=vec4(c,1.);`).replace('#include <normal_fragment_maps>', `if(gNear>.02&&gWin<.5){vec3 up1=vec3(0.,1.,0.);vec3 gn=normalize(vWN0),tx=roof>.5?vec3(1.,0.,0.):normalize(cross(up1,gn)+1e-5),ty=roof>.5?vec3(0.,0.,1.):up1;normal=normalize(normal+(viewMatrix*vec4((tx*sfB.x+ty*sfB.y)*gNear*.8,0.)).xyz);}`)
+      .replace('#include <emissivemap_fragment>', `float nightK=1.-smoothstep(.0,1.6,dot(uSunE,vec3(.33)));{float r=h1(gId+floor(vColor.r*97.)*7.);totalEmissiveRadiance+=mix(vec3(1.,.70,.38),vec3(1.,.90,.72),step(.5,h1(gId+9.)))*nightK*gWin*step(.55,mix(max(r,gShop*.9),.62,smoothstep(500.,900.,dist)))*(.24-.08*gShop)*(.55+.45*fract(r*7.3))*mix(1.,gGls*(.55+.45*smoothstep(-.4,.3,fract(vW.y/3.2)-.5)),gNear);
+       if(gGls>.01){vec3 vd=vRel/dist,rr=reflect(vd,normalize(vWN0));float F=.06+.94*pow(1.-clamp(-dot(vd,normalize(vWN0)),0.,1.),5.);totalEmissiveRadiance+=skyAt(normalize(vec3(rr.x,abs(rr.y)+.04,rr.z)))*F*gGls*.75;}}`); });
   const touch = matchMedia('(pointer:coarse)').matches, FAR = gfx.level.q > 1 ? (touch ? 3600 : 4600) : 2600, MOST = gfx.level.q > 1 ? (touch ? 2000 : 2600) : 1500;
   function raise(t, b) {
     // no other house may stand where our terminal and its apron are

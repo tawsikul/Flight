@@ -1,0 +1,25 @@
+// The surfaces of everything we build: concrete, brick, stone, plaster, metal sheet, tiles, oak, cloth ... Each one is a scan of the real thing
+// (Poly Haven, CC0; paint, panels, seams and roofing felt are made by fstools/surf.py) with its colour, its bumps and how rough it is.
+// They all sit in two layered pictures, so a whole building with ten materials is still one draw. No unwrapping: the picture is laid on from
+// the side a face looks to, in real metres.
+import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
+// name, metres across, its own colour, its own roughness
+const L = [['paint', 1.2, 0xbcbcbc, 0.42], ['conc', 2.7, 0x8d8670, 0.74], ['pave', 2.5, 0x6b6358, 0.78], ['brick', 1.4, 0x906852, 0.92], ['stone', 2.6, 0xb29d7a, 0.51], ['plaster', 2.0, 0xaba3a0, 0.92], ['corr', 2.0, 0x6a2617, 0.45], ['shutter', 2.0, 0x818487, 0.63], ['terrazzo', 2.4, 0x8a6e58, 0.28], ['slab', 3.0, 0x777874, 0.84], ['oak', 1.8, 0xa27f58, 0.53], ['cloth', 0.4, 0x797671, 0.86], ['tiles', 2.5, 0x99542e, 0.92], ['tar', 2.1, 0x454646, 0.66], ['hide', 0.5, 0x969380, 0.62], ['panel', 4.8, 0xb8b8b8, 0.38], ['seam', 2.0, 0xbbbbbb, 0.40], ['chequer', 0.5, 0x3f341d, 0.59], ['paver', 1.8, 0x807567, 0.86], ['roof', 4.0, 0xbbbbbb, 0.90], ['carpet', 1.2, 0x313131, 0.81], ['slate', 6.0, 0x5d5c58, 0.86]];
+export const LAYERS = L.length, LAYER = Object.fromEntries(L.map((q, i) => [q[0], i])), TONE = Object.fromEntries(L.map(q => [q[0], q[2]]));
+const set = (d, S, n, f, srgb) => { const t = new THREE.DataArrayTexture(d, S, S, n); t.format = f; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
+const flat = (v, k) => new Uint8Array(4 * LAYERS * k).map((q, i) => v[i % k]);
+export const SURF = { uSA: { value: set(flat([153, 153, 153, 128], 4), 2, LAYERS, THREE.RGBAFormat, true) }, uSN: { value: set(flat([128, 128], 2), 2, LAYERS, THREE.RGFormat) }, uSz: { value: L.map(q => new THREE.Vector2(q[1], q[3])) } };
+// The pictures come in one by one after the game has started; until then everything has its plain colour. N: dots across
+let asked = null; export const loadSurf = (N = 512, aniso = 4, dir = 't/') => asked || (asked = (async () => {
+  const A = new Uint8Array(N * N * 4 * LAYERS), B = new Uint8Array(N * N * 2 * LAYERS), c = document.createElement('canvas'); c.width = c.height = N * 2; const g = c.getContext('2d', { willReadFrequently: true }); let ok = 0;
+  await Promise.all([0, 1, 2, 3].map(async k => { for (let l = k; l < LAYERS; l += 4) { const im = new Image(); im.src = dir + L[l][0] + '.webp'; try { await im.decode(); } catch { try { await new Promise((y, n) => { if (im.complete && im.naturalWidth) y(); else { im.onload = y; im.onerror = n; } }); } catch { im.width = 0; } } if (!im.naturalWidth) { A.fill(153, l * N * N * 4, (l + 1) * N * N * 4); B.fill(128, l * N * N * 2, (l + 1) * N * N * 2); continue; }
+    g.drawImage(im, 0, 0, N * 2, N * 2); const d = g.getImageData(0, 0, N * 2, N * 2).data, W = N * 8; let a = l * N * N * 4, b = l * N * N * 2; for (let y = 0; y < N; y++) { let p = y * W, q = p + N * 4, r = (y + N) * W, s = r + N * 4; for (let x = 0; x < N; x++) { A[a++] = d[p]; A[a++] = d[p + 1]; A[a++] = d[p + 2]; A[a++] = d[s]; B[b++] = d[q]; B[b++] = d[r]; p += 4; q += 4; r += 4; s += 4; } } ok++; await new Promise(z => setTimeout(z, 0)); } }));
+  const a = set(A, N, LAYERS, THREE.RGBAFormat, true), b = set(B, N, LAYERS, THREE.RGFormat); a.anisotropy = b.anisotropy = aniso; const o = [SURF.uSA.value, SURF.uSN.value]; SURF.uSA.value = a; SURF.uSN.value = b; o.forEach(t => t.dispose()); return ok;
+})());
+// in a shader: surf(layer, turned, place, direction the face looks) gives sfC (times the colour), sfR (times the roughness) and sfB (the bump, along sfX and sfY)
+export const SURF_GLSL = `uniform highp sampler2DArray uSA,uSN;uniform vec2 uSz[${LAYERS}];vec3 sfC,sfX,sfY;float sfR;vec2 sfB,sfDx,sfDy;
+void surf(float ly,float turn,vec3 p,vec3 n){vec3 a=abs(n),px=dFdx(p),py=dFdy(p);vec2 u,ux,uy;if(a.y>.5){u=p.xz;ux=px.xz;uy=py.xz;sfX=vec3(1.,0.,0.);sfY=vec3(0.,0.,1.);}else if(a.x>a.z){u=p.zy;ux=px.zy;uy=py.zy;sfX=vec3(0.,0.,1.);sfY=vec3(0.,1.,0.);}else{u=p.xy;ux=px.xy;uy=py.xy;sfX=vec3(1.,0.,0.);sfY=vec3(0.,1.,0.);}
+if(turn>.5){u=u.yx;ux=ux.yx;uy=uy.yx;vec3 t=sfX;sfX=sfY;sfY=t;}vec2 s=uSz[int(ly+.5)];float k=1./s.x;vec4 c=textureGrad(uSA,vec3(u*k,ly),ux*k,uy*k);sfC=c.rgb*3.125;sfR=c.a/s.y;sfB=textureGrad(uSN,vec3(u*k,ly),ux*k,uy*k).rg*2.-1.;sfDx=ux;sfDy=uy;}
+// the bump on a direction in the camera's space, for things that may be turned any way. q: the place seen from the camera
+vec3 sfBend(vec3 n,vec3 q,float k){vec3 q0=dFdx(q),q1=dFdy(q),c1=cross(q1,n),c0=cross(n,q0),T=c1*sfDx.x+c0*sfDy.x,B=c1*sfDx.y+c0*sfDy.y;float d=max(dot(T,T),dot(B,B));return d<=0.?n:normalize((T*sfB.x+B*sfB.y)*inversesqrt(d)*k+n);}
+`;

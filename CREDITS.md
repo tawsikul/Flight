@@ -38,3 +38,7 @@ Loaded piece by piece while you fly; none of it is stored in this folder except 
 - Live weather: airport reports (METAR) from the US National Weather Service, https://aviationweather.gov, and forecasts by Open-Meteo, https://open-meteo.com (CC BY 4.0).
 
 Not for real navigation.
+
+## Surfaces of buildings (folder t)
+Scans from Poly Haven (https://polyhaven.com), CC0, made smaller and packed together (colour, bumps, roughness in one picture): concrete_wall_008, brushed_concrete, red_brick, marble_01, painted_plaster_wall, box_profile_metal_sheet, painted_metal_shutter, terrazzo_tiles, large_floor_tiles_02, oak_veneer_01, poly_wool_herringbone, clay_roof_tiles_02, clean_asphalt, leather_white, metal_plate, concrete_pavement, dirty_carpet, grey_roof_01.
+Paint, panels, metal seams and roofing felt: made for this game. The terminals, hangars, the tower and the town walls are our own designs, grown by rules in arch.js and globe.js.

@@ -4,6 +4,8 @@ import { U, mod, SOFT, FOG_GLSL } from './gfx.js';
 import { AIRPORTS, PAVED, SIZE, land, onRunway, rng, DEG, swap, env } from './world.js';
 import { loadModel } from './models.js';
 import { G, HEIGHT_GLSL, pic } from './terrain.js';
+import { hangar } from './arch.js';
+import { makeSolid } from './solids.js';
 
 const at = (a, along, across) => [a.x + a.dx * along - a.dz * across, a.z + a.dz * along + a.dx * across];
 // Flat things that lie on each other are kept apart by pushing the lower ones a hair further away: land furthest, then taxiway, runway, paint.
@@ -62,29 +64,12 @@ export function runwayPicture(a, light) {
   const t = new THREE.CanvasTexture(c); t.anisotropy = 16; return t;
 }
 
-function terminal(len) {                      // a long glass hall with a floating roof
-  const g = new THREE.Group(), wall = new THREE.MeshStandardMaterial({ color: 0xb9bdc0, roughness: 0.7 }), roof = new THREE.MeshStandardMaterial({ color: 0xd9dcde, roughness: 0.45, metalness: 0.3 }), dark = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.6 });
-  const glass = mod(new THREE.MeshStandardMaterial({ color: 0x1b2a30, roughness: 0.06, metalness: 0.65, userData: { own: true } }), 'glassw', sh => {
-    Object.assign(sh.uniforms, G); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 lp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nlp=position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 lp;uniform vec3 uSunE;').replace('#include <map_fragment>', 'vec2 q=vec2(lp.x+lp.z,lp.y);vec2 w=abs(fract(q/vec2(3.,3.4))-.5);float fr=max(smoothstep(.46,.475,w.x),smoothstep(.455,.47,w.y));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.44,.45),fr);')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,.5,fr);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=mix(metalness,.3,fr);')
-      .replace('#include <emissivemap_fragment>', 'float nightK=1.-smoothstep(.0,1.6,dot(uSunE,vec3(.33)));vec2 id=floor(q/vec2(3.,3.4));float on=step(.3,fract(sin(dot(id,vec2(12.9,78.2)))*43758.5));totalEmissiveRadiance+=vec3(1.,.72,.42)*nightK*(1.-fr)*(.10+.16*on);');
-  });
-  for (const m of [wall, roof, dark, glass]) m.userData.hall = true;      // the outside of the hall, put away while you walk inside it
-  const box = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
-  box(len, 13.6, 34, 0, 6.8, 0, glass); box(len + 0.6, 1.1, 34.6, 0, 0.55, 0, wall); box(len + 0.4, 0.8, 34.4, 0, 6.9, 0, wall);
-  box(len + 14, 1.1, 48, 0, 15, 0, roof); box(len + 14.4, 0.5, 48.4, 0, 14.3, 0, dark); box(len * 0.7, 3.2, 12, 0, 17, 0, wall); box(len * 0.7 + 1, 0.4, 13, 0, 18.7, 0, roof);
-  for (let i = 0; i <= 12; i++) for (const s of [-1, 1]) { const o = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 14, 10), wall); o.position.set(-len / 2 + i * len / 12, 7, s * 21.5); o.castShadow = true; g.add(o); }
-  for (let i = 0; i < 9; i++) box(4, 2, 3, -len * 0.3 + i * len * 0.075, 19.8, (i % 2 - 0.5) * 5, dark);
-  return g;
-}
-
 // Every separate thing costs the processor time, however small it is. So all pieces with the same skin, at every
 // airport, are poured into one shape and drawn in one go. The picture is exactly the same.
 const fine = [];
 function fuse(groups, scene) {
   const by = new Map(), v = new THREE.Vector3(), nm = new THREE.Matrix3();
-  for (const g of groups) { g.updateMatrixWorld(true); g.traverse(o => { if (!o.isMesh || o.material.userData.own) return; const k = [o.material.uuid, o.renderOrder, o.castShadow, o.receiveShadow].join(); if (!by.has(k)) by.set(k, []); by.get(k).push(o); }); }
+  for (const g of groups) { g.updateMatrixWorld(true); g.traverse(o => { if (!o.isMesh || o.material.userData.own || o.geometry.attributes.rm) return; const k = [o.material.uuid, o.renderOrder, o.castShadow, o.receiveShadow].join(); if (!by.has(k)) by.set(k, []); by.get(k).push(o); }); }
   for (const list of by.values()) {
     let n = 0, k = 0; for (const o of list) { n += o.geometry.attributes.position.count; k += o.geometry.index.count; }
     const A = list[0], col = A.geometry.attributes.color, P = new Float32Array(n * 3), N = new Float32Array(n * 3), T = new Float32Array(n * 2), C = col ? new Uint8Array(n * 4) : null, I = new Uint32Array(k); let b = 0, e = 0;
@@ -130,21 +115,21 @@ export async function makeAirports(gfx) {
     const rw = flat(0, 0, a.len, a.wid, tarmac('r', runwayPicture(a), '.088,.089,.093'), 0.05); rw.renderOrder = -2.8;
     const line = (al, ac, l, w, m = yellow) => { const o = flat(al, ac, l, w, m, 0.06); o.renderOrder = -2.7; };
     const box = [], put = (name, al, ac, rot = 0, y = 0, s = 1) => box.push([name, al, ac, rot, y, s]);
+    // a hangar with its doors towards the runway: [along, across to the doors, wide, deep, high]
+    const sheds = makeSolid(), shed = (al, ac, w, d, h, rot, key, no) => { sheds.push(ac, 0, -al, [0, -rot * DEG, 0]); const n = hangar(sheds, w, d, h, key + a.name, no); sheds.pop(); if (n) { const q = new THREE.Group(); q.rotation.y = -rot * DEG; q.position.set(ac, 0, -al); q.add(n); g.add(q); } };
     if (!ai) {
       line(0, 200, 3530, 0.35); for (const s of [-12, 12]) line(0, 200 + s, 3530, 0.25);
       for (const al of [-1750, -900, 0, 900, 1750]) { line(al, 100, 0.35, 200); line(al, 52, 26, 0.35); line(al, 53.2, 26, 0.35); for (let i = 0; i < 9; i++) line(al - 12 + i * 3, 54.6, 1.5, 0.35); }
       line(300, 262, 800, 0.35); for (let i = 0; i < 7; i++) { const al = -30 + i * 110; line(al, 326, 0.35, 128); line(al, 388, 6, 0.5, white); line(al + 52, 345, 0.25, 130, red); }
-      const T = terminal(560); T.rotation.y = Math.PI / 2; T.position.set(458, 0, -300); g.add(T);
-      put('radar2', -330, 470); put('radar', -400, 455); put('fire', -210, 402, 200); put('crash', -224, 404, 200); put('fire', -238, 402, 190); put('hangB', -225, 440, 90);
-      for (let i = 0; i < 6; i++) put('hangA', -1470 + i * 62, 356, 90, 0.9, 1.6); put('hall', -640, 432, 90, 5); put('hangD', -480, 420, 0, 0, 1.4);
+      put('radar2', -330, 470); put('radar', -400, 455); put('fire', -210, 402, 200); put('crash', -224, 404, 200); put('fire', -238, 402, 190); shed(-225, 428, 26, 24, 9, 90, 'fire', ''); for (let i = 0; i < 6; i++) shed(-1470 + i * 62, 338, 46, 38, 11.5, 90, 'row' + i, i + 1); shed(-640, 405, 116, 56, 19, 90, 'big', '7'); shed(-480, 405, 38, 34, 12, 90, 'mid', '8');
       put('tank', -760, 440); put('tank', -790, 440); put('tank', -760, 470); put('tank', -790, 470); put('fuel', -1090, 350, 90, 1); put('water', -1060, 420, 0, 0.4); put('tee', -1300, 422, 90, 3.2);
       for (let i = 0; i < 6; i++) { const al = 0 + i * 110; put('gpu', al - 14, 362, 30 + i * 47); put(i % 2 ? 'bags' : 'bowser', al + 26, 356, 90 + i * 31, i % 2 ? -1.6 : 0); if (i % 3 === 0) put('tug', al - 26, 344, 80); }
       put('car', -90, 236, 90); put('car', -1200, 238, 80); put('bowser', -1240, 300, 30); for (let i = 0; i < 8; i++) put('mast', -90 + i * 112, 418, 90); for (const al of [-1480, -1300, -1120, -700, -540]) put('mast', al, al < -1000 ? 338 : 386, 90);
       put('sock', -1500, -90); put('sock', 1480, -90); put('loc', 2080, 0, 90); put('loc', -2080, 0, 90);
     } else {
-      line(-90, 46, 440, 0.25); line(120, 24, 0.25, 40); put('tower2', -330, 104, 0); put('hangB', -290, 104, 90); put('hangB', -268, 104, 90); put('hangD', -386, 96, 0); put('fuel', -236, 84, 90, 1); put('sock', -200, -40); put('tee', -120, 82, 90, 3.2); put('car', -250, 66, 40); put('bowser', -262, 74, 90); put('water', -200, 150, 0, 0.4);
+      line(-90, 46, 440, 0.25); line(120, 24, 0.25, 40); put('tower2', -330, 104, 0); shed(-291, 92, 19, 22, 6.5, 90, 'r1', '1'); shed(-268, 92, 19, 22, 6.5, 90, 'r2', '2'); shed(-386, 92, 30, 26, 9, 90, 'r3', '3'); put('fuel', -236, 84, 90, 1); put('sock', -200, -40); put('tee', -120, 82, 90, 3.2); put('car', -250, 66, 40); put('bowser', -262, 74, 90); put('water', -200, 150, 0, 0.4);
     }
-    // join everything that shares a skin, so the whole airport is a few draws
+    g.add(sheds.done()); // join everything that shares a skin, so the whole airport is a few draws
     const by = new Map(), v = new THREE.Vector3(), nn = new THREE.Vector3(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
     for (const [name, al, ac, rot, y, s] of box) {
       M.compose(v.set(ac, y * s, -al), q.setFromAxisAngle(Y, rot * DEG), nn.set(s, s, s));

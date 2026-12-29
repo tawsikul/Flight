@@ -22,6 +22,18 @@ export function makeRadio({ audio, show, send }) {
     show((who ? who + ': ' : '') + words(keys, voice)); heard.push([voice, keys]); if (heard.length > 60) heard.shift(); const c = audio.ctx; if (!c || !T || !B[voice] || c.state !== 'running') { if (VTEXT[voice]) more([voice]); else load(); return 2.4; } if (!chain) chain = wires();
     let t = Math.max(c.currentTime + 0.05, end + 0.35); const t0 = t; t += 0.09; for (const k of keys.split(' ')) { const q = T[voice][k]; if (!q) continue; const s = c.createBufferSource(); s.buffer = B[voice]; s.connect(chain); s.start(t, q[0], q[1]); t += q[1] - (/^d\d$/.test(k) ? 0.07 : 0.015); } burst(t0, t - t0 + 0.05, 0.022); burst(t + 0.05, 0.085, 0.16); end = t + 0.14; return end - c.currentTime;
   }
+  // ---- a typed message, read out loud ----
+  // The words go to our relay, which gives them back spoken; every device then puts the radio on top. Without that voice, or for words in another alphabet, the device's own voice reads.
+  async function speak(text, v, who, url) {
+    show((who ? who + ': ' : '') + text, Math.max(6, text.length / 11)); heard.push(['say', text]); if (heard.length > 60) heard.shift(); const c = audio.ctx; if (!c || c.state !== 'running') return 0; if (!chain) chain = wires(); let b = null;
+    if (url && !/[^\u0000-\u024f\u2000-\u206f]/.test(text)) try { const stop = new AbortController(), late = setTimeout(() => stop.abort(), 7000), r = await fetch(url + '/say?v=' + v, { method: 'POST', body: text, signal: stop.signal }); if (r.ok && /^audio/.test(r.headers.get('content-type') || '')) { const a = await r.arrayBuffer(); b = await new Promise((ok, no) => c.decodeAudioData(a, ok, no)); } clearTimeout(late); } catch (e) { b = null; }
+    if (!b) return own(text, v); const d = b.getChannelData(0); let sum = 0, n = 0; for (let i = 0; i < d.length; i += 3) if (Math.abs(d[i]) > 0.01) { sum += d[i] * d[i]; n++; } const s = c.createBufferSource(), g = c.createGain(), t0 = Math.max(c.currentTime + 0.05, end + 0.35); g.gain.value = clamp(0.17 / Math.sqrt(sum / (n || 1) || 1), 0.4, 4); s.buffer = b; s.connect(g); g.connect(chain); s.start(t0 + 0.12); const t = t0 + 0.12 + b.duration; burst(t0, 0.05, 0.12); burst(t0 + 0.05, t - t0, 0.022); burst(t + 0.05, 0.1, 0.18); end = t + 0.16; spoken++; return end - c.currentTime;
+  }
+  function own(text, v) {
+    const c = audio.ctx, S = globalThis.speechSynthesis; if (!S || typeof SpeechSynthesisUtterance === 'undefined') return 0; const u = new SpeechSynthesisUtterance(text), len = 0.6 + text.length / 13; let h = null; u.lang = /[\u0980-\u09ff]/.test(text) ? 'bn-BD' : /[^\u0000-\u024f\u2000-\u206f]/.test(text) ? '' : 'en-US'; u.rate = 1.08; u.pitch = v < 7 ? 0.75 + v * 0.05 : 1.1 + (v - 7) * 0.06;
+    const off = () => { if (h) { try { h.stop(); } catch (e) { /* it ended */ } h = null; burst(c.currentTime + 0.02, 0.12, 0.18); } }; u.onstart = () => { noise = noise || hiss(); burst(c.currentTime + 0.01, 0.05, 0.12); const g = c.createGain(); h = c.createBufferSource(); h.buffer = noise; h.loop = true; g.gain.value = 0.02; h.connect(g); g.connect(chain); h.start(); setTimeout(off, len * 2500); }; u.onend = u.onerror = off; S.speak(u); end = Math.max(end, c.currentTime) + len; return len;
+  }
+  let spoken = 0;
   // ---- live voice of a friend, or mine to them ----
   const lines = new Map(); let mic = null;
   function onVoice(id, stream) { const a = document.createElement('audio'); a.srcObject = stream; a.muted = true; a.play().catch(() => {}); lines.set(id, { stream, node: null }); plug(); }
@@ -54,7 +66,7 @@ export function makeRadio({ audio, show, send }) {
     audio.duck(open1.size > 0);
   }
   const mine = on => { const c = audio.ctx; if (!c || c.state !== 'running') return; if (!chain) chain = wires(); burst(c.currentTime + 0.01, on ? 0.04 : 0.09, on ? 0.09 : 0.12); };
-  return { load, more, play, words, heard, talk, onVoice, onSound, keyed, mine, plug, get packets() { return got; }, get voices() { return talkBus; }, get ready() { return !!T; }, get busy() { return audio.ctx && audio.ctx.state === 'running' ? Math.max(0, end - audio.ctx.currentTime) : 0; }, stop() { if (mic) { mic.stop(); mic = null; } } };
+  return { load, more, play, speak, get spoken() { return spoken; }, words, heard, talk, onVoice, onSound, keyed, mine, plug, get packets() { return got; }, get voices() { return talkBus; }, get ready() { return !!T; }, get busy() { return audio.ctx && audio.ctx.state === 'running' ? Math.max(0, end - audio.ctx.currentTime) : 0; }, stop() { if (mic) { mic.stop(); mic = null; } } };
 }
 // what each clip says, for the line of text
 // the boom operator of the tanker, and the leader of a formation
@@ -103,13 +115,15 @@ export function makeAtc({ radio, x, send }) {
   }
   // ---- working in the tower: ready answers to a friend's plane ----
   const TWR = { push: ['Push back approved', d => ['gnd', `cs-${d.plane} push face`]], taxi: ['Taxi to the runway', d => ['gnd', `cs-${d.plane} taxi ${runway(x.rwOut())} green ${windOf(x.wind())}`]], lineup: ['Line up and wait', d => ['twr', `cs-${d.plane} lineup ${runway(x.rwOut())}`]], to: ['Cleared for takeoff', d => ['twr', `cs-${d.plane} ${windOf(x.wind())} ${runway(x.rwOut())} to`]], hold: ['Hold position', d => ['twr', `cs-${d.plane} hold`]], cont: ['Continue approach', d => ['twr', `cs-${d.plane} ${runway(x.rwOut())} cont`]], land: ['Cleared to land', d => ['twr', `cs-${d.plane} ${windOf(x.wind())} ${runway(x.rwOut())} land`]], gor: ['Go around', d => ['twr', `cs-${d.plane} gor`]], chk: ['Check wheels down', d => ['twr', `cs-${d.plane} chk`]], vac: ['Welcome, taxi to your stand', d => ['gnd', `cs-${d.plane} vac`]], stop: ['Stop at once', d => ['twr', `cs-${d.plane} stop`]], low: ['Low pass approved', d => ['twr', `cs-${d.plane} low`]], read: ['Reading you 5 by 5', d => ['twr', `cs-${d.plane} read`]], bye: ['Good day', d => ['twr', `cs-${d.plane} bye`]] };
-  const desk = d => Object.entries(TWR).map(([, [label, f]]) => ({ label, stay: true, pick: () => { const [v, k] = f(d); out(v, k, d.r); } }));
+  const give = (d, k) => { const [v, q] = TWR[k][1](d); out(v, q, d.r); }, desk = d => Object.entries(TWR).map(([, [label, f]]) => ({ label, stay: true, pick: () => { const [v, k] = f(d); out(v, k, d.r); } }));
   const BACK = [[' push ', () => [`xpush ${ce()}`, 'push']], [' taxi ', () => [`xtaxi ${runway(x.rwOut())} ${ce()}`, 'taxi']], [' lineup ', () => [`xline ${runway(x.rwOut())} ${ce()}`]], [' to ', () => [`xto ${ce()}`, 'to']], [' land ', () => [`xland ${ce()}`, 'land']], [' gor ', () => [`xgo ${ce()}`]], [' hold ', () => [`xhold ${ce()}`]], [' stop ', () => [`xstop ${ce()}`]], [' cont ', () => [`xcont ${ce()}`]], [' chk ', () => [`xrog ${ce()}`]], [' low ', () => ['thanks']], [' vac ', () => ['thanks']]];
   return {
-    menu, ask, desk, CALLS, get given() { return given; }, busy, reset() { given = {}; later = []; last = null; }, sent: () => (mine && Date.now() - mine.t < 5000 ? [mine.n, VOICES.indexOf(mine.v), mine.k, mine.to] : null),
+    menu, ask, desk, give, CALLS, get given() { return given; }, busy, reset() { given = {}; later = []; last = null; }, sent: () => (mine && Date.now() - mine.t < 5000 ? [mine.n, VOICES.indexOf(mine.v), mine.k, mine.to] : null),
     // what a friend said on the radio
     hear(d) { const t = d.tx; if (!t || seen.get(d.r) === t[0]) return; seen.set(d.r, t[0]); const v = VOICES[t[1]]; radio.play(v === 'pil' ? 'pal' : v, t[2], v === 'pil' || v === 'pal' ? d.n || 'A friend' : (d.n ? d.n + ', ' : '') + WHO[v].toLowerCase()); if (t[3] === x.luck) { const b = BACK.find(q => (t[2] + ' ').includes(q[0])); if (b) { const [k, act] = b[1](); wait(radio.busy + 0.5, () => { out('pil', k); if (act) { given[act] = 1; x.did(act); } }); } } },
     update(dt) { for (const l of later) l.t -= dt; const go = later.filter(l => l.t <= 0); if (go.length) { later = later.filter(l => l.t > 0); go.forEach(l => l.fn()); } },
   };
 }
+// a typed message: a number, the words, whose voice
+export const goodTy = t => (Array.isArray(t) && t.length === 3 && Number.isInteger(t[0]) && typeof t[1] === 'string' && t[1].length > 0 && t[1].length <= 140 && !/[\u0000-\u001f\u007f]/.test(t[1]) && Number.isInteger(t[2]) && t[2] >= 0 && t[2] < 12 ? t : null);
 export const goodTx = t => (Array.isArray(t) && t.length === 4 && Number.isInteger(t[0]) && Number.isInteger(t[1]) && t[1] >= 0 && t[1] < 4 && typeof t[2] === 'string' && t[2].length < 160 && /^[a-z0-9 -]+$/.test(t[2]) && Number.isFinite(t[3]) ? t : null);
