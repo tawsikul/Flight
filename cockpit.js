@@ -40,6 +40,7 @@ function swMaterial(base, table, s, mn) {
 }
 const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;      // tablets are quicker with screens drawn in ordinary memory
 export function buildCockpit(id, controls, sys) {
+  let cover = null; const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   const file = INSIDE[id] + '-in', scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(68, 1, 0.05, 30); camera.rotation.order = 'YXZ'; let base = 68, ready = false, gone = false;
   const sun = new THREE.DirectionalLight(0xffffff, 1); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -1.9, right: 1.9, top: 1.9, bottom: -1.9, near: 0.5, far: 9 }); sun.shadow.bias = -0.0022; sun.shadow.normalBias = 0.014; sun.shadow.autoUpdate = false; const fill = new THREE.HemisphereLight(0xcfdcf0, 0x8d8a84, 0); scene.add(sun, sun.target, fill);
   // night light: a dome lamp in the ceiling and a soft flood under the glareshield. The lettering has its own lamps behind it
@@ -103,6 +104,16 @@ export function buildCockpit(id, controls, sys) {
   }
   const pt2 = new THREE.Vector3(), api = {
     scene, root, leaf, camera, mask: true, levers, loaded, id, val, fill: { f16: 2.4, a388: 4.2, a359: 4.2, c172: 1.8, b77w: 1.6 }[id] || 1.1, get ready() { return ready; }, seats: SEATS[id] || SEATS.c172,
+    // Is the cockpit in the way when you look there? d: a direction in the plane's axes. The answer comes from a small picture all round the
+    // eyes (six sides of 40 by 40), drawn once for every seat, so asking costs next to nothing
+    hides(d, r) {
+      const at = camera.position, far = cover ? cover.at.distanceTo(at) : 9; if (far > (cover && performance.now() - cover.t < 1500 ? 0.6 : 0.16)) {
+        const n = 40, rt = new THREE.WebGLRenderTarget(n, n), cam = new THREE.PerspectiveCamera(90, 1, 0.04, 30), sc = new THREE.Scene(), was = r.getRenderTarget(), auto = r.autoClear, col = r.getClearColor(new THREE.Color()), al = r.getClearAlpha(), side = []; sc.overrideMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); sc.children.push(root); cam.position.copy(at); r.autoClear = false;
+        for (const f of FACES) { cam.up.set(0, f[1] ? 0 : 1, f[1] ? 1 : 0); cam.lookAt(pt.set(...f).add(at)); cam.updateMatrixWorld(); const b = new Uint8Array(n * n * 4); r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); r.render(sc, cam); r.readRenderTargetPixels(rt, 0, 0, n, n, b); side.push([b, cam.matrixWorldInverse.clone()]); }
+        r.setRenderTarget(was); r.autoClear = auto; r.setClearColor(col, al); rt.dispose(); sc.overrideMaterial.dispose(); sc.children.length = 0; cover = { at: at.clone(), t: performance.now(), side, n };
+      }
+      const a = [Math.abs(d.x), Math.abs(d.y), Math.abs(d.z)], k = a[0] > a[1] && a[0] > a[2] ? (d.x > 0 ? 0 : 1) : a[1] > a[2] ? (d.y > 0 ? 2 : 3) : d.z > 0 ? 4 : 5, [b, m] = cover.side[k]; pt.copy(d).transformDirection(m); const n = cover.n, x = Math.min(n - 1, Math.floor((pt.x / -pt.z + 1) / 2 * n)), y = Math.min(n - 1, Math.floor((pt.y / -pt.z + 1) / 2 * n)); return b[(Math.max(0, y) * n + Math.max(0, x)) * 4 + 3] > 127;
+    },
     // where a spot on a moving part is now
     at(name, p) { const g = root.getObjectByName ? parts.find(q => q.name === name) : null; return g ? p.applyMatrix4(g.g.matrix) : p; },
     turn(name, v) { const g = parts.find(q => q.name === name); return g ? v.transformDirection(g.g.matrix) : v; },
@@ -115,7 +126,7 @@ export function buildCockpit(id, controls, sys) {
       const day = Math.min(1, 1.2 / exposure), P1 = sys ? sys.panel : 0.6, e = lit * (0.05 * day + (0.12 + 1.15 * P1) * (1 - day)) * k; for (const m of glow) m.emissive.setRGB(e * GL.ink[0], e * GL.ink[1], e * GL.ink[2]);
       const D1 = sys ? sys.dome * lit : 0, F1 = sys ? (sys.flood ?? 0.35) * lit : 0; dome.intensity = D1 * 4.6 * k; fill.intensity += D1 * 0.30 * k + (1 - day) * 0.004 * k; for (const l of flood) l.intensity = (GL.soft || 1) * (F1 * 0.62 * (1 - day * 0.92) + D1 * 0.1) * k; api.glow = (F1 * 0.25 + D1) * k * 0.6 + 0.35 * day;
     },
-    glass(q, sunDir, sunLight, sky, rain, speed, dt) { pane.update(camera, q, sunDir, sunLight.color, sunLight.intensity, sky, api.glow || 0, rain, speed, dt); }, glow: 0,
+    glass(q, sunDir, sunLight, sky, rain, blow, dt) { pane.update(camera, q, sunDir, sunLight.color, sunLight.intensity, sky, api.glow || 0, rain, blow, dt); }, glow: 0,
     look(head, zoom = 1) { camera.position.set(...head.at); camera.quaternion.copy(head.q); const f = 2 * Math.atan(Math.tan(base * DEG / 2) / zoom) / DEG; if (Math.abs(f - camera.fov) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } },
     resize(aspect) { camera.aspect = aspect; camera.fov = base = 62; camera.updateProjectionMatrix(); },
     // the switch under the finger

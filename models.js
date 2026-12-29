@@ -224,7 +224,7 @@ function flexify(M, P) {
 }
 // One aircraft you can see. Shows a simple shape until the real model has loaded.
 export function makePlane(P, accent) {
-  const group = new THREE.Group(); let simple = null, N = null, spin = 0, propA = 0, noz = 0, bay = 0, gearK = 1; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null, tub: [] };
+  const group = new THREE.Group(); let nose = 0, simple = null, N = null, spin = 0, propA = 0, noz = 0, bay = 0, gearK = 1; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null, tub: [] };
   const bends = [], wing = { q: 0, v: 0, soft: 0, on: false }; let hung = [];
   let rigs = null, whl = null, n1 = 0; const uFlat = { value: -1e5 };      // height of the ground: rubber below it is pressed flat and pushed out to the sides
   const old = () => { simple = buildPlane(P, accent); group.add(simple.group); };
@@ -305,14 +305,15 @@ export function makePlane(P, accent) {
       const tw = F.twist ? steps(g, F.gearL) / 88 * F.twist : 0; turn('lowL', tw); turn('lowR', -tw);
       for (const k of ['gearN', 'gearL', 'gearR', 'bgL', 'bgR']) if (nodes[k]) nodes[k].visible = g > (nodes.ldL ? 0.09 : 0.03); if (nodes.cover) nodes.cover.visible = g < 0.08;
     }
-    turn('lowN', -(c.steer || 0) * 30 + (F && F.steerFold ? (1 - g) * F.steerFold : 0)); lift(nodes.lowN ? 'lowN' : 'gearN', comp[0]);
+    // c.steer: degrees to the right, the very angle the tyre rolls at.
+    { const k = 1 - Math.exp(-dt * 25); nose += ((c.steer || 0) - nose) * k; if (Math.abs(nose) < 0.02 && !c.steer) nose = 0; } turn('lowN', -nose + (F && F.steerFold ? (1 - g) * F.steerFold : 0)); lift(nodes.lowN ? 'lowN' : 'gearN', comp[0]);
     if (P.id === 'c172') { turn('gearL', -comp[1] / 0.66 * 57); turn('gearR', comp[2] / 0.66 * 57); } else { lift(nodes.lowL ? 'lowL' : 'gearL', comp[1]); lift(nodes.lowR ? 'lowR' : 'gearR', comp[2]); if (nodes.bgL && !nodes.bwL) { lift('bgL', comp[1]); lift('bgR', comp[2]); } }
     const spinTo = (name, R, i) => { const w = roll[name] || (roll[name] = { v: 0, a: 0 }), on = c.touch ? c.touch[i] : c.down; if (on) w.v += ((c.speed || 0) / R - w.v) * (1 - Math.exp(-dt * 14)); else w.v *= Math.exp(-dt * (g < 0.97 && !P.fixedGear ? 5 : 0.10)); w.a = (w.a - w.v * dt) % 6.28318; turn(name, w.a * 57.29578); };
     for (const [k, i] of [['wheelN', 0], ['wheelL', 1], ['wheelR', 2]]) if (nodes[k]) spinTo(k, WR[P.id] ? WR[P.id][i ? 1 : 0] : 0.35, i); for (const [k, R] of spins) spinTo(k, R, /N/.test(k) ? 0 : /L\d/.test(k) ? 1 : 2);
     if (nodes.lowL === undefined && nodes.bwL) { lift('bwL', comp[1]); lift('bwR', comp[2]); } else if (nodes.bwL) { lift('bwL', comp[1]); lift('bwR', comp[2]); }
     // engines: the fan follows the power, windmills when it is off, and needs time to run up and down
     if (fans.length) { const want = c.off ? Math.min(0.10, (c.speed || 0) / 900) : 0.21 + 0.79 * c.thr; n1 += (want - n1) * (1 - Math.exp(-dt * (want > n1 ? 0.9 : 0.45))); for (const [k, R, front] of fans) { const rps = n1 * (front ? 43 : 95), slow = front ? 5.2 : 3.1, seen = Math.min(rps, slow + (rps - slow) * 0.03); nodes[k].rotation.z = (nodes[k].rotation.z + seen * 6.283 * dt * (front ? 0.62 : 1)) % 6.28318; const d = nodes[k + '!']; if (d) { d.material.opacity = clamp((rps - 4) / 14, 0, 0.86); d.visible = d.material.opacity > 0.01; } } api.n1 = n1; }
-    bend(c, dt); if (whl.any) whl.update(); if (rigs) { rigs.group.visible = g > 0.02; if (rigs.group.visible) rigs.update([g.toFixed(4), comp[0].toFixed(3), comp[1].toFixed(3), comp[2].toFixed(3), (c.steer || 0).toFixed(2)].join()); }
+    bend(c, dt); if (whl.any) whl.update(); if (rigs) { rigs.group.visible = g > 0.02; if (rigs.group.visible) rigs.update([g.toFixed(4), comp[0].toFixed(3), comp[1].toFixed(3), comp[2].toFixed(3), nose.toFixed(1)].join()); }
     if (nozz.length) { const open = Math.max(1 - clamp((c.thr - 0.1) / 0.65, 0, 1), clamp((c.burner || 0) * 1.1, 0, 1)); noz += (open - noz) * (1 - Math.exp(-dt * 2.6)); api.noz = noz; for (const o of nozz) if (o.morphTargetInfluences) { o.morphTargetInfluences[0] = 1 - noz; o.morphTargetInfluences[1] = P.id === 'f22' ? clamp((c.air || 0) * (c.el || 0), -1, 1) : 0; } }
     for (const [k, v] of [['doorL', -70], ['doorR', 70], ['winL', -38], ['winR', 38]]) if (nodes[k]) { const w = (c.open || {})[k] || 0; ajar[k] = (ajar[k] || 0) + (w - (ajar[k] || 0)) * (1 - Math.exp(-dt * 4)); turn(k, v * ajar[k]); }
     if (nodes.prop) { const rps = c.off ? 0 : (10 + c.thr * 35) * (c.run ?? 1); propA += rps * 6.283 * dt; nodes.prop.rotation.z = -propA; const d = nodes.disc; d.material.opacity = 0.5 * clamp((rps - 8) / 10, 0, 1); }

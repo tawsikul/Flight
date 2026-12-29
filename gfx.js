@@ -1,6 +1,7 @@
 // The camera and the light. Everything here is about how the picture is made:
 // a physically based sky, sun shadows in three rings, haze that takes its colour
 // from the sky, and a film-style finish (bloom, tone curve, colour grade).
+import { WATER } from './water.js';
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { SIZE, N, heights } from './world.js';
 
@@ -197,7 +198,7 @@ export function createView(canvas) {
     for (let k = 0, r = r0; k < V1; k++, r += dr) { for (let c = 0; c < V1; c++) { const q = Math.min(Math.max(c + sl, 0), V1 - 1.001), i = q | 0, f = q - i, s = k ? pv[i] * (1 - f) + pv[i + 1] * f - drop : -500, o = at(r, c); sunHalf[o] = THREE.DataUtils.toHalfFloat(Math.max(-500, s)); nx[c] = Math.max(s, heights[o]); } const t = pv; pv = nx; nx = t; }
     sunTex.needsUpdate = true;
   }
-  const fogC = new THREE.Color(0.5, 0.5, 0.5), drop = { value: 0 };
+  const fogC = new THREE.Color(0.5, 0.5, 0.5), drop = { value: 0 }, blow = { value: new THREE.Vector4(1, 0, 0, 0) };
   const pm = new THREE.PMREMGenerator(renderer); let mist = 0, sunK = 1, wx = { cover: 0, light: 1, fog: 0 }, envRT = null, exposure = 1, level = LEVELS.high, time = 'morning';
   // all the light that would land on flat ground on a clear day, sun and sky together
   function clearDown(d, dust, s, low, M) { skyTexture(d, dust, 0, [0, 0, 0], M).dispose(); return s.map((v, i) => v * 5.2 * low * Math.max(0, d[1]) + skyAvg[i] * Math.PI); }
@@ -233,10 +234,7 @@ export function createView(canvas) {
   const makeFilm = fog => pass(`${fog ? '\n#define AIR' : ''}
 uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],hD[4],hL[4];uniform vec2 nf,tv;
     #ifdef AIR
-    uniform float drop;uniform mat4 seat;
-    // rain on the window: beads that sit, shrink and are replaced, and a few that run
-    vec2 beads(vec2 u,float n,float t){vec2 q=u*n,c=floor(q),f=fract(q)-.5;vec3 h=fract(sin(vec3(dot(c,vec2(12.7,31.1)),dot(c,vec2(26.9,18.3)),dot(c,vec2(41.9,37.2))))*43758.5);float life=fract(t*(.10+.16*h.z)+h.x),on=step(1.-drop*.62,h.y);vec2 e=f-(h.xz-.5)*.5;e.y*=.86;float r=(.10+.20*h.z)*sqrt(1.-life);float d=length(e)/r;return on*step(d,1.)*e/r*pow(max(1.-d*d,0.),.35);}
-    vec2 runs(vec2 u,float t){vec2 q=u*vec2(17.,3.);float c=floor(q.x);float h=fract(sin(c*91.7)*43758.5);q.y+=t*(.35+h*.6)+h*9.;q.x+=.18*sin(q.y*5.+h*20.);float r=floor(q.y);float k=fract(sin(dot(vec2(c,r),vec2(12.9,78.2)))*43758.5);vec2 f=fract(q)-.5;vec2 e=f*vec2(1.,3.6);float d=length(e)/.24;vec2 g=step(d,1.)*e/.24;float tr=smoothstep(.16,.0,abs(f.x))*step(0.,f.y)*(.5-f.y)*step(1.-drop*.35,k);return step(1.-drop*.35,k)*g*pow(max(1.-d*d,0.),.35)+vec2(f.x*tr*3.,0.);}
+    uniform mat4 seat;${WATER}
     uniform highp sampler2D tD,tA,tV;uniform mat4 ray;uniform float ao;uniform vec2 sa,sz;uniform vec3 sc,ac;
     float far(vec2 u){float z=texture2D(tD,u).r;if(z<.02)return .3;z=(z-.02)/.98;return z>.999999?6e4:nf.x*nf.y/(nf.y-z*(nf.y-nf.x));}
     // lay the light in the air and the soft dark corners over the picture, without crossing any edges
@@ -260,7 +258,7 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
       #endif
       float bead=1.;
       #ifdef AIR
-      if(drop>.01&&far(vUv)>.31){vec3 gd=normalize(mat3(seat)*(ray*vec4(vUv*2.-1.,1.,1.)).xyz);vec2 a=vec2(atan(gd.x,-gd.z)*max(.3,sqrt(1.-gd.y*gd.y)),asin(gd.y))*.95+3.,b1=beads(a,15.,time*.7),b2=beads(a+.37,31.,time),b3=beads(a+.71,62.,time*1.4),b4=runs(a,time),w=b1*.022+b2*.013+b3*.006+b4*.018;vec2 to=uv-w*vec2(1./asp,1.);if(far(to)>.31){uv=to;vec2 e=b1+b2*.9+b3*.7+b4;bead=clamp(1.-e.y*.26-dot(e,e)*.10,.5,1.3);}}      // each bead shows the view upside down, dark on top and bright below
+      if(drop>.01&&far(vUv)>.31){vec2 w,e;water(normalize(mat3(seat)*(ray*vec4(vUv*2.-1.,1.,1.)).xyz),time,w,e);if(dot(e,e)>1e-5){vec2 to=uv-w*vec2(1./asp,1.);if(far(to)>.31)uv=to;bead=clamp(1.-e.y*.42-dot(e,e)*.14+.45*smoothstep(.26,.05,length(e-vec2(-.26,.36))),.5,1.5);}}      // each drop shows the view upside down: dark on top, bright below, and one small glint
       #endif
       vec3 c=texture2D(t,uv).rgb*bead;if(hz1>0.){vec3 c0=texture2D(t,vUv).rgb;float hot=max(max(c0.r,c0.g),max(c.r,c.g))*ex;c=mix(c,c0,smoothstep(1.2,2.6,hot));}      // the air shimmers, the flame itself does not
       #ifdef AIR
@@ -274,7 +272,7 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
       c=mix(c,c*c*(3.-2.*c),.12);
       c=mix(12.92*c,1.055*pow(max(c,vec3(.0031308)),vec3(1./2.4))-.055,step(.0031308,c));
       c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;gl_FragColor=vec4(c,1.);}`,
-    { t: { value: null }, b: { value: null }, ex: { value: 1 }, bl: { value: 0.09 }, time: U.uTime, wh: { value: 1 }, asp: { value: 1 }, hA: { value: heat.A }, hD: { value: heat.D }, hL: { value: heat.L }, heatOn: heat.on, tv: heat.tv, tD, nf: vNF, ray: vRay, seat: vSeat, drop, ...FOG }), film0 = makeFilm(false), film1 = makeFilm(true);
+    { t: { value: null }, b: { value: null }, ex: { value: 1 }, bl: { value: 0.09 }, time: U.uTime, wh: { value: 1 }, asp: { value: 1 }, hA: { value: heat.A }, hD: { value: heat.D }, hL: { value: heat.L }, heatOn: heat.on, tv: heat.tv, tD, nf: vNF, ray: vRay, seat: vSeat, drop, blow, ...FOG }), film0 = makeFilm(false), film1 = makeFilm(true);
 
   // find edges by brightness and blend along them (after Timothy Lottes' FXAA idea)
   const edge = pass(`uniform sampler2D t;uniform vec2 px;uniform float k;float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
@@ -413,5 +411,5 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 hA[4],
     if (f < goal * 1.08 && !given.length && scale < top - 0.01) { if (++good > 3) { good = 0; climb = { f, scale }; setScale(Math.min(top, scale + 0.06)); } return; } good = 0;
     if (given.length && (f < goal * 1.08 || lock) && ++calm > 14) { calm = 0; const i = given[given.length - 1]; climb = { i, f }; given = given.slice(0, -1); apply(); warm = 1; }
   }
-  return { get every() { return every; }, get tick() { return tick; }, renderer, scene, suns, NOISE, HGT, setTime, setSun, sunAt, setLevel, size, render, pace, heat, get level() { return level; }, get time() { return time; }, get exposure() { return exposure; }, get scale() { return scale; }, get info() { return { w: W, h: H, fps: Math.round(1 / frame) }; }, setScale, fresh, off, LEVELS, get given() { return given; }, get rest() { return rest; }, set onTune(f) { onTune = f; }, setSky, fogC, drop };
+  return { get every() { return every; }, get tick() { return tick; }, renderer, scene, suns, NOISE, HGT, setTime, setSun, sunAt, setLevel, size, render, pace, heat, get level() { return level; }, get time() { return time; }, get exposure() { return exposure; }, get scale() { return scale; }, get info() { return { w: W, h: H, fps: Math.round(1 / frame) }; }, setScale, fresh, off, LEVELS, get given() { return given; }, get rest() { return rest; }, set onTune(f) { onTune = f; }, setSky, fogC, drop, blow, get wetFilm() { return vols.length > 0; } };
 }

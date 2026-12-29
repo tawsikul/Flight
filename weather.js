@@ -26,6 +26,9 @@ export function makeWeather(gfx, terrain, env, audio) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;uniform float uCov,uLow,uTime;uniform vec3 uSunE;').replace('#include <opaque_fragment>', `vec3 wp=cameraPosition+vRel;vec2 d1=vec2(uTime*.00022,uTime*.0001);
       vec2 g=wp.xz+(vec2(textureLod(uDetail,wp.zx/21000.,3.).g,textureLod(uDetail,wp.xz/17000.,3.).b)-.5)*1500.;      // soft rolls and folds, large ones first
       float a=textureLod(uDetail,g/38000.+d1*.3,3.5).r,b=textureLod(uDetail,g.yx/14000.-d1,3.5).g,c=textureLod(uDetail,g/4700.+d1*2.,3.).b,n=.5+((a-.5)*1.0+(b-.5)*.8+(c-.5)*.30);
+      // Right under the layer, or looking along it, you see grey wool and no pattern: drawn sharp, the big folds would become long streaks
+      float gap=abs(vRel.y),near=smoothstep(140.,1100.,gap)*smoothstep(.05,.42,gap/max(1.,length(vRel)));n=mix(.5+(n-.5)*.10,n,near);
+      if(near<.98){float s=gap*5.+400.,m1=textureLod(uDetail,wp.xz/s/3.1+d1*4.,4.).g,m2=textureLod(uDetail,wp.zx/s/1.3-d1*6.,4.).r;n+=((m1-.5)*.16+(m2-.5)*.09)*(1.-near)*smoothstep(.10,.5,gap/max(1.,length(vRel)));}
       float al=smoothstep(1.02-uCov-.10,1.02-uCov+.16,n)*step(.01,uCov);float dist=length(vRel);
       vec3 under=uFogC*(1.16-.46*smoothstep(.38,.62,n))*mix(1.,.72,uLow),over=(uSunE*max(uSunDir.y,.02)*.30+skyAt(vec3(0.,1.,0.))*1.5)*(.62+.8*smoothstep(.36,.66,n));
       gl_FragColor=vec4(mix(under,over,step(${DECK}.,cameraPosition.y)),al*smoothstep(0.,160.,abs(vRel.y)+dist*.02));`);
@@ -35,12 +38,15 @@ export function makeWeather(gfx, terrain, env, audio) {
   const N = { high: 9000, medium: 5000, low: 2400 }, MAXN = 9000, BOX = 22, r = rng(91), seed = new Float32Array(MAXN * 4); for (let i = 0; i < seed.length; i++) seed[i] = r();
   const fg = new THREE.InstancedBufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); fg.setIndex([0, 1, 2, 0, 2, 3]); fg.setAttribute('sd', new THREE.InstancedBufferAttribute(seed, 4)); fg.instanceCount = 0;
   const uOff = { value: new THREE.Vector3() }, uRun = { value: new THREE.Vector3() }, uKind = { value: 0 }, uAmt = { value: 0 }, uIn = { value: 0 };
-  const drops = new THREE.Mesh(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, uniforms: { ...U, uOff, uRun, uKind, uAmt, uIn },
-    vertexShader: `attribute vec4 sd;uniform vec3 uOff,uRun;uniform float uKind,uIn,uTime;varying float a;varying vec2 q;void main(){vec3 p=(fract(sd.xyz+uOff)-.5)*${BOX}.;
+  // rooms you stand in, where nothing falls: up to six boxes. M: from a spot measured from the camera to the box, B: half its size
+  const DRY = 6, uDry = { value: Array.from({ length: DRY }, () => new THREE.Matrix4()) }, uDryB = { value: Array.from({ length: DRY }, () => new THREE.Vector3()) }, uDryN = { value: 0 };
+  const drops = new THREE.Mesh(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, uniforms: { ...U, uOff, uRun, uKind, uAmt, uIn, uDry, uDryB, uDryN },
+    vertexShader: `attribute vec4 sd;uniform vec3 uOff,uRun;uniform float uKind,uIn,uTime;uniform mat4 uDry[6];uniform vec3 uDryB[6];uniform int uDryN;varying float a;varying vec2 q;void main(){vec3 p=(fract(sd.xyz+uOff)-.5)*${BOX}.;
       if(uKind>.5)p+=vec3(sin(uTime*1.3+sd.w*40.),0.,cos(uTime*1.1+sd.w*63.))*.35;vec3 run=uRun;float L=length(run);float rad=uKind>.5?.013+.020*sd.w:.0021;vec3 dir=L>1e-4?run/L:vec3(0.,-1.,0.);vec3 al=dir*max(L,rad*2.);
       vec3 sd2=cross(dir,normalize(p));float sl=length(sd2);sd2=sl>1e-3?sd2/sl:vec3(1.,0.,0.);float d=length(p);float px=d*.00085,w=max(rad,px);
       vec3 c=p+al*(position.y-.5)+sd2*position.x*w;q=vec2(position.x,position.y*2.-1.);a=(uKind>.5?.95:1.)*pow(rad/w,uKind>.5?.55:.7)*smoothstep(${BOX / 2}.,${BOX / 2 - 5}.,d)*smoothstep(uIn,uIn+1.2,d);a*=uKind>.5?1.:1./(1.+L*.6);
-      gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*c,1.);}`,
+      for(int i=0;i<uDryN;i++){vec3 e=abs((uDry[i]*vec4(c,1.)).xyz)-uDryB[i];if(max(e.x,max(e.y,e.z))<0.)a=0.;}
+      gl_Position=a<=0.?vec4(2.,2.,2.,1.):projectionMatrix*vec4(mat3(viewMatrix)*c,1.);}`,
     fragmentShader: `uniform vec3 uFogC;uniform float uKind,uAmt;varying float a;varying vec2 q;void main(){float k=uKind>.5?smoothstep(1.,.35,length(q)):(1.-q.x*q.x)*(1.-q.y*q.y);gl_FragColor=vec4(uFogC*(uKind>.5?1.9:2.3),a*k*uAmt);}` })); drops.frustumCulled = false; drops.renderOrder = 9.5; drops.visible = false; scene.add(drops);
 
   // ---- lightning ----
@@ -84,8 +90,8 @@ export function makeWeather(gfx, terrain, env, audio) {
   function set(n, quick) {
     id = WEATHER[n] ? n : 'fair'; W = WEATHER[id]; above = false; terrain.setPuffs(W.puffs ?? 1); U.uCloudP.value.w = (W.cover || 0) > 0.9 ? 0 : 0.72 * (id === 'cloudy' ? 0.5 : 1); if (quick) { wetNow = W.wet || 0; snowNow = W.snow || 0; fallNow = W.rain || W.snow || 0; murk = W.see ? 3 / W.see : 0; } light();
   }
-  let tick = 0; const cv = new THREE.Vector3(), lastC = new THREE.Vector3(), off = [0, 0, 0]; let had = false;
-  function update(dt, cam, vel, inside) {
+  let tick = 0, carried = 0; const mCam = new THREE.Matrix4(); const cv = new THREE.Vector3(), lastC = new THREE.Vector3(), off = [0, 0, 0]; let had = false;
+  function update(dt, cam, vel, inside, wash = 0, rooms = null) {
     clock += dt; tick -= dt; if (tick < 0) { tick = 2; shearNow([cam.position.x, cam.position.y, cam.position.z]); } const y = cam.position.y, hi = (W.cover || 0) > 0.5; if (hi && (above ? y < DECK - 25 : y > DECK + 25)) { above = !above; light(); }
     const k = 1 - Math.exp(-dt / 2.5); wetNow += ((W.wet || 0) - wetNow) * k * 0.4; snowNow += ((W.snow || 0) - snowNow) * k * 0.4; fallNow += ((above ? 0 : W.rain || W.snow || 0) - fallNow) * Math.min(1, k * 3); G.uWet.value = Math.max(wetNow, env.hose ? 0.6 : 0); G.uSnow.value = snowNow; env.wet = G.uWet.value > 0.35; env.grip = snowNow > 0.4 ? 0.42 : env.wet ? 0.62 : 1;
     // the murk, and the white-out inside the grey layer
@@ -94,12 +100,15 @@ export function makeWeather(gfx, terrain, env, audio) {
     // drops: fall and wind, seen from a moving camera
     const kind = snowNow > 0.4 && !W.rain ? 1 : 0, fall = kind ? 1.3 : 8.5, wd = env.wind([cam.position.x, cam.position.y, cam.position.z], clock); cv.copy(cam.position).sub(lastC); lastC.copy(cam.position); const jump = cv.length() > 40 || !had || dt <= 0; had = true;
     const D = [wd[0] * dt, -fall * dt, wd[2] * dt]; for (let i = 0; i < 3; i++) { off[i] += (D[i] - (jump ? 0 : cv.getComponent(i))) / BOX; off[i] -= Math.floor(off[i]); } uOff.value.set(off[0], off[1], off[2]); const shut = kind ? 0.006 : 0.02, lim = 2.2; uRun.value.set(wd[0] - vel[0], -fall - vel[1], wd[2] - vel[2]).multiplyScalar(shut); if (uRun.value.length() > lim) uRun.value.setLength(lim);
-    uKind.value = kind; uAmt.value = Math.min(1, fallNow * 1.6); uIn.value = inside ? 1.6 : 0.3; drops.visible = fallNow > 0.02; fg.instanceCount = Math.round((N[Object.keys(N).find(n => gfx.level === gfx.LEVELS[n])] || 2600) * clamp(0.25 + fallNow * 0.75, 0, 1));
-    gfx.drop.value = inside && !kind ? fallNow * (1 - 0.6 * smooth(25, 95, Math.hypot(vel[0], vel[1], vel[2]))) : 0;      // the wind clears the window as you speed up
+    { const n = rooms ? Math.min(DRY, rooms.length) : 0; for (let i = 0; i < n; i++) { uDry.value[i].copy(rooms[i].m).multiply(mCam.makeTranslation(cam.position.x, cam.position.y, cam.position.z)); uDryB.value[i].copy(rooms[i].b); } uDryN.value = n; }
+    uKind.value = kind; uAmt.value = Math.min(1, fallNow * 1.6) * (1 - 0.6 * smooth(110, 330, Math.hypot(vel[0], vel[1], vel[2])));      // very fast, you pass each drop too quickly to see much of it
+    uIn.value = inside ? 1.6 : 0.3; drops.visible = fallNow > 0.02; fg.instanceCount = Math.round((N[Object.keys(N).find(n => gfx.level === gfx.LEVELS[n])] || 2600) * clamp(0.25 + fallNow * 0.75, 0, 1));
+    // rain on the glass: what the air that blows over it does to the drops
+    { const v = Math.max(Math.hypot(vel[0] - wd[0], vel[1], vel[2] - wd[2]), wash); gfx.drop.value = inside && !kind ? fallNow : 0; carried = (carried + dt * Math.min(5, 0.4 + v * 0.036)) % 900; gfx.blow.value.set(1 - smooth(11, 27, v), smooth(9, 24, v), smooth(35, 230, v), carried); }
     // lightning now and then, thunder when the sound gets here
     if (W.bolt && !above && (next -= dt) < 0) { next = 5 + Math.random() * 11; strike(cam); } if (flash > 0) flash = Math.max(0, flash - dt * 2.6); bolt.visible = flash > 0.55 || (flash > 0.25 && flash < 0.4); U.uFogC.value.copy(gfx.fogC).multiplyScalar(1 + flash * 0.9);
     for (let i = claps.length - 1; i >= 0; i--) if ((claps[i][0] -= dt) < 0) { audio.shot('thunder' + claps[i][2], claps[i][1], 0.85 + Math.random() * 0.25); claps.splice(i, 1); }
-    audio.weather(kind ? 0 : fallNow, inside);
+    audio.weather(kind ? 0 : fallNow, inside || !!(rooms && rooms.length));
   }
   return { set, update, strike, cell, get rough() { return air.total; }, get fall() { return W.rain ? fallNow : 0; }, get id() { return id; }, get above() { return above; }, get wind() { return W.wind; } };
 }

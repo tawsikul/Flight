@@ -112,6 +112,8 @@ export function makePort({ scene, env }) {
   const loc = (o, x, z) => { const c = Math.cos(o.h), n = Math.sin(o.h), dx = x - o.x, dz = z - o.z; return [dx * c + dz * n, dx * n - dz * c]; }, back = (o, u, w) => { const c = Math.cos(o.h), n = Math.sin(o.h); return [o.x + u * c + w * n, o.z + u * n - w * c]; };
   const api = {
     place, wake, floors: () => F, get hall() { return hall; }, get tower() { return tower; }, get wash() { return wash; }, loc, back,
+    // the rooms as boxes, for whatever must stay out of them: [frame, middle, half size]
+    boxes(x, y, z) { const L = [], T = tower ? api.inTower(x, y, z) : 0; if (hall) { const [u, w] = loc(hall, x, z); if (Math.abs(u) < hall.len / 2 + 60 && w > -60 && w < DEEP + 20) L.push([hall, [0, HIGH / 2 - 0.5, DEEP / 2], [hall.len / 2, HIGH / 2 + 0.5, DEEP / 2]]); } if (T === 2) L.push([tower, [0, tower.H + 1.6, 0], [4.3, 2.6, 4.3]]); else if (T) L.push([tower, [0, tower.H / 2, 0], [3.3, tower.H / 2, 3.3]]); return L; },
     inHall(x, y, z) { if (!hall) return false; const [u, w] = loc(hall, x, z); return Math.abs(u) < hall.len / 2 && w > -0.4 && w < DEEP && y > hall.y - 1 && y < hall.y + HIGH; }, inTower(x, y, z) { if (!tower) return 0; const [u, w] = loc(tower, x, z); if (Math.hypot(u, w) > 5.6) return 0; return y > tower.y + tower.H - 0.9 ? 2 : Math.hypot(u, w) < 3.6 ? 1 : 0; },
     // the belt under your feet: how fast it carries you, as a speed in the world
     belt(x, y, z) { if (!hall || Math.abs(y - hall.y) > 0.3) return null; const [u, w] = loc(hall, x, z); for (const b of hall.belts) if (u > b[0] && u < b[1] && w > b[2] && w < b[3]) return [Math.cos(hall.h) * b[4], Math.sin(hall.h) * b[4]]; return null; },

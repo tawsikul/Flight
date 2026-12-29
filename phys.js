@@ -101,6 +101,8 @@ function tumble(s, dt, env) {
   s.q = [x + h * (w * a + y * c - z * b), y + h * (w * b + z * a - x * c), z + h * (w * c + x * b - y * a), w - h * (x * a + y * b + z * c)]; const l = Math.hypot(...s.q); for (let i = 0; i < 4; i++) s.q[i] /= l;
   const g = env.height(s.p[0], s.p[2]) + s.P.gearH * 0.45; if (s.p[1] < g) { s.p[1] = g; s.again = s.v[1] < -8; s.v = [0, 0, 0]; s.w = [0, 0, 0]; s.fall = false; }
 }
+// how far the front wheel can turn at this speed, in degrees
+export const noseAngle = (P, v) => (P.steer - (P.pedal || 0)) / (1 + (v / P.steerV) ** 2) + (P.pedal || 0) / (1 + (v / 40) ** 2);
 export function step(s, inp, dt, env) {
   if (s.crashed) { if (s.fall) tumble(s, dt, env); return; }
   const P = s.P, q = s.q, m = P.mass, W = m * GRAV;
@@ -213,7 +215,9 @@ export function step(s, inp, dt, env) {
     const t = rotInv(q, cross(rw, Fw)); tq[0] += t[0]; tq[1] += t[1]; tq[2] += t[2];
   };
   let down = 0;
-  const speed = Math.hypot(s.v[0], s.v[1], s.v[2]), brake = clamp(Math.max(inp.brake || 0, inp.pedal || 0), 0, 1);
+  // the front wheel: the hand wheel turns it all the way when you crawl, faster than that only the pedals are left, and they move it a few degrees
+  const speed = Math.hypot(s.v[0], s.v[1], s.v[2]); { const to = s.on[0] ? inp.yaw * noseAngle(P, speed) : 0, was = s.nose || 0; s.nose = was + clamp(to - was, -48 * dt, 48 * dt); }
+  const brake = clamp(Math.max(inp.brake || 0, inp.pedal || 0), 0, 1);
   if (s.gear > 0.95) for (let i = 0; i < P.wheels.length; i++) {
     const wh = P.wheels[i], leg = s.legs[i], rw = rot(q, wh.r), px = s.p[0] + rw[0], pz = s.p[2] + rw[2], gy0 = env.height(px, pz) + (env.rough ? env.rough(px, pz) : 0);      // no runway is perfectly smooth
     const pen = gy0 - (s.p[1] + rw[1]);                  // how far the fully stretched wheel would be below the ground
@@ -241,7 +245,7 @@ export function step(s, inp, dt, env) {
     if (!was && s.airT > 0.25) s.touch = Math.max(s.touch, 0.3 - vp[1]);
     const Fn = Fs;
     // which way this wheel rolls; the nose wheel steers with the rudder, less at speed
-    const st = wh.steer ? inp.yaw * P.steer * DEG / (1 + (speed / P.steerV) ** 2) : 0;
+    const st = wh.steer ? s.nose * DEG : 0;
     const fw = rot(q, [Math.sin(st), 0, -Math.cos(st)]); fw[1] = 0;
     const fl = Math.hypot(fw[0], fw[2]);
     const Fw = [0, Fn, 0]; s.skid[i] = 0;

@@ -23,9 +23,13 @@ export function makeFeel(s) {
 }
 // Your eyes sit in front of and above the top of your neck. Turn your head and they move, so near things slide against far things.
 // Without this a cockpit looks like a picture stuck on the screen.
-const NECK = [0, 0.085, -0.115];
+// Looking up or down bends two places: half of it low in the neck, the rest where the skull sits on it. So looking into your lap
+// brings the eyes forwards as well as down, and they stay in front of your chest.
+const LOW = [-0.170, 0.100], TOP = [-0.045, 0.095], SIDE = 0.115;      // both joints, from the eye: [up, back]
 export function neck(yaw, pitch, out) {
-  const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw), y = NECK[1] * cp - NECK[2] * sp, z = NECK[1] * sp + NECK[2] * cp;
+  const a = pitch * 0.5, ca = Math.cos(a), sa = Math.sin(a), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const u = TOP[0] - LOW[0], w = TOP[1] - LOW[1], y = LOW[0] + u * ca - w * sa - TOP[0] * cp + TOP[1] * sp, z = LOW[1] + u * sa + w * ca - TOP[0] * sp - TOP[1] * cp;
+  const r = z - SIDE;      // how far the eyes are in front of the middle of the neck
   // the shoulders come along a little as well
-  out[0] = -sy * -z * 1 - sy * 0.035; out[1] = y - NECK[1] - Math.max(0, -pitch - 0.5) * 0.02; out[2] = z * cy - NECK[2] + (1 - cy) * 0.02; return out;
+  out[0] = sy * r - sy * 0.035; out[1] = y; out[2] = r * cy + SIDE + (1 - cy) * 0.02; return out;
 }

@@ -49,7 +49,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
 
   async function build(p) {
     const X0 = X_(p.lon), Y0 = Y_(p.lat), k = ROUND * Math.cos(p.lat * DEG), lx = X => (X - X0) * k, lz = Y => (Y - Y0) * k, port = { p, X0, Y0, k, dead: false, group: new THREE.Group(), ox: 0, oz: 0, sc: 1 };
-    const rw = p.rw.map(r => ({ ids: [r[0], r[1]], a: [lx(X_(r[3])), lz(Y_(r[2]))], b: [lx(X_(r[5])), lz(Y_(r[4]))], wid: r[6] || (p.size ? 45 : 23), soft: r[7] === 2, lit: !!r[8] || p.size === 2 }));
+    const rw = p.rw.map(r => ({ ids: [r[0], r[1]], a: [lx(X_(r[3])), lz(Y_(r[2]))], b: [lx(X_(r[5])), lz(Y_(r[4]))], wid: r[6] || (p.size ? 45 : 23), soft: r[7] === 2, hard: r[7] === 1, lit: !!r[8] || p.size === 2 }));
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const r of rw) for (const e of [r.a, r.b]) { x0 = Math.min(x0, e[0]); x1 = Math.max(x1, e[0]); z0 = Math.min(z0, e[1]); z1 = Math.max(z1, e[1]); } x0 -= 900; x1 += 900; z0 -= 900; z1 += 900;
     const ti0 = Math.floor((X0 + x0 / k) * Z), ti1 = Math.floor((X0 + x1 / k) * Z), tj0 = Math.floor((Y0 + z0 / k) * Z), tj1 = Math.floor((Y0 + z1 / k) * Z), jobs = [], lines = { runway: [], taxiway: [] }, areas = [], houses = [];
     for (let j = tj0; j <= tj1; j++) for (let i = ti0; i <= ti1; i++) jobs.push(staff.ask('strips', [i, j], 300).then(o => { const loc = r => { const t = new Float64Array(r.length); for (let n = 0; n < r.length; n += 2) { t[n] = lx((i + r[n]) / Z); t[n + 1] = lz((j + r[n + 1]) / Z); } return t; }; for (const n of ['runway', 'taxiway']) for (const r of o[n]) lines[n].push(loc(r)); for (const r of o.area) areas.push(loc(r)); for (const r of o.house) houses.push(loc(r)); }, () => {}));
@@ -96,6 +96,11 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
       const path = t => { g.beginPath(); for (let i = 0; i < t.length; i += 2) g.lineTo(t[i], t[i + 1]); }; g.lineWidth = tw + R * 1.3; for (const t of taxi) { path(t); g.stroke(); } for (const q of port.stands) if (q.lead) { path(q.lead); g.stroke(); } else { g.beginPath(); g.arc(q.x, q.z, q.l, 0, 7); g.fill(); } g.lineWidth = R * 0.6; for (const t of areas) { path(t); g.closePath(); g.fill(); g.stroke(); } for (const r of rw) { g.lineWidth = r.wid + R * 2; const l = r.len / 2 + R * 0.6; path([r.x - r.dx * l, r.z - r.dz * l, r.x + r.dx * l, r.z + r.dz * l]); g.stroke(); }
       const d = g.getImageData(0, 0, fw, fh).data, m = new Uint8Array(fw * fh), todo = [0]; for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 100 ? 1 : 0; m[0] = 2; while (todo.length) { const i = todo.pop(), x = i % fw; for (const j of [x ? i - 1 : -1, x < fw - 1 ? i + 1 : -1, i - fw, i + fw]) if (j >= 0 && j < m.length && !m[j]) { m[j] = 2; todo.push(j); } }
       port.open = (x, z) => { const a = Math.floor((x - fx) / S), b = Math.floor((z - fz) / S); return a >= 0 && b >= 0 && a < fw && b < fh && m[b * fw + a] !== 2; }; port.reach = M; }
+    // How rough is it here? A big airport keeps its runways smooth, a small or narrow strip is patched and wavy. Concrete is laid in slabs, so
+    // you feel and hear the joints; asphalt has none. Every runway gets its own bit of age, always the same one
+    for (const r of rw) { let h = 0; for (const c of (p.icao || p.name || '') + r.ids[0]) h = (h * 31 + c.charCodeAt(0)) % 9973; const age = 0.7 + 0.75 * h / 9973, base = Math.max(p.size === 2 ? 0.15 : p.size === 1 ? 0.3 : 0.7, r.len < 1500 ? 0.55 : 0, r.wid < 25 ? 0.8 : 0); r.deck = r.soft ? { k: 1, joint: 0 } : { k: base * age * (r.hard ? 1.15 : 1), joint: r.hard ? Math.min(1, 0.25 + base * age) : 0 }; }
+    const way = { k: p.size === 2 ? 0.35 : p.size ? 0.5 : 0.9, joint: 0.45 };      // taxiways and aprons: slabs, rolled over slowly
+    port.deck = (x, z) => { for (const r of rw) { const px = x - r.x, pz = z - r.z; if (Math.abs(px * r.dx + pz * r.dz) < r.len / 2 + 20 && Math.abs(pz * r.dx - px * r.dz) < r.wid / 2 + 3) return r.deck; } return way; };
     port.strip = (x, z) => { let d = -99; for (const r of rw) { if (r.soft) continue; const px = x - r.x, pz = z - r.z; d = Math.max(d, Math.min(r.len / 2 - Math.abs(px * r.dx + pz * r.dz), r.wid / 2 - Math.abs(pz * r.dx - px * r.dz))); } return d; };
 
     // ---- draw it ----
@@ -174,7 +179,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     camera.updateProjectionMatrix();
   }
   const api = {
-    E, built, blocks, houses(v) { wall.visible = v; }, get on() { return on; }, get here() { return here; }, get at() { return on ? [A.lat, A.lon] : [0, 0]; }, get spot() { return on ? [latOf(E.mY(s.p[2])), lonOf(E.mX(s.p[0]))] : null; }, home: () => away(false),
+    E, built, blocks, deck: (x, z) => { for (const b of built.values()) { const u = (x - b.ox) / b.sc, v = (z - b.oz) / b.sc; if (b.deck && (b.strip(u, v) > 0 || b.paved(u, v))) return b.deck(u, v); } return null; }, houses(v) { wall.visible = v; }, get on() { return on; }, get here() { return here; }, get at() { return on ? [A.lat, A.lon] : [0, 0]; }, get spot() { return on ? [latOf(E.mY(s.p[2])), lonOf(E.mX(s.p[0]))] : null; }, home: () => away(false),
     // fetch everything for one airport and settle there. tell(0..1) reports how far along it is
     async go(p, tell = () => {}) {
       if (busy) return false; busy = true; try {

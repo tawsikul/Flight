@@ -11,8 +11,8 @@ export const SEATS = {
   b77w: [{ name: 'Captain', at: [0, 0, 0] }, { name: 'First officer', at: [1.14, 0, 0] }, { name: 'Observer', at: [0.57, 0.12, 1.05] }],
 }; SEATS.a359 = SEATS.a388; SEATS.b2 = [{ name: 'Pilot', at: [0, 0, 0] }, { name: 'Mission commander', at: [1.32, 0, 0] }];
 export const HOLDS = {
-  c172: [{ lean: 0.10, feet: { L: foot(-0.115, -0.935, -0.775, 0.7, 'a26'), R: foot(0.057, -0.935, -0.775, 0.7, 'a29') } },
-    { lean: 0.10, feet: { L: foot(0.365, -0.935, -0.775, 0.7, 'a30'), R: foot(0.537, -0.935, -0.775, 0.7, 'a33') } }],
+  c172: [{ lean: 0.24, short: 0.07, feet: { L: foot(-0.115, -0.935, -0.775, 0.7, 'a26'), R: foot(0.057, -0.935, -0.775, 0.7, 'a29') } },
+    { lean: 0.24, short: 0.07, feet: { L: foot(0.365, -0.935, -0.775, 0.7, 'a30'), R: foot(0.537, -0.935, -0.775, 0.7, 'a33') } }],
   f16: [{ lean: 0.42, elbow: 0.12, feet: { L: foot(-0.15, -0.735, -0.83, 1.0, 'a1'), R: foot(0.15, -0.735, -0.83, 1.0, 'a2') } }],
   f22: [{ lean: 0.24, elbow: 0.12, feet: { L: foot(-0.165, -0.86, -0.72, 0.9, 'a3'), R: foot(0.165, -0.86, -0.72, 0.9, 'a2') } }],
   f35: [{ lean: 0.26, elbow: 0.12, feet: { L: foot(-0.15, -0.83, -0.76, 0.9), R: foot(0.15, -0.83, -0.76, 0.9) } }],

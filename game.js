@@ -10,9 +10,9 @@ import { ROOM, floorAt, makeSolid } from './solids.js';
 import { makeInside } from './inside.js';
 import { makePort } from './port.js';
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
-import { step, spawn, newState, attitude, rot, rotInv, air, REV_OFF } from './phys.js';
+import { step, spawn, newState, attitude, rot, rotInv, air, noseAngle, REV_OFF } from './phys.js';
 import { PLANES, PLANE_IDS } from './planes.js';
-import { AIRPORTS, land, env } from './world.js';
+import { AIRPORTS, land, env, onRunway as onRunwayAt } from './world.js';
 import { makeTerrain, G } from './terrain.js';
 import { CLEARED, makeAirports, makeTrees, stir } from './scenery.js';
 import { makeSystems } from './systems.js';
@@ -462,7 +462,7 @@ function towing(dt) {
     let left = -bt * Math.hypot(L[bi][0] - L[bi - 1][0], L[bi][1] - L[bi - 1][1]); for (let i = bi; i < L.length; i++) left += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]);
     if (left < 0.5 || (left < 2.5 && Math.abs(V) < 0.15 && tug.v < -0.2 && (tug.lag = (tug.lag || 0) + dt) > 4)) { untug('Push back done. Parking brake is on'); if (bound) taxiTo(bound); return; }
     const wb = P.wheelbase || 6, look = Math.max(6, wb * 0.62); let go = look, i = bi, t = bt, gx, gz; for (;;) { const p = L[i - 1], q = L[i], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, r = l * (1 - t); if (go <= r || i === L.length - 1) { const k = t + go / l; gx = p[0] + (q[0] - p[0]) * k; gz = p[1] + (q[1] - p[1]) * k; break; } go -= r; i++; t = 0; }
-    gx -= s.p[0]; gz -= s.p[2]; const d = Math.atan2(-f[0] * gz + f[1] * gx, -f[0] * gx - f[1] * gz); steer = clamp(-Math.atan(2 * wb * Math.sin(d) / Math.hypot(gx, gz)) / (P.steer * Math.PI / 180), -1, 1); want = -Math.min(2.9, Math.sqrt(0.7 * Math.max(0, left - 0.4)) + 0.25);
+    gx -= s.p[0]; gz -= s.p[2]; const d = Math.atan2(-f[0] * gz + f[1] * gx, -f[0] * gx - f[1] * gz); steer = clamp(-Math.atan(2 * wb * Math.sin(d) / Math.hypot(gx, gz)) / (noseAngle(P, Math.abs(V)) * Math.PI / 180), -1, 1); want = -Math.min(2.9, Math.sqrt(0.7 * Math.max(0, left - 0.4)) + 0.25);
   }
   const hand1 = tug.by === 'hand', most = hand1 ? 0.42 : 1.2; if (hand1) tug.v = want; else tug.v += clamp(want - tug.v, -0.55 * dt, 0.7 * dt); const push = clamp((tug.v - V) * 2.5, -most, most) * dt; s.v[0] += f[0] * push; s.v[2] += f[1] * push; if (!hand.r || tug.by) inp.yaw = steer; inp.pedal = 0;
 }
@@ -539,7 +539,7 @@ const settle = d => { const real = !!(d.o[0] || d.o[1]); d.w0 = d.w0 || [d.f[0],
 const net = startNet(() => ({ s, plane: P.id, sky, at: globe.at.map(v => Math.round(v * 1e7) / 1e7), ...sharing(), mn: home1.on, vh: yard.report(), tx: atc ? atc.sent() : null, tw: atWork, mc: onAir, rm: crew ? crew.inside() : null, ...(flock ? flock.report(left) : {}), ...(arms ? arms.report() : {}), ...(meet ? meet.report() : {}), walk: crew ? crew.report() : null, name: store.get('name', '') }), () => { for (const d of net.peers.values()) if (d.wt > sky.at && d.wt < Date.now() + 6e4 && WEATHER[d.wx] && !d.far) { setWeather(d.wx, d.wt); if (d.wx === 'live') { if (globe.on) liveNow(true); else setWeather('fair', d.wt); } break; } }, { place: settle, onVoice: (id, st) => radio.onVoice(id, st), onSound: (id, a) => radio.onSound(id, a), onMusic: (id, a, q, o) => music.onMusic(id, a, q, o) });
 const tags = $c('tags'), tagFor = cls => { const t = document.createElement('div'); t.className = 'tag ' + cls; tags.appendChild(t); return t; };
 let portTags = AIRPORTS.map(() => tagFor('ap'));
-const va = new THREE.Vector3(), met = new Set();
+const va = new THREE.Vector3(), vLook = new THREE.Vector3(), qLook = new THREE.Quaternion(), met = new Set();
 // two planes that start on the same spot: one of them moves to a free place further along
 const taken = (x, z, room) => [...net.peers.values()].some(d => !d.far && !d.rd && Math.hypot(d.f[0] - x, d.f[2] - z) < room);
 function apart(d) { if (home1.on || d.far || d.rd || ride || sim.manual || flown || !s.wheelsDown || Math.hypot(s.v[0], s.v[2]) > 3 || (crew && crew.on)) return; if (Math.hypot(d.f[0] - s.p[0], d.f[2] - s.p[2]) < P.length / 2 + 25 && net.luck > d.r) start(began); }
@@ -552,7 +552,7 @@ function drawOthers(dt) {
     if (!o) { let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const Q = PLANES[d.plane] || PLANES.c172; o = { hash: h, c: [...d.c], plane: makePlane(Q, COLOURS[h % COLOURS.length]), P: Q, tag: tagFor('pl'), fresh: true, type: d.plane, name: Q.name }; o.rig = fx.rig(o.plane, Q.id, Q.span, Q.length); scene.add(o.plane.group); others.set(id, o); if (!met.has(id)) { met.add(id); tell((d.n || 'A friend') + ' joined'); apart(d); } }
     // where they said they were, moved on by their speed for the time since
     const g = o.plane.group, T = net.tracks.get(id); if (!T || !T.last) continue; o.away = d.far; if (d.far) { g.visible = false; o.tag.style.display = 'none'; if (o.crew) o.crew.group.visible = false; continue; } if (aboardMe(o, d, dt)) continue; g.visible = true; T.at(now, g.position, g.quaternion); { const e = 1 - Math.exp(-dt * 12); for (let i = 0; i < 6; i++) o.c[i] += (d.c[i] - o.c[i]) * e; const two = [...net.peers.values()].filter(e => e.rd && e.rd === d.r && e.n).map(e => e.n); o.name = d.n ? [d.n, ...two].join(' and ') + ', ' + o.P.short : o.P.name; }
-    const c = o.c, bn = o.P.kind === 'fighter' ? c[5] : 0; o.plane.pose({ thr: d.down ? 0 : d.thr, gear: d.gear, burner: bn, ail: c[0], el: c[1], rud: c[2], flap: c[3], spoil: c[4], bay: d.by, speed: Math.hypot(d.f[3], d.f[5]), down: d.f[1] - env.height(d.f[0], d.f[2]) < 7 }, dt); o.rig.lights(d.down ? DARK : LIT, U.uTime.value, camera, env, { p: [g.position.x, g.position.y, g.position.z], v: [d.f[3], 0, d.f[5]] }); o.rig.pose({ thr: d.thr, burner: bn }, camera, dt); crew.other(o, d, dt, o.hash);
+    const c = o.c, bn = o.P.kind === 'fighter' ? c[5] : 0; o.plane.pose({ thr: d.down ? 0 : d.thr, gear: d.gear, burner: bn, ail: c[0], el: c[1], rud: c[2], flap: c[3], spoil: c[4], bay: d.by, speed: Math.hypot(d.f[3], d.f[5]), steer: d.f[1] - env.height(d.f[0], d.f[2]) < o.P.gearH + 0.6 ? c[2] * noseAngle(o.P, Math.hypot(d.f[3], d.f[5])) : 0, down: d.f[1] - env.height(d.f[0], d.f[2]) < 7 }, dt); o.rig.lights(d.down ? DARK : LIT, U.uTime.value, camera, env, { p: [g.position.x, g.position.y, g.position.z], v: [d.f[3], 0, d.f[5]] }); o.rig.pose({ thr: d.thr, burner: bn }, camera, dt); crew.other(o, d, dt, o.hash);
   }
   for (const [id, d] of net.peers) yard.friend(id, d.far ? null : d.vh, dt); for (const [id, o] of others) if (!net.peers.has(id)) { met.delete(id); yard.friend(id, null, dt); if (o.crew) o.crew.free(); scene.remove(o.plane.group); o.tag.remove(); others.delete(id); }
 }
@@ -718,8 +718,30 @@ const km = d => (d < 950 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1
 function place(tag, x, y, z, text, minDist) {
   va.set(x, y, z); const d = va.distanceTo(camera.position); va.project(camera);
   if (va.z > 1 || d < minDist || Math.abs(va.x) > 1.05 || Math.abs(va.y) > 1.05) { tag.style.display = 'none'; return; }
+  // not through the floor of your own cockpit
+  if (cams.inside && cams.panel && cockpit.ready && cockpit.hides && cockpit.hides(vLook.set(x, y, z).sub(camera.position).normalize().applyQuaternion(qLook.copy(me.group.quaternion).invert()), gfx.renderer)) { tag.style.display = 'none'; return; }
   tag.style.display = ''; tag.textContent = text + ' ' + km(d);
   tag.style.transform = `translate(${(va.x + 1) / 2 * innerWidth}px,${(1 - va.y) / 2 * innerHeight}px) translate(-50%,-6px)`;
+}
+
+// ---- what the wheels roll on: how rough it is, and whether there are joints between slabs ----
+const ISLE = [{ k: 0.2, joint: 0 }, { k: 1.05, joint: 0 }], SLABS = { k: 0.4, joint: 0.45 };
+function deckNow(dt) {
+  if (!s.wheelsDown && s.p[1] - env.height(s.p[0], s.p[2]) > 60) return; const x = s.p[0], z = s.p[2]; let d = SLABS;
+  if (globe.on) d = globe.deck(x, z) || SLABS; else { const i = AIRPORTS.findIndex(a => { const r = onRunwayAt(a, x, z); return Math.abs(r.along) < a.len / 2 + 20 && Math.abs(r.across) < a.wid / 2 + 3; }); if (i >= 0 && ISLE[i]) d = ISLE[i]; }
+  env.deck.k += (d.k - env.deck.k) * Math.min(1, dt * 3); env.deck.joint = d.joint;
+}
+
+// ---- where rain cannot fall: the cabin you walk in, the hall, the tower and the jet bridges ----
+const ROOMS = Array.from({ length: 6 }, () => ({ m: new THREE.Matrix4(), b: new THREE.Vector3() })), rooms = [], HULLW = { b77w: 3.0, a388: 3.45, a359: 2.88 };
+function shelter() {
+  rooms.length = 0; if (!crew.on || yard.drive) return rooms; const W = crew.walker, c = camera.position;
+  // f: a frame with x, y, z and a heading h, the same one floors use; mid: the middle in it; half: half its size
+  const add = (f, mid, half) => { if (rooms.length > 5) return; const q = ROOMS[rooms.length], a = Math.cos(f.h), n = Math.sin(f.h); q.m.set(a, 0, n, -(f.x * a + f.z * n) - mid[0], 0, 1, 0, -f.y - mid[1], n, 0, -a, -(f.x * n - f.z * a) - mid[2], 0, 0, 0, 1); q.b.set(...half); rooms.push(q); };
+  if (W.cab) { const q = ROOMS[0]; q.m.copy(me.group.matrixWorld).invert(); q.b.set(HULLW[P.id] || 1.2, 7, P.length); rooms.push(q); return rooms; }
+  const L = port.boxes(c.x, c.y, c.z), on = W.fl && W.fl.v && W.fl.v.k === 'bridge'; if (!on && !port.inHall(c.x, c.y, c.z) && !port.inTower(c.x, c.y, c.z)) return rooms;
+  for (const b of on ? [W.fl.v] : yard.bridges.filter(b => Math.hypot(b.x - c.x, b.z - c.z) < 26).slice(0, 1)) for (const f of b.floors) { const p = f.plates[0], lo = Math.min(p[4], p[5]), hi = Math.max(p[4], p[5]); add(f, [(p[0] + p[1]) / 2, (lo + hi) / 2 + 1.2, (p[2] + p[3]) / 2], [(p[1] - p[0]) / 2 + 0.15, (hi - lo) / 2 + 1.5, (p[3] - p[2]) / 2 + 0.2]); }
+  for (const [f, mid, half] of L) add(f, mid, half); return rooms;
 }
 
 // ---------- the voices in the cockpit ----------
@@ -897,7 +919,7 @@ function inCockpit(dt, g) {
   
   const prop = P.kind === 'prop', n1 = prop ? 0 : 20 + 78 * Math.max(s.thr, s.rev * 0.72), k = 1 - Math.exp(-dt * 1.2); eng.n1 += ((prop ? (700 + 1950 * s.thr) / 27 : n1) - eng.n1) * k; eng.egt += ((prop ? 560 + 180 * s.thr : 390 + 380 * s.thr + 120 * (s.burner || 0)) - eng.egt) * k * 0.6;
   qi[0] = -s.q[0]; qi[1] = -s.q[1]; qi[2] = -s.q[2]; qi[3] = s.q[3]; const v = rot(qi, s.v), go = gr > 12, vs = s.v[1] * FT * 60, turnRate = go ? 9.81 * Math.tan(clamp(a.bank, -75, 75) * Math.PI / 180) / Math.max(gr, 30) * 57.3 : 0;
-  cockpit.light(gfx.exposure, U.uSunDir.value, gfx.suns[0], scene.environment, g.quaternion); cockpit.look(cams.head, cams.zoom); cockpit.glass(g.quaternion, U.uSunDir.value, gfx.suns[0], U.uAmbUp.value, weather.fall || 0, s.ias, dt); cduBox.draw();
+  cockpit.light(gfx.exposure, U.uSunDir.value, gfx.suns[0], scene.environment, g.quaternion); cockpit.look(cams.head, cams.zoom); cockpit.glass(g.quaternion, U.uSunDir.value, gfx.suns[0], U.uAmbUp.value, gfx.wetFilm ? 0 : weather.fall || 0, gfx.blow.value, dt); cduBox.draw();
   cockpit.work(dt); for (const k in swing) swing[k] += (SYS[k] - swing[k]) * (1 - Math.exp(-dt * 4)); revNow += (inp.rev - revNow) * (1 - Math.exp(-dt * 7)); cockpit.sync({ ...swing, rev: revNow, ias: s.ias * KT, mach: s.mach, alt: s.p[1] * FT, vs, vsf: vs / 60, roll: a.bank, pitch: a.pitch, hdg: a.heading, turn: clamp(turnRate / 3, -2, 2), slip: go ? clamp(-v[0] / gr * 8, -1, 1) : 0, elev: -inp.pitch, ail: inp.roll, rud: inp.yaw, rpm: 700 + 1950 * s.thr, n1: eng.n1, n2: 60 + 0.4 * eng.n1 });
   const [gearT, flapT, spT, trT] = insideT, D = Math.hypot(dx, dz);
   cockpit.page({ speed: s.ias * KT, mach: s.mach, alt: s.p[1] * FT, agl: (s.p[1] - env.height(s.p[0], s.p[2])) * FT, ground: s.wheelsDown, vs, heading: a.heading, pitch: a.pitch, bank: a.bank, g: gz, gs: gr * KT, stall: s.stall > 0.35, x: s.p[0], z: s.p[2], range: SYS.range ? [8, 15, 30, 60][SYS.range] : gr > 90 ? 15 : 8, ap: SYS.text(),
@@ -916,7 +938,7 @@ function headUp() {
 function drawNow(dt) {
   U.uTime.value += dt;
   const g = me.group; g.position.set(s.p[0], s.p[1], s.p[2]); g.quaternion.set(s.q[0], s.q[1], s.q[2], s.q[3]);
-  me.pose({ thr: s.thr, gear: s.gear, burner: s.burner, ail: s.ail, el: s.el, rud: s.rud, flap: s.flap, spoil: s.spoil, bay: arms.open, lift: s.crashed ? 0 : s.g, heave: s.feel[1] / 9.81 - 1, alpha: s.wheelsDown ? 0 : s.alpha, steer: inp.yaw / (1 + Math.hypot(s.v[0], s.v[2]) / 12), speed: Math.hypot(s.v[0], s.v[2]), touch: s.on, down: s.wheelsDown > 0, comp: s.comp, sq: s.sq, open: SYS, run: SYS.run, off: SYS.run < 0.05, air: s.wheelsDown ? 0 : 1 }, dt); g.visible = (!cams.inside || inside.shows || (cams.panel && P.kind !== 'airliner')) && !(s.crashed && /water/.test(s.crashed));
+  me.pose({ thr: s.thr, gear: s.gear, burner: s.burner, ail: s.ail, el: s.el, rud: s.rud, flap: s.flap, spoil: s.spoil, bay: arms.open, lift: s.crashed ? 0 : s.g, heave: s.feel[1] / 9.81 - 1, alpha: s.wheelsDown ? 0 : s.alpha, steer: s.wheelsDown ? s.nose || 0 : 0, speed: Math.hypot(s.v[0], s.v[2]), touch: s.on, down: s.wheelsDown > 0, comp: s.comp, sq: s.sq, open: SYS, run: SYS.run, off: SYS.run < 0.05, air: s.wheelsDown ? 0 : 1 }, dt); g.visible = (!cams.inside || inside.shows || (cams.panel && P.kind !== 'airliner')) && !(s.crashed && /water/.test(s.crashed));
   me.uFlat.value = s.wheelsDown ? env.height(s.p[0], s.p[2]) + 0.0 : -1e5;
   rig.lights(SYS, U.uTime.value, camera, env, s); rig.pose({ noz: me.noz, thr: s.thr, burner: s.burner, vapour: rig.vap, cone: rig.con }, camera, dt);
   // A plane stays clean. Dust from dry earth or spray from a wet runway reaches the belly; the wind takes most of it off again in flight, rain the rest
@@ -928,14 +950,14 @@ function drawNow(dt) {
   if (cams.panel) inCockpit(dt, g); if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on');
   ringing(dt); yard.update(dt, inp.yaw); ROOM.uEx.value = 1 / gfx.exposure; ROOM.uOut.value.copy(U.uAmbUp.value); inside.draw(dt); if (crew.on) port.wake(); port.update(dt, camera, towerScreen); { const q = camera.position; if (globe.on) globe.houses(!port.inHall(q.x, q.y, q.z)); } washing2(dt); if (home1.on) parade(dt); crew.update(dt); drawOthers(dt); flock.draw(dt); flock.eye(); flock.tags(); arms.draw(dt); arms.mark(); drawChutes(dt); if (dt > 0) { leaks(dt); scraping(); } camera.updateMatrixWorld();
   if (dt > 0) { fx.update(dt, s, P, me, rig, camera, env, !cams.inside); } fx.draw(dt, camera);
-  va.copy(camera.position).sub(g.position); const cd = va.length(); fwd.set(0, 0, 1).applyQuaternion(g.quaternion); if (!shove) audio.effort = 0; const W1 = crew.walker, plc = cams.inside ? 1 : crew.on && W1.cab ? 2 : crew.on && (port.inHall(W1.x, W1.y + 0.5, W1.z) || port.inTower(W1.x, W1.y + 0.3, W1.z)) ? 3 : 0; audio.update(s, P, cams.inside || plc === 2, cd > 0.1 ? va.dot(fwd) / cd : 0, cd, dt, { place: plc, fwd: plc === 2 ? clamp((-6 - W1.z) / 18, -1, 1) : 0, paved: env.paved(s.p[0], s.p[2]), brake: Math.max(inp.brake, inp.pedal), rev: s.rev, run: SYS.run, power: SYS.battery, sys: SYS, flaps: inp.flaps, ap: SYS.ap.on, want: inp.throttle, rain: G.uWet.value > 0.3 ? 0.7 : 0, agl: s.p[1] - env.height(s.p[0], s.p[2]) + (P.wheels[1] ? P.wheels[1].r[1] : 0), kt: s.ias * KT, vr: P.vRotate * KT * 0.96 });
+  va.copy(camera.position).sub(g.position); const cd = va.length(); fwd.set(0, 0, 1).applyQuaternion(g.quaternion); if (!shove) audio.effort = 0; const W1 = crew.walker, plc = cams.inside ? 1 : crew.on && W1.cab ? 2 : crew.on && (port.inHall(W1.x, W1.y + 0.5, W1.z) || port.inTower(W1.x, W1.y + 0.3, W1.z)) ? 3 : 0; audio.update(s, P, cams.inside || plc === 2, cd > 0.1 ? va.dot(fwd) / cd : 0, cd, dt, { deck: env.deck, place: plc, fwd: plc === 2 ? clamp((-6 - W1.z) / 18, -1, 1) : 0, paved: env.paved(s.p[0], s.p[2]), brake: Math.max(inp.brake, inp.pedal), rev: s.rev, run: SYS.run, power: SYS.battery, sys: SYS, flaps: inp.flaps, ap: SYS.ap.on, want: inp.throttle, rain: G.uWet.value > 0.3 ? 0.7 : 0, agl: s.p[1] - env.height(s.p[0], s.p[2]) + (P.wheels[1] ? P.wheels[1].r[1] : 0), kt: s.ias * KT, vr: P.vRotate * KT * 0.96 });
   camera.updateMatrixWorld();
   { const no = crew.on && crew.walker.cab; AIRPORTS.forEach((a, i) => { if (!portTags[i]) return; if (no) portTags[i].style.display = 'none'; else place(portTags[i], a.x, a.elev + 30, a.z, a.name, 2500); }); }
   for (const o of others.values()) { if (o.away || o.in) continue; const w = o.wk && o.crew && o.crew.group.visible ? o.crew.group.position : null; if (w) place(o.tag, w.x, w.y + 2.1, w.z, 'Pilot', 6); else place(o.tag, o.plane.group.position.x, o.plane.group.position.y + 6, o.plane.group.position.z, o.name, 60); }
   if (dt > 0) blow(dt); gmap.small(dt); atc.update(dt); airTime(); for (const d of net.peers.values()) if (d.tx && !d.far) atc.hear(d);
   hud(dt); globe.draw();
   yard.settle(camera.position, dt); terrain.update(camera, [terrain.clouds].concat(trees.grass || []), notWet()); airports.update(camera); trees.update(camera);
-  weather.update(dt, camera, s.v, cams.inside && cams.panel); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4), g, lively());
+  weather.update(dt, camera, s.v, cams.inside && cams.panel, P.kind === 'prop' ? s.thr * 24 : 0, shelter()); headUp(); gfx.render(camera, cams.panel && cockpit.ready ? cockpit : null, g.position, Math.max(9, P.span * 0.75 + 4), g, lively());
 }
 
 // the air that planes push aside: under a low pass, and behind engines that work hard near the ground
@@ -962,6 +984,7 @@ function autopilot(dt) {
   const o = nav.steer(a); if (o.climb && s.ias < P.vApp * 1.3) o.vs = 9; if (!A.on) { apH = null; return; } holdLevel(dt, { alt: o.alt, v: o.v, vs: o.vs, flare: o.flare, bank: () => o.bank }); if (o.idle) set.throttle(inp.throttle - dt * 0.55 - Math.max(0, dt * 0.4));
 }
 function advance(dt) {
+  deckNow(dt);
   if (ride) { rideStep(dt); arms.step(dt, 0); flock.step(dt, 0); meet.step(0, 0); return; } readControls(dt); towedBy(); if (tug) towing(dt); if (gave) handOver(dt); if (!sim.auto && (SYS.ap.on || !(cams.moves && !sticksFly))) autopilot(dt); arms.step(dt, left); meet.step(dt, left); flock.step(dt, left); SYS.tick(dt); left += dt; airUp = s.wheelsDown ? 0 : airUp + dt; let n = 0;
   while (left >= STEP && n++ < 20) { for (let i = 0; i < 3; i++) pp[i] = s.p[i]; for (let i = 0; i < 4; i++) pq[i] = s.q[i]; step(s, inp, STEP, env); left -= STEP; }
   if (n >= 20) left = 0; if (net.peers.size || flock.job || flock.wings) touch(dt);
