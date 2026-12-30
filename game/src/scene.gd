@@ -1,5 +1,6 @@
 extends Node3D
 const World = preload("res://src/world.gd")
+const Airport = preload("res://src/airport.gd")
 ## Everything you see of the island: ground, sea, runways, sky and sun.
 
 const CH := 32                 # cells in one piece of ground
@@ -98,13 +99,26 @@ func _tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial:
 	return m
 
 func _airports() -> void:
+	Airport.build_all(self)
 	var asphalt := _tar(Vector3(0.100, 0.102, 0.106), false); var slab := _tar(Vector3(0.245, 0.24, 0.228), true)
 	var yellow := StandardMaterial3D.new(); yellow.albedo_color = Color("c98a08"); yellow.roughness = 0.65
+	var white := StandardMaterial3D.new(); white.albedo_color = Color("c4c4bd"); white.roughness = 0.65; var red := StandardMaterial3D.new(); red.albedo_color = Color("9c1f14"); red.roughness = 0.65
 	for ai in World.AIRPORTS.size():
 		var a: Dictionary = World.AIRPORTS[ai]
 		for q in World.PAVED:
 			if q[0] == ai: _strip(a, q[1], q[2], q[3], q[4], slab if q[5] == "apron" else asphalt, 0.012)
 		_strip(a, 0, 0, a.len, a.wid, _tar(Vector3(0.088, 0.089, 0.093), false, load("res://tex/runway_%s.png" % str(a.name).to_lower())), 0.02)
+		# the painted lines, as in the browser game
+		var line := func(al: float, ac: float, l: float, w: float, m: Material = yellow) -> void: _strip(a, al, ac, l, w, m, 0.035)
 		if ai == 0:
-			_strip(a, 0, 200, 3530, 0.35, yellow, 0.035)
-			for al in [-1750, -900, 0, 900, 1750]: _strip(a, al, 100, 0.35, 200, yellow, 0.035)
+			line.call(0, 200, 3530, 0.35)
+			for sd in [-12, 12]: line.call(0, 200 + sd, 3530, 0.25)
+			for al in [-1750, -900, 0, 900, 1750]:
+				line.call(al, 100, 0.35, 200); line.call(al, 52, 26, 0.35); line.call(al, 53.2, 26, 0.35)
+				for i in 9: line.call(al - 12 + i * 3, 54.6, 1.5, 0.35)
+			line.call(300, 262, 800, 0.35)
+			for i in 7:
+				var al := -30 + i * 110; line.call(al, 326, 0.35, 128); line.call(al, 388, 6, 0.5, white); line.call(al + 52, 345, 0.25, 130, red)
+		else:
+			line.call(-90, 46, 440, 0.25); line.call(120, 24, 0.25, 40)
+

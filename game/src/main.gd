@@ -64,6 +64,8 @@ func _ready() -> void:
 		var b := ConfigFile.new(); b.load("user://boot.cfg"); b.set_value("boot", "tries", 0); b.save("user://boot.cfg"))
 	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "runway"); muted = cfg.get_value("game", "muted", false); AudioServer.set_bus_mute(0, muted)
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("at="): var q := a.substr(3).split(","); s = Phys.spawn(P, float(q[0]), float(q[1]), float(q[2]), World); cam_fresh = true      # for tests: stand anywhere
 	var args := OS.get_cmdline_user_args(); _show("fly" if ("now" in args or shot_at >= 0 and not "home" in args or auto != "" or net_log > 0) else "home")
 	for a in args:
 		if a.begins_with("tap="):
