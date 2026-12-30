@@ -38,11 +38,11 @@ float gT(vec3 n,vec3 p){return abs(n.x)>.5?p.z:p.x;}`).replace('#include <normal
 const glaze = g => g.traverse(o => { if (o.isMesh) o.material = GLASS; });
 
 // ---------- letters that stand free, a hand thick ----------
-export function letters(text, h, color = '#f4f7f8') {
+export function letters(text, h, color = '#f4f7f8', glow = false) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), f = 150; g.font = `700 ${f}px "Barlow Semi Condensed",system-ui,sans-serif`; const w = Math.ceil(g.measureText(text).width) + 20; c.width = Math.min(2048, w); c.height = 150; const k = c.width / w; g.font = `700 ${f * k}px "Barlow Semi Condensed",system-ui,sans-serif`; g.fillStyle = color; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(text, c.width / 2, 80);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const W = h * w / 110, H = h * 150 / 110, P = [], U = [], C = [], I = [], n = 5; for (let i = 0; i < n; i++) { const z = -0.24 + i * 0.06, e = i === n - 1 ? 1 : 0.42; P.push(-W / 2, -H / 2, z, W / 2, -H / 2, z, W / 2, H / 2, z, -W / 2, H / 2, z); U.push(0, 0, 1, 0, 1, 1, 0, 1); for (let q = 0; q < 4; q++) C.push(e, e, e); const o = i * 4; I.push(o, o + 1, o + 2, o, o + 2, o + 3); }
   const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); b.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); b.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); b.setIndex(I); const m = new THREE.MeshBasicMaterial({ map: t, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide }); m.fog = false; m.userData.own = true;
-  mod(m, 'letters', sh => { Object.assign(sh.uniforms, ROOM); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uEx,uLit;uniform vec3 uOut;').replace('#include <opaque_fragment>', 'gl_FragColor=vec4(diffuseColor.rgb*(.55*uLit*uEx+.40*uOut),1.);'); }); const o = new THREE.Mesh(b, m); o.userData.w = W; return o;
+  mod(m, glow ? 'letters2' : 'letters', sh => { Object.assign(sh.uniforms, ROOM); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uEx,uLit;uniform vec3 uOut;').replace('#include <opaque_fragment>', glow ? 'gl_FragColor=vec4(diffuseColor.rgb*.40*uOut+vec3(.80,.90,1.)*vColor*uLit*uEx*(1.-smoothstep(.02,.35,dot(uOut,vec3(.33))/max(uEx,.01))),1.);' : 'gl_FragColor=vec4(diffuseColor.rgb*(.55*uLit*uEx+.40*uOut),1.);'); }); const o = new THREE.Mesh(b, m); o.userData.w = W; return o;
 }
 
 // ---------- what a terminal can look like ----------

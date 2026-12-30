@@ -12,20 +12,22 @@ def once(k,plane,order):
         if step=='far': js("__sim.start('far');__sim.view('chase')",'far')
         if step=='cockpit': js("__sim.view('captain')",'cockpit')
         if step=='dhaka': js(TRIP,'Dhaka');time.sleep(25)
+        if step=='hall': js("__sim.port.wake();return !!__sim.port.term",'hall');time.sleep(8)
         time.sleep(5);state(n+' '+step);slow(n+' '+step)
+        if step in('dhaka','hall') and k<2: grab(f'{k}-{plane}-{step}')
         if why(): break
     js(LATE,'late');mem(n);w=why();log('LOOP',n,'->','STOPPED at '+step+': '+w if w else 'fine')
-TRIP="(async()=>{try{const m=await import('./globe.js'),B=await m.openBook();window.__v=await __sim.visit(B.code('VGHS'),'runway')}catch(e){window.__v=String(e)}})()"
+TRIP="(async()=>{try{const m=await import('./globe.js'),B=await m.openBook();window.__v=await __sim.visit(B.code('VGHS'),'stand')}catch(e){window.__v=String(e)}})()"
 try:
     d.get(B+'files.json')
     if True:
-        for u in ('m/b77w-hull.webp','m/a225-hull.webp','m/b77w-in.webp'):
+        for u in ('m/b77w-hull.webp',):
             d.get(B+'tools/parts.html?w=squeeze&u='+u)
             for i in range(60):
                 time.sleep(1);p=d.execute_script("return window.__p||[]")
                 if p and p[-1].startswith('END'): break
             for l in p: log('PART',l)
-    PL=[('a225',['stand','cockpit','far','dhaka'])]*5+[('b77w',['stand','dhaka','cockpit'])] if N=='1' else [('a225',['wait','stand','dhaka']),('b77w',['stand','cockpit','far','dhaka']),('a225',['stand','cockpit','far','dhaka']),('mig29',['stand','cockpit','far','dhaka']),('conc',['stand','cockpit','far','dhaka']),('b789',['stand','cockpit','far','dhaka'])]
+    PL=[('b77w',['dhaka','hall','cockpit']),('a225',['stand','dhaka','hall','far']),('a225',['dhaka','hall','cockpit','far']),('mig29',['dhaka','hall']),('a225',['dhaka','cockpit','hall'])]
     for k,(p,o) in enumerate(PL):
         try: once(k,p,o)
         except Exception as e: log('EXC',p,str(e)[:300])

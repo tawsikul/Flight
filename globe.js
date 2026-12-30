@@ -3,6 +3,7 @@
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { makeEarth, X_, Y_, latOf, lonOf, metres } from './earth.js';
 import { findTerminal, terminalGates } from './terminal.js';
+import { dacSite } from './dhaka.js';
 import { AIRPORTS, PAVED, swap, DEG } from './world.js';
 import { U, mod, SOFT, lend } from './gfx.js';
 import { SURF, SURF_GLSL, LAYER } from './surf.js';
@@ -34,7 +35,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
   const low = new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType); low.needsUpdate = true;
 
   // ---------- one real airport ----------
-  const asphalt = tarmac('a', null, '.100,.102,.106'), slab = tarmac('s', null, '.245,.24,.228', true), yellow = paint(0xc98a08); slab.polygonOffsetFactor += 1.5; slab.polygonOffsetUnits += 12;      // where they overlap, the taxiway shows
+  const asphalt = tarmac('a', null, '.100,.102,.106'), slab = tarmac('s', null, '.245,.24,.228', true), pale = tarmac('p', null, '.56,.52,.445', true), yellow = paint(0xc98a08); slab.polygonOffsetFactor += 1.5; slab.polygonOffsetUnits += 12; pale.polygonOffsetFactor += 1.5; pale.polygonOffsetUnits += 12;      // where they overlap, the taxiway shows
   // a strip laid over the ground: middle line, width, height above the ground
   function ribbon(out, pts, w, up, high, step = 30, square = false) {
     const P = []; for (let i = 0; i < pts.length; i += 2) { const x = pts[i], z = pts[i + 1], n = P.length; if (n && Math.hypot(P[n - 1][0] - x, P[n - 1][1] - z) < 0.4) continue; if (n) { const [a, b] = P[n - 1], l = Math.hypot(x - a, z - b), m = Math.floor(l / step); for (let k = 1; k <= m; k++) if (l - k * step > step * 0.3) P.push([a + (x - a) * k * step / l, b + (z - b) * k * step / l]); } P.push([x, z]); }
@@ -70,10 +71,11 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     for (const t of taxi) for (let i = 0; i < t.length; i += 2) { x0 = Math.min(x0, t[i] - 300); x1 = Math.max(x1, t[i] + 300); z0 = Math.min(z0, t[i + 1] - 300); z1 = Math.max(z1, t[i + 1] + 300); }
 
     // ---- where planes park ----
+    const own = p.icao === 'VGHS' ? dacSite(lx, lz) : null; if (own) taxi.push(...own.lanes);      // Dhaka has its real new terminal
     { const f = await findStands({ code: p.icao, size: p.size, lx: v => lx(X_(v)), lz: v => lz(Y_(v)), taxi, rw, houses }); if (port.dead) return null; port.stands = f.stands; port.web = f.web; }
     for (const q of port.stands) { x0 = Math.min(x0, q.x - 200); x1 = Math.max(x1, q.x + 200); z0 = Math.min(z0, q.z - 200); z1 = Math.max(z1, q.z + 200); }
     // ---- the terminal: the building that looks at the planes ----
-    const term = port.term = findTerminal({ houses, stands: port.stands, taxi, rw, tw, size: p.size }), nGates = term && p.size ? terminalGates(term, port.web, port.stands, p.size) : 0, termBox = term && [[-1, -term.apron], [1, -term.apron], [1, term.D + 20], [-1, term.D + 20]].map(([s, b]) => term.at(s * (term.L / 2 + 16), b)); if (term) for (const [x, z] of termBox) { x0 = Math.min(x0, x - 200); x1 = Math.max(x1, x + 200); z0 = Math.min(z0, z - 200); z1 = Math.max(z1, z + 200); }
+    const term = port.term = own || findTerminal({ houses, stands: port.stands, taxi, rw, tw, size: p.size }), nGates = own ? own.join(port) : term && p.size ? terminalGates(term, port.web, port.stands, p.size) : 0, termBox = term && [[-1, -term.apron], [1, -term.apron], [1, term.D + 20], [-1, term.D + 20]].map(([s, b]) => term.at(s * (term.L / 2 + 16), b)); if (term) for (const [x, z] of termBox) { x0 = Math.min(x0, x - 200); x1 = Math.max(x1, x + 200); z0 = Math.min(z0, z - 200); z1 = Math.max(z1, z + 200); }
     const pad = q => { const u = q.l / 2, w = q.w / 2, at = (a, b) => [q.x + q.dx * a - q.dz * b, q.z + q.dz * a + q.dx * b]; return [at(u, -w), at(u, w), at(-u, w), at(-u, -w)]; };
 
     // ---- level the ground: the free height map has every hangar and tree in it, so smooth it out under the airport ----
@@ -95,7 +97,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     port.shape = (x, z, h) => { if (!inBox(x, z)) return h; const m = grid(K, x, z); if (m > 0.002) h += (grid(H, x, z) - h) * smooth(0, 0.8, m); for (const r of rw) { const px = x - r.x, pz = z - r.z, al = px * r.dx + pz * r.dz, ac = Math.abs(pz * r.dx - px * r.dz), e = Math.max(0, Math.abs(al) - r.len / 2 - 40); if (ac < r.wid / 2 + 90 && e < 160) { const w = (1 - smooth(r.wid / 2 + 14, r.wid / 2 + 90, ac)) * (1 - smooth(0, 160, e)); h += (r.high(clamp(al, -r.len / 2 - 60, r.len / 2 + 60)) - h) * w; } } return h; };
     // the terminal stands on dead level ground, and under its floor the ground is a little lower, so that it never comes up through the tiles
     if (term) { const lay = port.shape, raw = (x, z) => lay(x, z, Math.max(0, E.rawAt(X0 + x / k, Y0 + z / k))), S = []; for (const a of [-0.4, -0.2, 0, 0.2, 0.4]) S.push(raw(...term.at(term.L * a, -5))); S.push(raw(...term.at(term.well, -5))); S.sort((p, q) => p - q); term.y = (S[2] + S[3]) / 2; const hw = term.L / 2;
-      port.shape = (x, z, h) => { h = lay(x, z, h); const px = x - term.x, pz = z - term.z; if (Math.abs(px) + Math.abs(pz) > 700) return h; const a = Math.abs(px * term.ux + pz * term.uz), b = -(px * term.nx + pz * term.nz), out = Math.max(a - hw - 10, -14 - b, b - term.D - 20, 0); if (out > 45) return h; h += (term.y - h) * (1 - smooth(0, 45, out)); const inn = Math.min(hw - 1 - a, b - 0.8, term.D - 0.8 - b); return inn > 0 ? h - 0.45 * Math.min(1, inn / 1.2) : h; }; }
+      port.shape = (x, z, h) => { h = lay(x, z, h); const px = x - term.x, pz = z - term.z; if (Math.abs(px) + Math.abs(pz) > (own ? 1500 : 700)) return h; const a = Math.abs(px * term.ux + pz * term.uz), b = -(px * term.nx + pz * term.nz), out = Math.max(a - hw - 10, -14 - b, b - term.D - 20, 0); if (out > 45) return h; h += (term.y - h) * (1 - smooth(0, 45, out)); const inn = Math.min(hw - 1 - a, b - 0.8, term.D - 0.8 - b); return inn > 0 ? h - 0.45 * Math.min(1, inn / 1.2) : h; }; }
     const up = (x, z) => port.shape(x, z, Math.max(0, E.rawAt(X0 + x / k, Y0 + z / k)));
     port.box = [x0, z0, x1, z1]; port.rw = rw; port.reach = reach;
 
@@ -117,9 +119,9 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     const pin = [], g = port.group, o1 = { p: [], u: [], i: [] }, o2 = { p: [], u: [], i: [] };
     const o0 = { p: [], u: [], i: [] }; for (const q of port.stands) { ribbon(o0, [q.x - q.dx * q.l / 2, q.z - q.dz * q.l / 2, q.x + q.dx * q.l / 2, q.z + q.dz * q.l / 2], q.w, up, 0.03, 12, true); if (!q.lead) continue; ribbon(o0, q.lead, tw, up, 0.03, 15); if (p.size) { ribbon(o2, q.lead, 0.3, up, 0.06, 15); const f = q.in ? 0.32 : -0.32, X = q.x + q.dx * q.l * f, Zz = q.z + q.dz * q.l * f; ribbon(o2, [q.x, q.z, X, Zz], 0.3, up, 0.06, 15); ribbon(o2, [X - q.dz * -3, Zz + q.dx * -3, X - q.dz * 3, Zz + q.dx * 3], 0.45, up, 0.06, 15); } }
     // the paving between the terminal and the planes
-    if (term) { const na = Math.ceil((term.L + 20) / 15), nb = Math.ceil(term.apron / 12), o = { p: [], u: [], i: [] }; for (let j = 0; j <= nb; j++) for (let i = 0; i <= na; i++) { const a = (i / na - 0.5) * (term.L + 20), b = -term.apron * j / nb, [x, z] = term.at(a, b + 0.4); o.p.push(x, up(x, z) + 0.022, z); o.u.push(0.5, a); } for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) { const a = j * (na + 1) + i, b = a + 1, c = a + na + 1, d = c + 1; o.i.push(a, c, b, b, c, d); } spots(o, pin); const m = shapeOf(o, slab, -2.97); g.add(m); }
-    spots(o0, pin); if (o0.p.length) g.add(shapeOf(o0, slab, -2.95));
-    for (const t of taxi) { ribbon(o1, t, tw, up, 0.03, 15); if (p.size) ribbon(o2, t, 0.32, up, 0.06, 15); } spots(o1, pin); if (o1.p.length) g.add(shapeOf(o1, asphalt, -2.9)); if (o2.p.length) g.add(shapeOf(o2, yellow, -2.7));
+    if (term) { const na = Math.ceil((term.L + 20) / 15), nb = Math.ceil(term.apron / 12), o = { p: [], u: [], i: [] }; for (let j = 0; j <= nb; j++) for (let i = 0; i <= na; i++) { const a = (i / na - 0.5) * (term.L + 20), b = -term.apron * j / nb, [x, z] = term.at(a, b + 0.4); o.p.push(x, up(x, z) + 0.022, z); o.u.push(0.5, a); } for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) { const a = j * (na + 1) + i, b = a + 1, c = a + na + 1, d = c + 1; o.i.push(a, c, b, b, c, d); } for (const [u0, u1, v0, v1] of own ? own.pads : []) { const na = Math.ceil((u1 - u0) / 15), nb = Math.ceil((v1 - v0) / 12), k = o.p.length / 3; for (let j = 0; j <= nb; j++) for (let i = 0; i <= na; i++) { const a = u0 + (u1 - u0) * i / na, [x, z] = term.at(a, v1 + (v0 - v1) * j / nb); o.p.push(x, up(x, z) + 0.022, z); o.u.push(0.5, a); } for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) { const a = k + j * (na + 1) + i, b = a + 1, c = a + na + 1, d = c + 1; o.i.push(a, c, b, b, c, d); } } spots(o, pin); const m = shapeOf(o, own ? pale : slab, -2.97); g.add(m); }
+    if (own) for (const t of own.lanes) ribbon(o0, t, tw, up, 0.03, 15); spots(o0, pin); if (o0.p.length) g.add(shapeOf(o0, own ? pale : slab, -2.95));
+    for (const t of taxi) { if (!t.slab) ribbon(o1, t, tw, up, 0.03, 15); if (p.size) ribbon(o2, t, 0.32, up, 0.06, 15); } spots(o1, pin); if (o1.p.length) g.add(shapeOf(o1, asphalt, -2.9)); if (o2.p.length) g.add(shapeOf(o2, yellow, -2.7));
     rw.forEach((r, ri) => {
       if (r.soft) return; const o = { p: [], u: [], i: [] }, n = Math.ceil(r.len / 30), W = 4; for (let j = 0; j <= n; j++) for (let i = 0; i <= W; i++) { const al = (j / n - 0.5) * r.len, ac = (i / W - 0.5) * r.wid; o.p.push(r.x + r.dx * al - r.dz * ac, r.high(al) + 0.05, r.z + r.dz * al + r.dx * ac); o.u.push(i / W, j / n); } for (let j = 0; j < n; j++) for (let i = 0; i < W; i++) { const a = j * (W + 1) + i, b = a + 1, c = a + W + 1, d = c + 1; o.i.push(a, b, c, b, d, c); } spots(o, pin);
       r.sign = { len: r.len, wid: r.wid, hdg: r.hdg, ids: r.ids.map((v, e) => (v && /^\d/.test(v) ? v.replace(/^(\d)(?!\d)/, '0$1') : String(Math.round(((r.hdg + e * 180) % 360) / 10) || 36).padStart(2, '0'))) }; r.pic = lend(runwayPicture(r.sign, true)); r.skin = tarmac('r', r.pic, '.088,.089,.093'); g.add(shapeOf(o, r.skin, -2.8 + ri * 0.01));
