@@ -13,6 +13,7 @@ const soon = (p, ms, other) => Promise.race([p.catch(() => other), new Promise(r
 // the shaders share most of their lines: every line is there once, and a shader is a row of steps through them ("a" = four times one on)
 function unpack(S, cache) { const L = S.lines.split('\n'); for (const k in S.words) { let p = 0, t = ''; for (const q of S.words[k].split(' ')) { if (q === 'a') for (let i = 0; i < 4; i++) t += L[++p] + '\n'; else t += L[p += +q] + '\n'; } cache.set(k, t); } }
 export async function openEngine(canvas) {
+  if (/[?&]rec\b/.test(location.search)) await import('./rec.js');      // for tests only
   if (!navigator.gpu) throw Error('this browser has no WebGPU');
   // seed.json: every shader and pipeline the game was seen to use while it was tested
   const seed = soon(fetch(new URL('seed.json', import.meta.url)).then(r => (r.ok ? r.json() : null)), 9000, null), own = soon(get('own'), 1500, null);
@@ -21,8 +22,10 @@ export async function openEngine(canvas) {
   const cache = new Map(), S = await seed, O = await own; if (S) unpack(S, cache); const stamp = S ? S.stamp : ''; if (O && O.stamp === stamp) for (const k in O.words) cache.set(k, O.words[k]);
   const gl = await openGPU(canvas, words, { cache }), pipes = S ? S.pipes : []; gl.known = [...pipes, ...(O && O.stamp === stamp ? O.pipes.map(t => [t, '', 7]) : [])];
   // [recipe, for each plane the first situation that needs it, the picture qualities it was seen with as bits]
-  // situations: 0 at the stand, 1 on the runway and in the air, 2 the other cameras, 3 night, 4 weather, 5 weather at night, 6 on foot, 7 effects, 8 a lighter picture, 9 not with this plane
-  const at = S && S.planes || []; gl.builder = makeBuilder(gl); gl.list = (plane, lev, tags) => { const i = at.indexOf(plane); return gl.known.filter(([, d, l]) => { if (!(l & lev)) return false; const g = !d ? 0 : i < 0 ? Math.min(...d) : +d[i]; return g < 9 && (!tags || tags.includes(g)); }).map(q => q[0]); }; gl.miss = (plane, lev, tags) => gl.list(plane, lev, tags).filter(t => !gl.ready.has(t));
+  // situations: 0 at the stand, 1 on the runway and in the air, 2 the other cameras, 3 night, 4 weather, 5 weather at night, 6 on foot, 7 effects, 8 a lighter picture, 9 not with this plane. An 'e' at the end: only over the real Earth
+  const at = S && S.planes || []; gl.builder = makeBuilder(gl); gl.list = (plane, lev, tags) => { const i = at.indexOf(plane); return gl.known.filter(([, d, l, x]) => { if (!(l & lev)) return false; if (x) return !tags || tags.includes(x); const g = !d ? 0 : i < 0 ? Math.min(...d) : +d[i]; return g < 9 && (!tags || tags.includes(g)); }).map(q => q[0]); }; gl.miss = (plane, lev, tags) => gl.list(plane, lev, tags).filter(t => !gl.ready.has(t));
   gl.keep = async () => { if (!gl.late.length) return; const w = {}, had = O && O.stamp === stamp ? O : { words: {}, pipes: [] }; const all = new Set([...had.pipes, ...gl.late]); for (const t of all) { const R = JSON.parse(t); for (const k of [R.v, R.f]) if (!(S && S.words[k]) && cache.has(k)) w[k] = cache.get(k); } if (all.size > 600) return; try { await put('own', { stamp, words: w, pipes: [...all] }); } catch (e) { /* no room: it is built again next time */ } };
+  setInterval(() => gl.pulse(), 1000);
+  gl.slow = gl.apple;      // everything until the first picture goes in small steps as well
   return gl;
 }

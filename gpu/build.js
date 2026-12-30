@@ -15,7 +15,7 @@ export function makeBuilder(gl) {
     try {
       R = JSON.parse(s); if (!cache.has(R.v) || !cache.has(R.f)) return null; gl.dev.pushErrorScope('validation'); const p0 = gl.cook(R, true), no = gl.dev.popErrorScope(), ping = gl.q.onSubmittedWorkDone().then(() => performance.now() - t, () => 0);
       const P = await p0, ms = performance.now() - t, held = await ping; if (await no) throw Error('shader'); if (!has(s)) gl.ready.set(s, P); B.n++; B.ms += ms; return { ms, held };
-    } catch (e) { gl.cold = (gl.cold || 0) + 1; gl.coldWhy = (R && R.n || '?') + ': ' + (e.message || e); if (R) for (const k of [R.v, R.f]) { cache.delete(k); gl.mods.delete(k); } return null; } finally { B.active--; B.last = performance.now(); }
+    } catch (e) { if (gl.fell(e)) return null; gl.cold = (gl.cold || 0) + 1; gl.coldWhy = (R && R.n || '?') + ': ' + (e.message || e); if (R) for (const k of [R.v, R.f]) { cache.delete(k); gl.mods.delete(k); } return null; } finally { B.active--; B.last = performance.now(); }
   }
   // ---- helpers
   const hire = n => Promise.all(Array.from({ length: n }, () => new Promise(done => {
@@ -37,7 +37,7 @@ export function makeBuilder(gl) {
   }
   // all of these, as fast as the device can. Nothing should be drawn meanwhile
   B.need = async (list, step) => {
-    const L = list.filter(s => !has(s)), n = L.length; if (!n) return 0; const left = () => { let k = 0; for (const s of list) if (!has(s)) k++; return k; }, say = () => { if (step) step(n - left(), n); };
+    const L = list.filter(s => !has(s)), n = L.length; if (!n) return 0; await gl.idle(); /* building and drawing get in each other's way, and Safari only gives a batch 3 seconds */ const left = () => { let k = 0; for (const s of list) if (!has(s)) k++; return k; }, say = () => { if (step) step(n - left(), n); };
     if (!B.how && L.length > 10) { await find(L); say(); } if (B.how === 'help' && !(await staff())) B.how = 'hold';
     const run = async h => { while (L.length && !gl.lost) { const s = L.shift(); if (h) await h.build(s); await one(s); say(); } };
     await Promise.all(B.how === 'help' ? crew.flatMap(h => [run(h), run(h)]) : Array.from({ length: B.how === 'hold' ? 2 : 6 }, () => run(null))); return n;

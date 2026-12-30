@@ -65,12 +65,12 @@ let gfx, engine = null, engineSaid = '';
   const back = why => { store.set('engine', ''); store.set('engine-try', ''); store.set('engine-why', why); engineSaid = why; };
   if (/[?&]gpu\b/.test(location.search) || store.get('engine', '') === 'gpu') {
     if (store.get('engine-try', '') === '1') back('it did not get past the start');
-    else { store.set('engine-try', '1'); try { engine = await (await import('./gpu/start.js')).openEngine(canvas); } catch (e) { console.error('WebGPU: ' + (e.message || e)); back(String(e.message || e).slice(0, 160)); } }
+    else { store.set('engine-try', '1'); try { engine = await (await import('./gpu/start.js')).openEngine(canvas); engine.pics = await import('./gpu/prime.js'); } catch (e) { console.error('WebGPU: ' + (e.message || e)); back(String(e.message || e).slice(0, 160)); } }
     addEventListener('pagehide', () => { if (!engine || !engine.lost) store.set('engine-try', ''); });
   }
 }
 try { gfx = createView(canvas, engine || undefined); } catch (e) { if (engineSaid && !/[?&]gpu\b/.test(location.search)) location.reload(); else $('fail').style.display = 'flex'; throw e; }
-const GIVEN = engine ? 'give3-' : 'give2-';
+const GIVEN = engine ? 'give4-' : 'give2-';
 // The new engine needs its shaders built before the first picture that uses them. What the first scene needs is built while the rest loads, the rest at the menu, and nothing in the middle of a flight
 const levBit = id => ({ high: 1, medium: 2, low: 4 }[id] || 1); let warmed = null, warmAt = [0, 1]; if (engine) warmed = engine.builder.need(engine.list(PLANES[store.get('plane', '')] ? store.get('plane', '') : 'c172', levBit(store.get('gfx', 'high')), [0, 1, 8]), (a, n) => { warmAt = [a, n]; });
 loadSurf(gfx.level.q > 1 ? 512 : 256, Math.min(8, gfx.level.aniso || 4));
@@ -143,6 +143,7 @@ let began = false, home = 0, wantRw = '', stand = null; const port0 = () => AIRP
 const startEnd = a => { const L = nav.ends(a); return L.find(q => q.name === wantRw) || nav.best(L, 0, 0, false) || L[0]; };
 let flock = null, arms = null, meet = null;      // formation and fuel in the air (flock.js), targets and bombs (arms.js)
 function start(inAir, saved, onFoot) {
+  starts++;
   s.bow = 0; bowUp = false;
   if (flock) flock.reset(inAir === 'join'); else if (inAir === 'join') inAir = false; if (arms) arms.reset(); if (meet && inAir !== 'meet') meet.stop(true);
   const a = port0(), E = startEnd(a); began = inAir; stand = null; if (inAir === 'stand') { stand = ways.pick(a, P, (x, z) => !taken(x, z, P.span / 2 + 35)); if (!stand) inAir = began = false; }
@@ -225,7 +226,7 @@ let sticksFly = false;                // free and drone cameras: false = the sti
 
 // ---------- the pilot ----------
 const veil = $c('veil'); let veilOn = false;
-function fade(go, no) { if (no) { tell(no); return; } if (sim.manual) { go(); return; } if (veilOn) return; veilOn = true; veil.classList.add('on'); setTimeout(() => { go(); draw(0.016); setTimeout(() => { veil.classList.remove('on'); veilOn = false; }, 90); }, 260); }
+function fade(go, no) { if (no) { tell(no); return; } if (sim.manual) { go(); return; } if (veilOn) return; veilOn = true; veil.classList.add('on'); setTimeout(async () => { go(); await peek(); setTimeout(() => { veil.classList.remove('on'); veilOn = false; }, 90); }, 260); }
 let inside = null, airUp = 0;      // life on board (inside.js), and how long this flight has been in the air
 // the hold of the An-225: with the nose open you can walk up the ramp and in. Counted from the plane's middle: right, ahead, height
 const holdF = makeFloor({ plates: [[-2.8, 2.8, -13, 28.85, -2.80, -2.80], [-2.55, 2.55, 28.8, 36.62, -2.80, -5.98]], solids: [[1.75, 3.4, -7.9, 4.0], [-3.4, -1.75, -7.9, 4.0], [-1.25, 1.25, -3.4, -0.2], [-1.25, 1.25, -7.2, -4.0], [-1.25, 1.25, -11, -7.8]], on: false });
@@ -740,7 +741,7 @@ const gmap = makeGroundMap({ mini: $c('mini'), box: $c('gmap'), ways, on: store.
 $c('bMap').onclick = () => { closeMenu(); gmap.show(); };
 async function visit(p, air = false, quiet = false) {
   if (going) return false; if (home1.on) home1.hide(); if (ride) leave(); going = true; atlas.hide(); closeMenu(); $c('tripT').textContent = p ? 'Flying to ' + (p.city || p.name) : 'Back to the island'; step1(0.03); trip.classList.add('on'); let ok = true;
-  try { if (!p) { globe.home(); store.set('place', ''); if (sky.id === 'live') setWeather(store.get('wx', 'fair'), Date.now(), true); start(air); } else { const port = await globe.go(p, step1); if (!port) throw 0; store.set('place', p.icao); start(air); if (store.get('wxe', 'live') === 'live') { if (sky.id !== 'live') setWeather('live', Date.now(), true); wxAt = null; await Promise.race([liveNow(2), new Promise(r => setTimeout(r, 5000))]); } draw(0.016); await globe.settle(step1); } }
+  try { if (!p) { globe.home(); store.set('place', ''); if (sky.id === 'live') setWeather(store.get('wx', 'fair'), Date.now(), true); start(air); } else { const port = await globe.go(p, step1); if (!port) throw 0; store.set('place', p.icao); start(air); if (store.get('wxe', 'live') === 'live') { if (sky.id !== 'live') setWeather('live', Date.now(), true); wxAt = null; await Promise.race([liveNow(2), new Promise(r => setTimeout(r, 5000))]); } await peek(); await globe.settle(step1); } }
   catch (e) { ok = false; globe.home(); store.set('place', ''); start(false); if (!quiet) setTimeout(() => tell('Could not load the map. Check the internet'), 300); }
   going = false; trip.classList.remove('on'); last = performance.now(); mark(); if (gfx.time === 'live') sunNow(); return ok;
 }
@@ -783,7 +784,7 @@ async function visitPal(d, along = false) {
 }
 const follow = d => { visitPal(d, true); };
 // start over at the nearest airport. On the real Earth that may be far from here, so wait for its ground
-async function again(air) { const a = port0(), far = globe.on && Math.hypot(a.x - s.p[0], a.z - s.p[2]) > (air ? 14000 : 6000); start(air); if (!far || going) return; going = true; $c('tripT').textContent = 'To ' + a.name; step1(0.4); trip.classList.add('on'); draw(0.016); await globe.settle(step1); going = false; trip.classList.remove('on'); last = performance.now(); }
+async function again(air) { const a = port0(), far = globe.on && Math.hypot(a.x - s.p[0], a.z - s.p[2]) > (air ? 14000 : 6000); start(air); if (!far || going) return; going = true; $c('tripT').textContent = 'To ' + a.name; step1(0.4); trip.classList.add('on'); await peek(); await globe.settle(step1); going = false; trip.classList.remove('on'); last = performance.now(); }
 const mark = () => { $c('src').textContent = globe.on ? 'Sentinel-2 cloudless by EOX, USGS, © OpenStreetMap contributors, VersaTiles, Mapterhorn' : ''; txt('tMap', globe.on && AIRPORTS[0].real ? AIRPORTS[0].code || 'the world' : 'the island'); };
 
 // labels that float over airports and players
@@ -1083,7 +1084,7 @@ function blow(dt) {
 const notWet = () => [yard.root, ...port.things()];
 // is something else moving close by, so that its shadow has to be drawn more often?
 const lively = () => { if (crew.on && !crew.walker.cab || yard.drive || tug) return true; const c = camera.position; for (const o of others.values()) if (o.plane.group.visible && c.distanceToSquared(o.plane.group.position) < 160000) return true; return false; };
-const sim = { test: v => { testing = v; }, build: (ids, step) => engine.builder.need(ids.flatMap(id => engine.list(id, levBit(levelNow()))), step), THREE, quirks, facts, shock, airTime, music, meet: () => meet, arms: () => arms, flock: () => flock, openMenu, setTime, SYS, calls, feel, blow, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, yard, port, setPort, gatesOf, item: () => item, shove: () => shove, dirt: () => DIRT.uDirt.value, cabin: () => inside.get(), inside: () => inside, door: () => inside.outside(), gmap: () => gmap, radio, atc, work: v => { atWork = v; }, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
+const sim = { waiting: () => !!(holding || (engine && engine.chain)), test: v => { testing = v; }, build: (ids, step) => engine.builder.need(ids.flatMap(id => engine.list(id, levBit(levelNow()))), step), THREE, quirks, facts, shock, airTime, music, meet: () => meet, arms: () => arms, flock: () => flock, openMenu, setTime, SYS, calls, feel, blow, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, yard, port, setPort, gatesOf, item: () => item, shove: () => shove, dirt: () => DIRT.uDirt.value, cabin: () => inside.get(), inside: () => inside, door: () => inside.outside(), gmap: () => gmap, radio, atc, work: v => { atWork = v; }, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
 let left = 0, last = performance.now();
 // the autopilot flies until you take the stick
 function autopilot(dt) {
@@ -1112,13 +1113,24 @@ function countFrame(now) {
 }
 const CPU = { n: 0, sum: 0, all: 0 }; let shown = 0;
 // ---- the new engine: is everything built that this situation needs? If not, the picture waits a moment for it, instead of stumbling again and again afterwards
+// On Safari a new scene is first drawn twice where nobody sees it, in thin slices: see slowly() in gpu.js
+const practised = new Set(); let starts = 0; const practise = async k => { for (let i = 0; i < 2 && !engine.lost && (!k || sceneKey() === k); i++) await engine.rehearse(() => draw(0)); };
+const sceneKey = () => [home1.on, crew && crew.on, P.id, sky.id, gfx.time, levelNow(), cams.id, globe.on, globe.on && globe.here ? globe.here.icao : '', starts].join();
 let holding = 0, sceneWas = ''; const laterOn = () => { const b = P.id, l = levBit(levelNow()); engine.builder.later([...engine.list(b, l, [7, 4, 3, 5]), ...engine.list(b, l), ...engine.known.filter(q => q[2] & l).map(q => q[0])]); }, levelNow = () => Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high';
+const lacking = () => { const dark = /night|evening|live/.test(gfx.time), wet = !/^(fair|clear)$/.test(sky.id); return engine.miss(P.id, levBit(levelNow()), [0, 1, 8, ...(home1.on ? [] : [2, 7]), ...(dark ? [3] : []), ...(wet ? [4] : []), ...(dark && wet ? [5] : []), ...(crew && crew.on ? [6] : []), ...(globe.on ? ['e'] : [])]); };
 function sceneReady() {
-  const dark = /night|evening|live/.test(gfx.time), wet = !/^(fair|clear)$/.test(sky.id), k = [home1.on, crew && crew.on, P.id, sky.id, gfx.time, levelNow()].join(); if (k === sceneWas) return; sceneWas = k;
-  const L = engine.miss(P.id, levBit(levelNow()), [0, 1, 8, ...(home1.on ? [] : [2, 7]), ...(dark ? [3] : []), ...(wet ? [4] : []), ...(dark && wet ? [5] : []), ...(crew && crew.on ? [6] : [])]); if (!L.length) return;
+  const k0 = sceneKey(); if (k0 === sceneWas) return; if (sceneWas.split(',')[2] !== P.id) practised.clear(); sceneWas = k0; if (!lacking().length && engine.pics.pending(renderer, scene).mb < 12 && !(engine.apple && !practised.has(k0))) return;
   const box = $c('wait'), t = setTimeout(() => { box.textContent = 'Getting ready'; box.classList.add('on'); }, 350), end = () => { if (!holding) return; holding = 0; clearTimeout(t); box.classList.remove('on'); last = performance.now(); laterOn(); };
-  holding = 1; engine.builder.need(L, (a, n) => { box.textContent = `Getting ready, ${Math.round(a / n * 100)}%`; }).then(end, end); setTimeout(end, 45000);
+  holding = 1; const all = async () => {
+    // the scene can change while all this goes on (a trip, another camera): then it starts again with the new one
+    for (let i = 0; i < 8 && !engine.lost && holding; i++) {
+      const k = sceneWas = sceneKey(), L = lacking(); if (L.length) await engine.builder.need(L, (a, n) => { box.textContent = `Getting ready, ${Math.round(a / n * 100)}%`; }); if (sceneKey() !== k) continue;
+      await engine.pics.prime(renderer, engine, engine.pics.pending(renderer, scene).list); if (engine.apple && !practised.has(k)) await practise(k); if (sceneKey() === k) { practised.add(k); return; }
+    }
+  }; all().then(end, end); setTimeout(end, 45000);
 }
+// the first picture of a new place, once everything for it is there
+async function peek() { if (engine && !sim.manual) for (let i = 0; i < 900; i++) { if (!holding) sceneReady(); if (!holding) break; await new Promise(r => setTimeout(r, 50)); } draw(0.016); }
 function frame(now) {
   requestAnimationFrame(frame); if (engine && !sim.manual) { if (!holding) sceneReady(); if (holding) { last = now; return; } } if (gfx.every > 1 && (odd = !odd)) return; if (engine && !resized && engine.full()) return; resized = false; countFrame(now);
   const raw = Math.max(0, (now - last) / 1000), t0 = performance.now(); last = now;
@@ -1126,7 +1138,7 @@ function frame(now) {
   if (!testing && !paused) gfx.pace(engine && !engine.builder.steady(now) ? 1 : raw); let dt = Math.min(raw, 0.1);
   beat += (dt - beat) * 0.1; owed += dt - beat; const pay = clamp(owed * 0.08, -0.0015, 0.0015); owed -= pay; if (Math.abs(owed) > 0.08) { owed = 0; beat = dt; } dt = beat + pay;
   if (paused && net.peers.size) showSheet(true); if (!going && !paused) { advance(dt); globe.step(dt); } else hudT -= dt; simT += dt * 1000; net.tick(simT - left * 1000); draw(paused ? 0 : dt); CPU.sum += performance.now() - t0; CPU.n++; CPU.all++;
-  if (engine && ++shown < 400) { if (engine.count > 12) { store.set('engine', ''); store.set('engine-try', ''); store.set('engine-why', engine.errs[0].slice(0, 300)); store.set('engine-tell', '1'); location.reload(); } else if (shown === 150) store.set('engine-try', ''); }
+  if (engine && ++shown < 400) { if (engine.count > 12 && !engine.lost) { store.set('engine', ''); store.set('engine-try', ''); store.set('engine-why', engine.errs[0].slice(0, 300)); store.set('engine-tell', '1'); location.reload(); } else if (shown === 150) store.set('engine-try', ''); }
 }
 
 // keep the flight going if the page is updated while someone is flying
@@ -1147,6 +1159,6 @@ async function comeBack(o) {
   if (o.icao) { const p = (await openBook()).code(o.icao); if (!p || !(await visit(p, kind, true))) return; if (o.p && o.at) { const [la, lo] = globe.at, dx = (o.at[1] - lo) * Math.PI / 180 * 6378137 * Math.cos(la * Math.PI / 180), dz = (la - o.at[0]) * Math.PI / 180 * 6371000; k = { ...o, p: [o.p[0] + dx, o.p[1], o.p[2] + dz] }; } }
   if (o.menu) { home1.show(); return; } if (k.p) { start(kind, k); if (o.air) { SYS.engage(!!(o.ap && o.ap.on)); if (o.ap && o.ap.on) Object.assign(SYS.ap, o.ap); } if (o.run > 0.5) { SYS.engines(1); s.run = 1; } else if (!o.air) SYS.fresh(true); if (o.view && o.view !== 'chase') pickCam(o.view); } tell('The graphics stopped for a moment. You are back where you were', 5);
 }
-const boot = saved => { const go = /[?&]now\b/.test(location.search) || !!(saved && saved.p); if (saved && PLANES[saved.plane] && saved.plane !== P.id) { P = PLANES[saved.plane]; scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); } makeCockpit(); start(go ? false : 'stand', saved); window.__sim = sim; if (!go) { home1.show(); lastTrip().catch(() => {}); } draw(0.016); $('loading').remove(); last = performance.now(); requestAnimationFrame(frame); if (engine) { engine.builder.resting = () => home1.on || paused || document.hidden; setTimeout(laterOn, 1500); } if (store.get('check', '')) import('./gpu/check.js').then(m => m.check({ S: sim, store, say: t => tell(t, 6), engine, frames: () => CPU.all })).catch(e => { store.set('check', ''); tell('The check stopped: ' + (e.message || e), 6); }); let was = null; try { was = JSON.parse(sessionStorage.getItem(BACK) || 'null'); sessionStorage.removeItem(BACK); } catch (e) { /* none */ } if (was && Date.now() - was.t < 6e5 && was.plane === P.id && !go) comeBack(was).catch(() => {}); const back = go ? store.get('place', '') : ''; if (back && !inClaude) openBook().then(b => b.code(back)).then(p => p && visit(p, false, true), () => {}); };
+const boot = saved => { const go = /[?&]now\b/.test(location.search) || !!(saved && saved.p); if (saved && PLANES[saved.plane] && saved.plane !== P.id) { P = PLANES[saved.plane]; scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); } makeCockpit(); start(go ? false : 'stand', saved); if (!go) { home1.show(); lastTrip().catch(() => {}); } const first = () => { window.__sim = sim; draw(0.016); $('loading').remove(); last = performance.now(); requestAnimationFrame(frame); if (engine) { engine.builder.resting = () => home1.on || paused || document.hidden; setTimeout(laterOn, 1500); } if (store.get('check', '')) import('./gpu/check.js').then(m => m.check({ S: sim, store, say: t => tell(t, 6), engine, frames: () => CPU.all })).catch(e => { store.set('check', ''); tell('The check stopped: ' + (e.message || e), 6); }); let was = null; try { was = JSON.parse(sessionStorage.getItem(BACK) || 'null'); sessionStorage.removeItem(BACK); } catch (e) { /* none */ } if (was && Date.now() - was.t < 6e5 && was.plane === P.id && !go) comeBack(was).catch(() => {}); const back = go ? store.get('place', '') : ''; if (back && !inClaude) openBook().then(b => b.code(back)).then(p => p && visit(p, false, true), () => {}); }; if (engine) { say('Loading the pictures'); engine.pics.prime(renderer, engine, engine.pics.pending(renderer, scene).list, f => say(`Loading the pictures, ${Math.round(f * 100)}%`)).then(() => { if (engine.apple) { practised.add(sceneWas = sceneKey()); return practise(); } }).then(() => { engine.slow = false; first(); }, () => { engine.slow = false; first(); }); } else first(); };
 if (engineSaid || store.get('engine-tell', '')) { store.set('engine-tell', ''); setTimeout(() => tell('The new engine had a problem, so the old one is back. The Graphics menu says why', 7), 2500); }
 if (hot && hot.ready) hot.ready(d => boot(d || {})); else boot((hot && hot.data) || {});
