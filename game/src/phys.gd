@@ -41,6 +41,7 @@ class State:
 	var fall := false; var again := false
 	var nose := 0.0; var cobra := 0.0; var a_was := 0.0; var a0 := 0.0
 	var at := PackedFloat64Array([0, 0, 0]); var rub := 0
+	var wet := 0; var wet_v := 0.0; var wet_at := PackedFloat64Array([0, 0, 0])      # a wing tip in the water: 1 left, 2 right; how fast; where
 	var up := 1.0          # an engine that is starting or stopping (push ?? run ?? 1)
 	var fire := 1.0        # an engine that is not up yet does not listen to the lever
 	var loss := 1.0
@@ -347,11 +348,23 @@ static func step(s: State, inp: Dictionary, dt: float, env, wind = null) -> void
 		for i in 3: s.on[i] = 0; s.skid[i] = 0
 	# ---- the body itself touching the ground ----
 	# A light touch scrapes, a hard knock breaks. What counts is how fast that spot moves into the ground.
-	var all: int = P.hull.size(); s.scrape = 0; s.belly = false
+	var all: int = P.hull.size(); s.scrape = 0; s.belly = false; s.wet = 0
 	for i in all + 1:
 		var h := v3(P.hull[i] if i < all else P.tailSkid); var rw2 := rot(q, h); var px2 := s.p[0] + rw2[0]; var pz2 := s.p[2] + rw2[2]; var gy: float = env.height(px2, pz2); var pen2 := gy - (s.p[1] + rw2[1])
 		if pen2 <= 0: continue
-		if env.is_water(px2, pz2): s.crashed = "You went into the water"; return
+		if env.is_water(px2, pz2):
+			# A wing tip that only skims the water does not end the flight: the wing rips through it. The water drags at that tip, so the
+			# plane swings round towards it, and pushes it up a little. Too deep, too hard or too slow, and it is over.
+			# (His wish no. 97. This is not in the browser game; everything else here is the browser game's flight model line by line.)
+			var vt := rot(q, cross(s.w, h)); vt[0] += s.v[0]; vt[1] += s.v[1]; vt[2] += s.v[2]; var spw := sqrt(vt[0] * vt[0] + vt[2] * vt[2]); var sink := -vt[1]
+			var most_deep: float = maxf(1.1, P.span * 0.035)      # a long wing may go in further before the water wins
+			if not (i == 1 or i == 2) or pen2 > most_deep or sink > 7.0 or spw < 12.0: s.crashed = "You went into the water"; return
+			var mew: float = 1 / (1 / m + h[0] * h[0] / P.Iz + h[2] * h[2] / P.Ix); var deep := clampf(pen2 / 0.6, 0.05, 1.0); var area: float = minf(pen2, most_deep) * maxf(0.5, 0.45 * P.S / P.span)
+			var drag := minf(0.5 * 1000.0 * spw * spw * 0.12 * area, mew * spw * 0.35) * deep; var lift_w := mew * (30.0 * pen2 + 4.0 * maxf(0.0, sink))
+			var Fw3 := PackedFloat64Array([-vt[0] / spw * drag, lift_w, -vt[2] / spw * drag]); F[0] += Fw3[0]; F[1] += Fw3[1]; F[2] += Fw3[2]
+			var t3 := rot_inv(q, cross(rw2, Fw3)); tq[0] += t3[0]; tq[1] += t3[1]; tq[2] += t3[2]
+			var side := 1 if i == 1 else 0; s.dmg[side] = minf(1, s.dmg[side] + (dt * 0.02 * spw / 50.0 if s.dmg[side] < 0.35 else 0.0))
+			s.wet = 2 if i == 1 else 1; s.wet_v = spw; s.wet_at = PackedFloat64Array([px2, gy, pz2]); continue
 		var vp2 := rot(q, cross(s.w, h)); vp2[0] += s.v[0]; vp2[1] += s.v[1]; vp2[2] += s.v[2]
 		var nx: float = (env.height(px2 - 1.5, pz2) - env.height(px2 + 1.5, pz2)) / 3; var nz: float = (env.height(px2, pz2 - 1.5) - env.height(px2, pz2 + 1.5)) / 3; var nl := sqrt(nx * nx + 1 + nz * nz); nx /= nl; nz /= nl; var ny := 1 / nl
 		var into := -(vp2[0] * nx + vp2[1] * ny + vp2[2] * nz); var along := sqrt(maxf(0, dot3(vp2, vp2) - into * into)); var wing := i == 1 or i == 2; var pod := i > 5 and i < all; var tail := i == all or i == 3

@@ -11,6 +11,7 @@ const Friends = preload("res://src/friends.gd")
 const Stands = preload("res://src/stands.gd")
 const Systems = preload("res://src/systems.gd")
 const Cameras = preload("res://src/cameras.gd")
+const Spray = preload("res://src/spray.gd")
 ## The game: one plane over the island. Flight model at 120 steps a second, the picture as fast as the device draws.
 
 const DT := 1.0 / 120.0
@@ -33,7 +34,7 @@ var H: Hud; var screen := "home"; var paused := false; var began = false; var hu
 var ui: CanvasLayer
 var snd := {}
 var fps_t := 0.0
-var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
@@ -56,6 +57,7 @@ func _ready() -> void:
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
+	spray = Spray.new(); add_child(spray)
 	net = Net.new(); net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
 	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
 	pilot = cfg.get_value("game", "name", ""); var sky: String = Net.tidy(cfg.get_value("game", "sky", ""))
@@ -149,6 +151,10 @@ func _process(dt: float) -> void:
 		if net_log <= 0:
 			for id in net.peers: print("friend ", id, " ", net.peers[id].plane, " '", net.peers[id].n, "' at ", friends.others[id].model.position.snapped(Vector3.ONE * 0.1), " delay ", snappedf(net.tracks[id].delay(Net.now()), 1))
 			print("net: up ", net.up, " friends ", net.friends.size(), " planes ", net.peers.size(), " me at ", Vector3(s.p[0], s.p[1], s.p[2]).snapped(Vector3.ONE * 0.1)); get_tree().quit()
+	# a wing tip ripping through the water: spray there, the rush of it, and a word about it
+	if "wetshow" in OS.get_cmdline_user_args(): s.wet = 1; s.wet_v = 70.0; s.wet_at = PackedFloat64Array([s.p[0] - 9, s.p[1] - 1.0, s.p[2] - 6]); s.v[2] = -0.001      # for a test picture
+	spray.feed(s.wet > 0 and s.crashed == "", Vector3(s.wet_at[0], s.wet_at[1], s.wet_at[2]), s.wet_v, Vector3(s.v[0], 0, s.v[2]).normalized()); wet_say -= dt
+	if s.wet > 0 and wet_say <= 0 and screen == "fly": wet_say = 5.0; say("%s wing is cutting through the water" % ("Left" if s.wet == 1 else "Right"), 3)
 	_place(dt); _camera(dt); forest.update(cam.global_position); clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
 		shot_n += 1
@@ -195,7 +201,7 @@ func _sound(_dt: float) -> void:
 	var prop: bool = P.kind == "prop"; var t := s.thr; var inside := 0.55 if view == "pilot" else 1.0; var live := 0.0 if (s.crashed != "" or screen == "home" or paused) else 1.0; var eng := live * sys.run
 	_vol("prop", (t * 0.8 if prop else 0.0) * inside * eng, 0.75 + 0.5 * t); _vol("prop-idle", ((1 - t) * 0.5 if prop else 0.0) * inside * eng, (0.9 + 0.3 * t) * (0.4 + 0.6 * sys.run))
 	_vol("jet-idle", (0.0 if prop else 0.35 * (1 - 0.6 * t)) * inside * eng, (0.8 + 0.5 * t) * (0.35 + 0.65 * sys.run)); _vol("jet-roar", (0.0 if prop else 0.9 * t * t) * inside * eng, 0.8 + 0.3 * t); _vol("burner", s.burner * 0.9 * inside * eng)
-	_vol("wind", clampf(s.ias / 140.0, 0, 1) * 0.55 * live, 0.7 + s.ias / 300.0); _vol("roll", (clampf(Vector2(s.v[0], s.v[2]).length() / 60.0, 0, 1) * 0.6 if s.wheels_down > 0 else 0.0) * live, 0.7 + Vector2(s.v[0], s.v[2]).length() / 120.0)
+	_vol("wind", maxf(clampf(s.ias / 140.0, 0, 1) * 0.55, 0.9 if s.wet > 0 else 0.0) * live, (0.7 + s.ias / 300.0) * (0.6 if s.wet > 0 else 1.0)); _vol("roll", (clampf(Vector2(s.v[0], s.v[2]).length() / 60.0, 0, 1) * 0.6 if s.wheels_down > 0 else 0.0) * live, 0.7 + Vector2(s.v[0], s.v[2]).length() / 120.0)
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["final", "Short final", "A few kilometres out, about to land"]]
