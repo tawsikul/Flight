@@ -23,7 +23,7 @@ export async function openGPU(canvas, naga, opt = {}) {
   try { dev = await ad.requestDevice({ requiredFeatures: feats, requiredLimits: want }); } catch { dev = await ad.requestDevice(); }
   const ctx = canvas.getContext('webgpu'); if (!ctx) throw Error('the canvas gives no WebGPU');
   const cfmt = navigator.gpu.getPreferredCanvasFormat(); const conf = { device: dev, format: cfmt, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }; ctx.configure(conf);
-  const gl = new GL(canvas, dev, ctx, cfmt, naga, opt); gl.info = ad.info || {}; gl.asked = { feats, want }; gl.conf = conf; return gl;
+  const gl = new GL(canvas, dev, ctx, cfmt, naga, opt); gl.info = ad.info || {}; gl.apple = gl.info.vendor === 'apple' || /[?&]apple\b/.test(location.search); gl.asked = { feats, want }; gl.conf = conf; return gl;
 }
 
 class Program { constructor() { this.id = ids++; this.sh = []; this.ok = false; this.log = ''; this.pipes = new Map(); this.groups = new Map(); this.mods = new Map(); this.last = null; this.lastG = null; } }
@@ -46,7 +46,7 @@ class GL {
     // uniforms go into one long buffer, written once a frame
     this.RING = 1 << 22; this.ring = new Float32Array(this.RING / 4); this.ringAt = 0; this.ringG = dev.createBuffer({ size: this.RING, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); this.g0L = new Map(); this.g0 = new Map();
     this.zero = dev.createBuffer({ size: 64, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); this.q.writeBuffer(this.zero, 0, new Float32Array([0, 0, 0, 1]));
-    this.busy = 0; this.gms = 0; this.doneAt = 0; /* gms: how long the chip works on one picture, about */ this.sentN = 0; this.doneN = 0; this.sentAt = 0; this.batch = 1; this.pre = []; this.todo = []; this.pass = null; this.bin = []; this.recs = []; this.recN = 0; this.sched = false; this.samplers = new Map(); this.layouts = new Map(); this.interns = new Map(); this.stat = { flush: 0, mid: 0, pass: 0, draws: 0, pipes: 0, pipeMs: 0, wgslMs: 0, blocks: 0, bytes: 0 };
+    this.busy = 0; this.falls = 0; this.gms = 0; this.doneAt = 0; /* gms: how long the chip works on one picture, about */ this.sentN = 0; this.doneN = 0; this.sentAt = 0; this.batch = 1; this.pre = []; this.todo = []; this.pass = null; this.bin = []; this.recs = []; this.recN = 0; this.sched = false; this.samplers = new Map(); this.layouts = new Map(); this.interns = new Map(); this.stat = { flush: 0, mid: 0, pass: 0, draws: 0, pipes: 0, pipeMs: 0, wgslMs: 0, blocks: 0, bytes: 0 };
     this.units = Array.from({ length: 32 }, () => ({ [T2D]: null, [TCUBE]: null, [TARR]: null, [T3D]: null })); this.au = 0; this.vao0 = new Vao(); this.vao = this.vao0; this.ab = null; this.rb = null; this.fbD = null; this.fbR = null; this.fb0 = new Fbo(); this.prog = null;
     this.vp = [0, 0, canvas.width, canvas.height]; this.dr = [0, 1]; this.sc = [0, 0, canvas.width, canvas.height]; this.scOn = false; this.vpO = null; this.scO = null; this.cc = [0, 0, 0, 0]; this.cd = 1;
     this.S = { bl: false, er: 0x8006, ea: 0x8006, sr: 1, dr: 0, sa: 1, da: 0, dt: false, dm: true, df: 0x201, cu: false, cf: 0x405, ff: 0x901, cm: 15, po: false, pf: 0, pu: 0, a2c: false }; this.sId = 0; this.sObj = null; this.sDirty = true; this.sMap = new Map();
@@ -68,13 +68,20 @@ class GL {
   // takes hold of the screen anew, right before a picture is drawn: after something covered the whole canvas a browser may go on showing the old picture
   again() { if (this.lost || this.pass || this.todo.length) return; try { this.ctx.configure(this.conf); this.fb0.T = null; this.held = (this.held || 0) + 1; } catch (e) { this.note('the screen: ' + (e.message || e)); } }
   // an eye that never saw anything on this device proves nothing: it only counts after it has seen well
-  missed(why) { const E = this.eye; if (++E.bad > 2 && E.good > 2) this.gone((this.doubt ? this.doubt + ', and ' : '') + why); }
+  missed(why) { const E = this.eye; E.bad++; if (this.doubt || (E.bad > 2 && E.good > 2)) this.gone((this.doubt ? this.doubt + ', and ' : '') + why); }
   // ---- questions three.js asks at the start
   get drawingBufferWidth() { return this.canvas.width; } get drawingBufferHeight() { return this.canvas.height; } get drawingBufferColorSpace() { return 'srgb'; } set drawingBufferColorSpace(v) {} get unpackColorSpace() { return 'srgb'; } set unpackColorSpace(v) {}
   getContextAttributes() { return { alpha: true, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false }; }
   // is the graphics chip still working on the last two pictures? Then there is no point in handing it another one
-  // Now and then one goes anyway, in case the answer got lost, but never a pile of them: each picture that waits keeps its memory
-  full() { return this.busy > 1 && performance.now() - this.sentAt < (this.busy > 3 ? 4000 : 400); }
+  // Never more than two: Safari counts 3 seconds from the moment a picture is sent, waiting in line included, and then ends its graphics process
+  full() {
+    if (this.busy < 2) { this.waits = 0; return false; } this.waits = (this.waits || 0) + 1; const t = performance.now() - this.sentAt; if (!this.apple) return t < (this.busy > 3 ? 4000 : 400);
+    if (t > 9000 && this.waits > 240) this.gone('a picture was never finished'); return true;
+  }
+  // everything handed over so far is finished
+  idle() { this.flush(); return Promise.race([this.q.onSubmittedWorkDone().catch(() => {}), new Promise(r => setTimeout(r, 6000))]); }
+  // a call that a living graphics process never refuses. Three in a row: it has stopped
+  fell(e) { const m = String(e && e.message || e); if (!/InvalidState|Unable to make|Unable to create/.test((e && e.name) + m)) return false; if (++this.falls > 2) this.gone((this.doubt ? this.doubt + ', ' : '') + m.slice(0, 120)); return true; }
   isContextLost() { return this.lost; } getError() { return 0; } getSupportedExtensions() { return []; }
   getExtension(n) { if (n === 'EXT_texture_filter_anisotropic') return { TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF }; if (n === 'EXT_color_buffer_float' || n === 'EXT_color_buffer_half_float' || n === 'OES_texture_float_linear') return {}; return null; }
   getShaderPrecisionFormat() { return { rangeMin: 127, rangeMax: 127, precision: 23 }; }
@@ -306,7 +313,8 @@ class GL {
   // ---- sending it all off
   soon() { if (!this.sched) { this.sched = true; queueMicrotask(() => { this.sched = false; this.flush(); }); } }
   finish() { this.flush(); }
-  flush(mid) {
+  flush(mid) { if (this.lost) { this.pre = []; this.todo = []; this.recN = 0; this.ringAt = 0; return; } try { this.send(mid); this.falls = 0; } catch (e) { if (!this.fell(e)) throw e; } }
+  send(mid) {
     this.endPass(); if (!this.pre.length && !this.todo.length) return; const st = this.stat, pre = this.pre, L = this.todo, used = this.ringAt, bin = this.bin, cmds = []; let seen = null; st.flush++; if (mid) st.mid++;
     this.pre = []; this.todo = []; this.bin = []; this.recN = 0; this.ringAt = 0; this.batch++; if (used) this.q.writeBuffer(this.ringG, 0, this.ring, 0, used / 4);
     if (pre.length) { const e = this.dev.createCommandEncoder(); for (const j of pre) this.mips(e, j.mip); cmds.push(e.finish()); }
