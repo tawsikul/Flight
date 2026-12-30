@@ -1,0 +1,13 @@
+<!doctype html><meta charset=utf-8><style>html,body{margin:0;height:100%;overflow:hidden;background:#9fc3e6;font:700 34px sans-serif}canvas{position:fixed;inset:0;width:100%;height:100%;display:block}#t{position:fixed;left:40px;top:40px;background:#123;color:#fff;padding:12px}</style><canvas id=c></canvas><div id=t>text</div><script type=module>
+// the smallest possible page: does a picture made by WebGPU (or WebGL) reach the screen here? Test branch only
+const q = new URLSearchParams(location.search), c = document.getElementById('c'), t = document.getElementById('t'); c.width = innerWidth; c.height = innerHeight; let n = 0, draw; window.__p = { n: 0, err: '' };
+try {
+  if (q.get('k') === 'gl') { const g = c.getContext('webgl2'); draw = () => { g.clearColor(1, .5, (n % 60) / 60, 1); g.clear(16384); }; }
+  else {
+    const a = await navigator.gpu.requestAdapter(), d = await a.requestDevice(), x = c.getContext('webgpu'); d.addEventListener('uncapturederror', e => { __p.err = e.error.message; });
+    x.configure({ device: d, format: q.get('f') || navigator.gpu.getPreferredCanvasFormat(), alphaMode: q.get('a') || 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | (q.get('u') ? GPUTextureUsage.COPY_SRC : 0) });
+    draw = () => { const e = d.createCommandEncoder(), r = e.beginRenderPass({ colorAttachments: [{ view: x.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: .5, b: (n % 60) / 60, a: 1 } }] }); r.end(); d.queue.submit([e.finish()]); };
+  }
+  const f = () => { requestAnimationFrame(f); n++; __p.n = n; draw(); t.textContent = location.search + ' picture ' + n; }; f();
+} catch (e) { __p.err = String(e); t.textContent = e; }
+</script>

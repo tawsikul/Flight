@@ -327,18 +327,18 @@ class GL {
   }
   // a and z: which of its drawings (a slice of them, or all), first and last: is it the first and the last slice?
   // A rehearsal: the same drawings, but in thin slices, and each slice is only sent when the one before it is finished. Nothing of it reaches the screen.
-  // Safari checks every index list the first time it is drawn and every pipeline wakes up on its first use, so the first picture of a new place is many times heavier than the ones after it
+  // Every pipeline costs a lot on its very first use (measured in Safari 27.2 on a Mac: 20 to 35 ms for a tiny one, hundreds of times less afterwards), so the first picture of a new place is many times heavier than the ones after it
   slowly(pre, L, used, mid) {
-    const out = [], bin = this.bin, dev = this.dev, one = f => { const e = dev.createCommandEncoder(); f(e); out.push(e.finish()); };
+    const out = [], bin = this.bin, dev = this.dev, one = (f, w = 0) => { const e = dev.createCommandEncoder(); f(e); out.push([e.finish(), w]); }, awake = this.awake || (this.awake = new WeakSet());
     this.pre = []; this.todo = []; this.bin = []; this.batch++;
     if (used) { const b = dev.createBuffer({ size: used, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true }); new Float32Array(b.getMappedRange()).set(this.ring.subarray(0, used / 4)); b.unmap(); bin.push(b); one(e => e.copyBufferToBuffer(b, 0, this.ringG, 0, used)); }
     for (const j of pre) one(e => this.mips(e, j.mip));
     for (let i = 0; i < L.length; i++) {
       const j = L[i]; if (j.mip) one(e => this.mips(e, j.mip)); else if (j.copy) one(e => e.copyTextureToTexture({ texture: j.copy }, { texture: j.to }, j.s)); else if (j.dep) one(e => this.depth(e, j));
-      else if (j.pass && j.f) { let a = j.from; do { let z = a, n = 0; while (z < j.to && z - a < 40 && (z === a || n < 240000)) { const c = this.recs[z++]; n += c.n * c.inst; } const from = a, to = z; one(e => this.encode(e, j, L, i, mid, from, to, from === j.from, to >= j.to)); a = z; } while (a < j.to); }
+      else if (j.pass && j.f) { let a = j.from; do { let z = a, n = 0, w = 0; while (z < j.to && z - a < 40 && (z === a || n < 240000)) { const c = this.recs[z]; if (!awake.has(c.P)) { if (w === 3) break; awake.add(c.P); w++; } z++; n += c.n * c.inst; } const from = a, to = z; one(e => this.encode(e, j, L, i, mid, from, to, from === j.from, to >= j.to), w); a = z; } while (a < j.to); }
     }
     this.recN = 0; this.ringAt = 0; const before = this.chain, run = async () => {
-      let k = 1; for (let i = 0; i < out.length && !this.lost;) { const n = Math.min(k, out.length - i), t = performance.now(); try { this.q.submit(out.slice(i, i + n)); } catch (e) { if (!this.fell(e)) this.note('rehearsal: ' + (e.message || e)); break; } i += n; await this.q.onSubmittedWorkDone().catch(() => {}); const ms = performance.now() - t; this.slowest = Math.max(this.slowest || 0, ms); k = ms < 25 ? Math.min(8, k * 2) : ms > 90 ? 1 : k; }
+      let k = 1; for (let i = 0; i < out.length && !this.lost;) { let n = 1, w = out[i][1]; while (n < k && i + n < out.length && (w += out[i + n][1]) <= 3) n++; const t = performance.now(); try { this.q.submit(out.slice(i, i + n).map(q => q[0])); } catch (e) { if (!this.fell(e)) this.note('rehearsal: ' + (e.message || e)); break; } i += n; await this.q.onSubmittedWorkDone().catch(() => {}); const ms = performance.now() - t; this.slowest = Math.max(this.slowest || 0, ms); k = ms < 25 ? Math.min(8, k * 2) : ms > 90 ? 1 : k; }
       for (const b of bin) b.destroy(); this.slices = (this.slices || 0) + out.length;
     }, me = this.chain = (before || Promise.resolve()).then(run).catch(e => { this.note('rehearsal: ' + (e && e.message || e)); }).then(() => { if (this.chain === me) this.chain = null; });
   }
