@@ -3,6 +3,7 @@ extends Control
 ## the same words, the same sizes and colours. Ids are the browser game's ids (bGear, tGear, vSpd ...).
 const Tap = preload("res://ui/tap.gd")
 const ThumbStick = preload("res://ui/stick.gd")
+const MiniMap = preload("res://ui/minimap.gd")
 const GLASS := Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.46); const LINE := Color(1, 1, 1, 0.5); const WARM := Color("ff8a2a"); const BAD := Color("ff5448")
 const PAPER := Color("dbe8f0"); const INK2 := Color("14212c"); const RULE := Color("8ba3b3"); const GREY := Color("3c5363"); const DARK := Color("1a1206")
 var BAR := 40.0; var BTN := 40.0; var COL := 96.0; var STICK := 126.0; var BASE := 15.0      # smaller on a low screen (a phone on its side), as in the browser game
@@ -15,7 +16,7 @@ var under: HBoxContainer; var feet: HBoxContainer; var topc: VBoxContainer; var 
 var home: Control; var strip: HBoxContainer; var strip_box: PanelContainer; var pick: PanelContainer; var pick_list: VBoxContainer; var pick_open := ""; var cells := {}
 var sheet: Control; var over: Control; var menu: PanelContainer; var menu_for := ""; var pals: PanelContainer; var pals_box: VBoxContainer
 var inset := [8.0, 8.0, 8.0, 0.0]   # left, top, right, bottom: clear of a notch or a round corner
-var tags: Control
+var tags: Control; var mini_box: Panel; var mini: MiniMap
 
 static func box(bg: Color, border := Color.TRANSPARENT, bw := 0.0, r := 7.0, ph := 6.0, pv := 2.0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new(); s.bg_color = bg; s.border_color = border; s.set_border_width_all(int(bw)); s.set_corner_radius_all(int(r)); s.content_margin_left = ph; s.content_margin_right = ph; s.content_margin_top = pv; s.content_margin_bottom = pv; s.anti_aliasing = true; return s
@@ -60,6 +61,10 @@ func build() -> void:
 	if vp.y <= 480: BAR = 34; BTN = 34; COL = 84; STICK = 104; BASE = 14
 	var L: float = inset[0]; var R: float = inset[2]; var T: float = inset[1]
 	tags = Control.new(); tags.set_anchors_preset(Control.PRESET_FULL_RECT); tags.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(tags)
+	# ---- the small map, top right beside the buttons
+	var ms := clampf(minf(vp.x, vp.y) * 0.21, 104, 178); mini_box = Panel.new(); var mst := box(Color("22332b"), LINE, 1, 10, 0, 0); mini_box.add_theme_stylebox_override("panel", mst); mini_box.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW; mini_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(mini_box); pin(mini_box, 1, 0, 1, 0, -(R + COL + 10 + ms), T, -(R + COL + 10), T + ms); mini = MiniMap.new(); mini.font = F[700]; mini_box.add_child(mini); mini.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var rim := Panel.new(); rim.add_theme_stylebox_override("panel", box(Color.TRANSPARENT, LINE, 1, 10, 0, 0)); rim.mouse_filter = Control.MOUSE_FILTER_IGNORE; mini_box.add_child(rim); rim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# ---- the two columns of buttons
 	colL = VBoxContainer.new(); colL.add_theme_constant_override("separation", 5); add_child(colL); pin(colL, 0, 1, 0, 1, L, -(BAR + 8), L + COL, -(BAR + 8)); colL.grow_vertical = Control.GROW_DIRECTION_BEGIN; colL.alignment = BoxContainer.ALIGNMENT_END
 	for q in [["bMap", "Map", "tMap", "the island"], ["bNet", "Friends", "tNet", "solo"], ["bEng", "Engines", "tEng", "on"], ["bGear", "Gear", "tGear", "down"], ["bSpoil", "Spoilers", "tSpoil", "off"], ["bTrim", "Trim", "tTrim", "0%"], ["bFlap", "Flaps", "tFlap", "up"], ["bPark", "Park brake", "tPark", "on"]]:
@@ -96,7 +101,7 @@ func build() -> void:
 		var l := shade(lab("", q[1], q[2], q[3], q[4])); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.visible = false; topc.add_child(l); t[q[0]] = l
 	say_box = PanelContainer.new(); say_box.add_theme_stylebox_override("panel", box(Color(10 / 255.0, 16 / 255.0, 22 / 255.0, 0.78), Color.TRANSPARENT, 0, 7, 14, 7)); say_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; say_box.mouse_filter = Control.MOUSE_FILTER_IGNORE; say_box.modulate.a = 0; topc.add_child(say_box)
 	t["say"] = lab("", 16, 600); (t.say as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; say_box.add_child(t.say)
-	fly_ui = [colL, colR, stL, stR, pw, under, feet, bar, tags]
+	fly_ui = [colL, colR, stL, stR, pw, under, feet, bar, tags, mini_box]
 	_build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
 	resized.connect(_fit); _fit()
 
@@ -136,7 +141,7 @@ func power(k: float, rev: bool) -> void:
 
 ## what is shown: "home" (main menu), "fly", "sheet" (pause menu)
 func mode(m: String) -> void:
-	for c in fly_ui: (c as Control).visible = m == "fly" or (m == "sheet" and (c == bar or c == tags))
+	for c in fly_ui: (c as Control).visible = m == "fly" or (m == "sheet" and (c == bar or c == tags or c == mini_box))
 	topc.visible = m != "sheet"; home.visible = m == "home"; sheet.visible = m == "sheet"
 	for id in ["nav", "warn", "hint"]: (t[id] as Control).visible = m == "fly" and (t[id] as Label).text != ""
 	say_box.visible = m == "fly"

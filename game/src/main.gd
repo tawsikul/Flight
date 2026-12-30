@@ -460,6 +460,12 @@ static func _thousands(n: int) -> String:
 
 func _hud(dt: float) -> void:
 	H.tick(dt); H.power(maxf(inp.throttle, inp.rev), inp.rev > 0)
+	if H.mini_box.visible:
+		var pl: Array = []
+		for id in friends.others:
+			var o: Dictionary = friends.others[id]; var d: Dictionary = net.peers.get(id, {})
+			if o.model.visible and not d.is_empty(): var q: Array = d.f; pl.append({"x": o.model.position.x, "z": o.model.position.z, "h": atan2(-2 * (q[6] * q[8] + q[9] * q[7]), -(1 - 2 * (q[6] * q[6] + q[7] * q[7]))), "P": o.P, "name": d.n})
+		H.mini.feed({"x": s.p[0], "z": s.p[2], "h": deg_to_rad(Phys.attitude(s).x), "P": P, "air": s.wheels_down == 0, "agl": s.p[1] - World.height(s.p[0], s.p[2]), "v": Vector2(s.v[0], s.v[2]).length()}, pl, dt)
 	if screen == "home":      # the camera walks slowly round the parked plane
 		cam_t += dt; look.x = wrapf(0.9 + cam_t * 0.05, -PI, PI); look.y = 0.05
 	hud_t -= dt
