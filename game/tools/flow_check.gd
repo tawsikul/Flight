@@ -16,7 +16,7 @@ func _init() -> void:
 		print("  engines up after about ", t0, " s: ", m.sys.text(m.P), "  said: ", m.H.t.say.text)
 		if m.sys.run < 1: bad += 1
 		m.hud_t = 0; m._hud(0.0); print("  push back button shown: ", m.H.b.bPush.visible)
-		m._tap("bPush"); await create_timer(60.0).timeout
+		m._tap("bPush"); m.H.big.close(); m.H.big.quick.emit(); await create_timer(60.0).timeout
 		var back := Vector2(m.s.p[0] - st.x, m.s.p[2] - st.z); var h := deg_to_rad(st.hdg); var f := Vector2(sin(h), -cos(h))
 		print("  after the push: ", snappedf(back.length(), 0.1), " m from the stand, ", snappedf(-back.dot(f), 0.1), " m straight back (wanted ", snappedf(m.P.length * 1.6, 0.1), "), tug gone: ", m.tug == null, ", brake on: ", m.parked, "  said: ", m.H.t.say.text)
 		if absf(-back.dot(f) - m.P.length * 1.6) > 3 or m.tug != null: bad += 1

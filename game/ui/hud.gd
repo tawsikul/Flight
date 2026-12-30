@@ -4,6 +4,7 @@ extends Control
 const Tap = preload("res://ui/tap.gd")
 const ThumbStick = preload("res://ui/stick.gd")
 const MiniMap = preload("res://ui/minimap.gd")
+const BigMap = preload("res://ui/bigmap.gd")
 const GLASS := Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.46); const LINE := Color(1, 1, 1, 0.5); const WARM := Color("ff8a2a"); const BAD := Color("ff5448")
 const PAPER := Color("dbe8f0"); const INK2 := Color("14212c"); const RULE := Color("8ba3b3"); const GREY := Color("3c5363"); const DARK := Color("1a1206")
 var BAR := 40.0; var BTN := 40.0; var COL := 96.0; var STICK := 126.0; var BASE := 15.0      # smaller on a low screen (a phone on its side), as in the browser game
@@ -16,7 +17,7 @@ var under: HBoxContainer; var feet: HBoxContainer; var topc: VBoxContainer; var 
 var home: Control; var strip: HBoxContainer; var strip_box: PanelContainer; var pick: PanelContainer; var pick_list: VBoxContainer; var pick_open := ""; var cells := {}
 var sheet: Control; var over: Control; var menu: PanelContainer; var menu_for := ""; var pals: PanelContainer; var pals_box: VBoxContainer
 var inset := [8.0, 8.0, 8.0, 0.0]   # left, top, right, bottom: clear of a notch or a round corner
-var tags: Control; var mini_box: Panel; var mini: MiniMap
+var tags: Control; var mini_box: Panel; var mini: MiniMap; var big: BigMap; var mini_on := true
 
 static func box(bg: Color, border := Color.TRANSPARENT, bw := 0.0, r := 7.0, ph := 6.0, pv := 2.0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new(); s.bg_color = bg; s.border_color = border; s.set_border_width_all(int(bw)); s.set_corner_radius_all(int(r)); s.content_margin_left = ph; s.content_margin_right = ph; s.content_margin_top = pv; s.content_margin_bottom = pv; s.anti_aliasing = true; return s
@@ -103,6 +104,7 @@ func build() -> void:
 	t["say"] = lab("", 16, 600); (t.say as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; say_box.add_child(t.say)
 	fly_ui = [colL, colR, stL, stR, pw, under, feet, bar, tags, mini_box]
 	_build_ap(); _build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
+	big = BigMap.new(); add_child(big); big.setup(self)
 	resized.connect(_fit); _fit()
 
 func _fit() -> void:
@@ -135,7 +137,7 @@ func tick(dt: float) -> void:
 	if say_t > 0: say_t -= dt
 	say_box.modulate.a = move_toward(say_box.modulate.a, 1.0 if say_t > 0 else 0.0, dt / 0.16)
 	if pals.visible: pals.position = ((size - pals.size) / 2).round()
-	if cur == "fly": mini_box.visible = not ap_box.visible      # the panel takes the mini map's attention (as in the browser game)
+	if cur == "fly": mini_box.visible = mini_on and not ap_box.visible; stL.visible = big.open == ""; stR.visible = big.open == ""      # the panel takes the mini map's attention (as in the browser game)
 	if ap_box.visible:
 		ap_place()
 		if not ap_rep.is_empty():      # a held + or - goes faster and faster
@@ -152,7 +154,7 @@ func mode(m: String) -> void:
 	topc.visible = m != "sheet"; home.visible = m == "home"; sheet.visible = m == "sheet"
 	for id in ["nav", "warn", "hint"]: (t[id] as Control).visible = m == "fly" and (t[id] as Label).text != ""
 	say_box.visible = m == "fly"
-	if m != "fly": shut_menu(); ap_box.visible = false
+	if m != "fly": shut_menu(); ap_box.visible = false; big.close()
 	if m != "home": shut_pick()
 
 # ---------------------------------------------------------------- after a crash

@@ -6,6 +6,10 @@ const Stands = preload("res://src/stands.gd")
 const INK := {"land": Color("22332b"), "apron": Color("59616a"), "taxi": Color("4a525b"), "run": Color("2b2f34"), "house": Color("8b97a2"), "gate": Color("cfd8de"), "line": Color("e2b13c"), "me": Color("ff8a2a"), "pal": Color("5fb4ff")}
 var shapes: Array = []
 var me := {}; var pals: Array = []; var zoom := 0.0; var font: Font; var mt := 0.0
+var view = null                # the big map: {x, z, k} to look at, north up, instead of following the plane
+var fs := 10.5                 # size of the words
+var route: Array = []          # the way the autopilot flies, in world metres
+var plan := {}                 # the push back plan: {L: the way of the tail, ok, G: {x, z, h} where the plane shall stand}
 
 func _init() -> void: clip_contents = true; mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -58,8 +62,9 @@ func _plane(o: Dictionary, k: float, px_size: float, fill: Color, edge: bool) ->
 	if edge: w.append(w[0]); draw_polyline(w, Color.WHITE, 1.2 / k, true)
 
 func _draw() -> void:
-	if me.is_empty() or zoom <= 0: return
+	if me.is_empty() or (view == null and zoom <= 0): return
 	var S := size.x; var H := size.y; var k := zoom; var px := 1.0 / k; var f := Vector2(sin(me.h), -cos(me.h)); var up := S * 0.16 / k; var v := Vector2(me.x, me.z) + f * up; var turn: float = me.h
+	if view != null: k = view.k; px = 1.0 / k; v = Vector2(view.x, view.z); turn = 0.0
 	draw_rect(Rect2(Vector2.ZERO, size), INK.land)
 	var xf := Transform2D(0.0, Vector2(S / 2, H / 2)) * Transform2D(-turn, Vector2.ZERO) * Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO) * Transform2D(0.0, -v)
 	draw_set_transform_matrix(xf)
@@ -75,8 +80,17 @@ func _draw() -> void:
 		for r in M.runs:
 			draw_line(r.a, r.b, INK.run, maxf(r.w, 3 * px))
 			if k > 0.03: draw_dashed_line(r.a, r.b, Color("e8edf0"), maxf(0.9, px), 30.0, true)
+	if route.size() > 1: draw_polyline(PackedVector2Array(route), Color("ff72f0"), 2.5 * px, true)
+	var good := Color("4dff9a"); var poor := Color("ff6a52")
+	if not plan.is_empty():      # the way the tail goes: a wide soft band, and a dashed line in its middle
+		var L := PackedVector2Array(plan.L); draw_polyline(L, Color(77 / 255.0, 1, 154 / 255.0, 0.28) if plan.ok else Color(1, 90 / 255.0, 70 / 255.0, 0.28), float(me.P.get("track", 6.0)), true)
+		for i in range(1, L.size()): draw_line(L[i - 1], L[i], good if plan.ok else poor, 2.4 * px, true) if i % 2 == 1 else null
 	for o in pals: _plane(o, k, 15.0, INK.pal, false)
 	_plane(me, k, 20.0, INK.me, true)
+	if not plan.is_empty():      # where it shall stand: the outline, with a white dot at the nose to turn it by
+		var G: Dictionary = plan.G; var gx := Transform2D(G.h, Vector2(G.x, G.z)); var w: PackedVector2Array = gx * plan_shape(me.P); var col := good if plan.ok else poor
+		draw_colored_polygon(w, Color(77 / 255.0, 1, 154 / 255.0, 0.30) if plan.ok else Color(1, 90 / 255.0, 70 / 255.0, 0.30)); w.append(w[0]); draw_polyline(w, col, 2.4 * px, true)
+		var r: float = me.P.length * 0.62 + 16 * px; draw_line(gx * Vector2(0, -me.P.length * 0.5), gx * Vector2(0, -r), col, 2.4 * px, true); draw_circle(gx * Vector2(0, -r), 13 * px, Color.WHITE); draw_arc(gx * Vector2(0, -r), 13 * px, 0, TAU, 28, col, 2.4 * px, true)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	# words stay upright and the same size
 	var at := func(p: Vector2) -> Vector2: return xf * p
@@ -86,7 +100,6 @@ func _draw() -> void:
 		var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs)).x
 		if box != null: draw_rect(Rect2(q.x - w / 2 - 4, q.y - fs * 0.62, w + 8, fs * 1.24), box)
 		draw_string(font, Vector2(q.x - w / 2, q.y + fs * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs), col)
-	var fs := 10.5
 	for M in shapes:
 		if k > 0.022:
 			for r in M.runs:
@@ -96,6 +109,7 @@ func _draw() -> void:
 			for s in M.stands: word.call(s[1], s[0], fs, INK.gate, Color(20 / 255.0, 28 / 255.0, 34 / 255.0, 0.65))
 	for o in pals:
 		if o.get("name", "") != "" and k > 0.004: word.call(o.name, Vector2(o.x, o.z - 26 / k), fs, Color("d6ebff"), null)
+	if view != null: return
 	# north, and how far a finger's width is
 	draw_set_transform_matrix(Transform2D(-turn, Vector2(S - 15, 15)))
 	draw_colored_polygon(PackedVector2Array([Vector2(0, -9), Vector2(4, 5), Vector2(0, 2), Vector2(-4, 5)]), Color.WHITE)

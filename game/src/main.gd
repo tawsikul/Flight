@@ -79,7 +79,7 @@ func _ready() -> void:
 	weather.choose(cfg.get_value("game", "wx", "fair"))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("wx="): weather.choose(a.substr(3))
-	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); AudioServer.set_bus_mute(0, muted)
+	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("at="): var q := a.substr(3).split(","); s = Phys.spawn(P, float(q[0]), float(q[1]), float(q[2]), World); cam_fresh = true      # for tests: stand anywhere
@@ -248,7 +248,7 @@ func _sound(_dt: float) -> void:
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["far", "Approach", "Out to one side, on the autopilot"], ["high", "Up high", "Already at cruising height and speed. The Blackbird: Mach 3.2, 79,000 ft"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bMap", "bAtc", "bForm", "bAirFuel", "bTank", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
+const NOT_YET := ["bAtc", "bForm", "bAirFuel", "bTank", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -272,6 +272,10 @@ func _scale() -> void:
 func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
+	H.big.push.connect(func(way: Array) -> void: _push_back(way)); H.big.quick.connect(func() -> void: _push_back()); H.big.say.connect(func(t: String) -> void: say(t))
+	H.big.small.connect(func(on: bool) -> void: H.mini_on = on; _save("mini", on))
+	H.mini_box.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventScreenTouch and not e.pressed and screen == "fly": _tap("bMap"))
 	for id in NOT_YET: H.b[id].off = true
 	H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm")); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", "high"); H.txt("tTank", "never runs out")
 	H.stL.moved.connect(func(x: float, _y: float, dy: float) -> void:
@@ -374,7 +378,10 @@ func _tap(id: String) -> void:
 			if not running and s.wheels_down > 0 and Vector2(s.v[0], s.v[2]).length() < 2: inp.throttle = 0.0; parked = true
 			var m := sys.engines(not running, P)
 			if m != "": say(m)
-		"bPush": _push_back()
+		"bPush":
+			if tug != null: _push_back()
+			else: H.big.show_map("push", _me_now(), _pals_now(), H.mini_on)
+		"bMap": H.shut_menu(); H.big.show_map("map", _me_now(), _pals_now(), H.mini_on)
 		"bAP": H.ap_box.visible = not H.ap_box.visible; H.ap_draw(sys.ap, nav)
 		"bAir": start(true); _show("fly")
 		"overB": start(began)
@@ -482,11 +489,11 @@ func _untug(t: String, brake := true) -> void:
 	tug = null
 	if brake: parked = true
 	if t != "": say(t)
-func _push_back() -> void:
+func _push_back(way: Array = []) -> void:
 	if tug != null: _untug("Tug away. Parking brake on"); return
 	if s.wheels_down == 0 or Vector3(s.v[0], s.v[1], s.v[2]).length() > 1.2: say("Stop first"); return
 	var h := deg_to_rad(Phys.attitude(s).x); var f := Vector2(sin(h), -cos(h)); var at := Vector2(s.p[0], s.p[2])
-	tug = {"L": [at, at - f * P.length * 1.6], "i": 1, "v": 0.0, "lag": 0.0}; pushed = true; parked = false; inp.brake = 0.0; inp.throttle = 0.0; say("Pushing back")
+	tug = {"L": way if way.size() > 1 else [at, at - f * P.length * 1.6], "i": 1, "v": 0.0, "lag": 0.0}; pushed = true; parked = false; inp.brake = 0.0; inp.throttle = 0.0; say("Pushing back")
 func _towing(dt: float) -> void:
 	var a := deg_to_rad(Phys.attitude(s).x); var f := Vector2(sin(a), -cos(a)); var V: float = s.v[0] * f.x + s.v[2] * f.y; var me := Vector2(s.p[0], s.p[2])
 	if inp.throttle > 0.12 or parked: _untug("Tug away", false); return
@@ -588,14 +595,20 @@ static func _thousands(n: int) -> String:
 	while t.length() > 3: out = "," + t.right(3) + out; t = t.left(t.length() - 3)
 	return ("-" if n < 0 else "") + t + out
 
+func _me_now() -> Dictionary: return {"x": s.p[0], "z": s.p[2], "h": deg_to_rad(Phys.attitude(s).x), "P": P, "air": s.wheels_down == 0, "agl": maxf(1.0, s.p[1] - World.height(s.p[0], s.p[2])), "v": Vector2(s.v[0], s.v[2]).length()}
+func _pals_now() -> Array:
+	var pl: Array = []
+	if net == null: return pl
+	for id in friends.others:
+		var o: Dictionary = friends.others[id]; var d: Dictionary = net.peers.get(id, {})
+		if o.model.visible and not d.is_empty(): var q: Array = d.f; pl.append({"x": o.model.position.x, "z": o.model.position.z, "h": atan2(-2 * (q[6] * q[8] + q[9] * q[7]), -(1 - 2 * (q[6] * q[6] + q[7] * q[7]))), "P": o.P, "name": d.n})
+	return pl
 func _hud(dt: float) -> void:
 	H.tick(dt); H.power(maxf(inp.throttle, inp.rev), inp.rev > 0)
-	if H.mini_box.visible:
-		var pl: Array = []
-		for id in friends.others:
-			var o: Dictionary = friends.others[id]; var d: Dictionary = net.peers.get(id, {})
-			if o.model.visible and not d.is_empty(): var q: Array = d.f; pl.append({"x": o.model.position.x, "z": o.model.position.z, "h": atan2(-2 * (q[6] * q[8] + q[9] * q[7]), -(1 - 2 * (q[6] * q[6] + q[7] * q[7]))), "P": o.P, "name": d.n})
-		H.mini.feed({"x": s.p[0], "z": s.p[2], "h": deg_to_rad(Phys.attitude(s).x), "P": P, "air": s.wheels_down == 0, "agl": s.p[1] - World.height(s.p[0], s.p[2]), "v": Vector2(s.v[0], s.v[2]).length()}, pl, dt)
+	if H.mini_box.visible or H.big.open != "":
+		var pl := _pals_now(); var me := _me_now(); var rt: Array = nav.drawn() if (not nav.dest.is_empty() and s.wheels_down == 0) else []
+		if H.mini_box.visible: H.mini.route = rt; H.mini.feed(me, pl, dt)
+		H.big.feed(me, pl, rt)
 	if screen == "home":      # the camera walks slowly round the parked plane
 		cam_t += dt; look.x = wrapf(0.9 + cam_t * 0.05, -PI, PI); look.y = 0.05
 	hud_t -= dt

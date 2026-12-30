@@ -276,3 +276,12 @@ func far() -> float:
 	var q = end(); if q == null: return -1.0
 	return Vector2(m.s.p[0] - q.x, m.s.p[2] - q.z).length()
 func forget() -> void: E = null; seen = -1.0; hill = {"at": -1.0, "turn": 0.0, "need": 0.0, "shut": false}
+## the route drawn on the map screens: points in the world (metres)
+func drawn() -> Array:
+	var q = end(); if q == null: return []
+	var W := func(p: Vector2) -> Vector2: return Vector2(q.x - q.dx * p.x - q.dz * p.y, q.z - q.dz * p.x + q.dx * p.y)
+	if m.sys.ap.nav and has_route:
+		var out := [Vector2(m.s.p[0], m.s.p[2])]
+		for i in range(leg.i, route.size()): out.append(W.call(route[i]))
+		return out
+	return [W.call(Vector2(size().x, 0)), W.call(Vector2.ZERO)]
