@@ -1,0 +1,68 @@
+shader_type spatial;
+render_mode cull_back;
+// The island's ground. The shape comes from the height picture (same numbers the flight model lands on); the colours follow the browser game's rules:
+// grass, fields, woods, rock and snow chosen by the cover and slope pictures.
+uniform sampler2D u_hgt : filter_nearest, repeat_disable;
+uniform sampler2D u_slope : repeat_disable;
+uniform sampler2D u_cover : repeat_disable;
+uniform sampler2D u_detail : repeat_enable;
+uniform sampler2D t_field : source_color, repeat_enable;
+uniform sampler2D t_wood : source_color, repeat_enable;
+uniform sampler2D t_rock : source_color, repeat_enable;
+uniform float u_size = 36000.0;
+uniform float u_n = 768.0;
+uniform float u_wet = 0.0;
+uniform float u_snow = 0.0;
+varying vec3 wp;
+
+float h_at(vec2 xz) {
+	vec2 g = clamp((xz + u_size * 0.5) / (u_size / u_n), vec2(0.0), vec2(u_n - 0.001));
+	ivec2 i = ivec2(floor(g)); vec2 f = g - vec2(i);
+	float a = texelFetch(u_hgt, i, 0).r, b = texelFetch(u_hgt, i + ivec2(1, 0), 0).r, c = texelFetch(u_hgt, i + ivec2(0, 1), 0).r, d = texelFetch(u_hgt, i + ivec2(1, 1), 0).r;
+	return f.x + f.y <= 1.0 ? a + (b - a) * f.x + (c - a) * f.y : d + (c - d) * (1.0 - f.x) + (b - d) * (1.0 - f.y);      // the same two triangles the wheels stand on
+}
+void vertex() {
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX.x, 0.0, VERTEX.z, 1.0)).xyz;
+	float skirt = VERTEX.y;
+	w.y = h_at(w.xz) - skirt * 14.0;
+	wp = w;
+	VERTEX.y = w.y;
+}
+void fragment() {
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	vec2 iuv = (wp.xz + u_size * 0.5) / u_size;
+	vec3 sl = texture(u_slope, iuv).xyz; vec3 gn; gn.xz = sl.xy * 2.0 - 1.0; gn.y = sqrt(max(0.04, 1.0 - dot(gn.xz, gn.xz)));
+	vec3 cov = texture(u_cover, iuv).rgb;
+	vec3 big = texture(u_detail, wp.xz / 610.0).rgb, mid = vec3(0.5);
+	if (dist < 6000.0) mid = texture(u_detail, wp.xz / 47.0).rgb;
+	vec3 fine = vec3(0.5); if (dist < 220.0) fine = texture(u_detail, wp.xz / 3.7).rgb;
+	float near_k = 1.0 - smoothstep(25.0, 220.0, dist), mid_k = 1.0 - smoothstep(300.0, 1800.0, dist);
+	float mix_n = smoothstep(0.42, 0.58, big.r * 0.6 + mid.g * 0.4);
+	float blk = smoothstep(0.47, 0.53, texture(u_detail, wp.xz / 9100.0).r);
+	vec3 field_c = mix(texture(t_field, wp.xz / 2300.0).rgb, texture(t_field, wp.zx / 2750.0 + 0.37).rgb, blk);
+	vec3 wood_c = mix(texture(t_wood, wp.xz / 1500.0).rgb, texture(t_wood, wp.zx / 1130.0 + 0.21).rgb, blk) * 0.85;
+	float low_k = 1.0 - smoothstep(120.0, 900.0, dist);
+	wood_c = mix(wood_c, vec3(0.060, 0.066, 0.030) * (0.6 + 0.8 * mid.g) * (0.8 + 0.4 * big.r), low_k * 0.85);
+	field_c = mix(field_c, mix(vec3(0.17, 0.17, 0.065), vec3(0.23, 0.19, 0.10), mix_n) * (0.7 + 0.6 * mid.r), low_k * 0.45);
+	vec3 grass = mix(vec3(0.112, 0.150, 0.044), vec3(0.190, 0.196, 0.075), mix_n) * (0.78 + 0.44 * big.g); grass = mix(grass, field_c * 1.05, 0.28);
+	float dry = smoothstep(200.0, 900.0, wp.y); grass = mix(grass, vec3(0.205, 0.185, 0.095) * (0.7 + 0.6 * big.b), dry * 0.75);
+	vec2 ruv = abs(gn.x) > abs(gn.z) ? wp.zy : wp.xy;
+	vec3 rock_c = texture(t_rock, mix(wp.xz / 260.0, ruv / 260.0, step(gn.y, 0.72))).rgb;
+	{	// layers of stone lying across the cliffs, worn bright on the ledges and dark in the cracks
+		float tilt = (wp.x * 0.7 + wp.z * 0.4) * 0.12; vec2 su = vec2((wp.y + tilt) / 150.0 + (big.r - 0.5) * 1.6, (wp.x - wp.z) / 2600.0);
+		vec3 q = texture(u_detail, su).rgb; float st = q.r * 0.6 + q.g * 0.4; float steep = smoothstep(0.93, 0.62, gn.y);
+		rock_c *= vec3(0.84, 0.79, 0.73) * (0.86 + 0.28 * mid.g) * mix(1.08, 0.62 + 0.80 * smoothstep(0.36, 0.64, st), 0.30 + 0.70 * steep); rock_c = mix(rock_c, rock_c * vec3(1.07, 0.97, 0.84), smoothstep(0.4, 0.6, big.r) * 0.8);
+	}
+	float edge = (mid.r - 0.5) * 0.5 + (big.g - 0.5) * 0.4; float w_k = smoothstep(0.35, 0.62, cov.r + edge * 0.7), f_k = smoothstep(0.35, 0.6, cov.g + edge * 0.3); float g_rock = smoothstep(0.32, 0.62, cov.b + edge);
+	vec3 col = mix(grass, field_c, f_k); col = mix(col, wood_c, w_k); col = mix(col, rock_c, g_rock);
+	float g_snow = smoothstep(1360.0, 1620.0, wp.y + edge * 420.0 + gn.z * 180.0) * smoothstep(0.52, 0.75, gn.y);
+	g_snow = max(g_snow, smoothstep(0.0, 0.9, u_snow * 1.25 - (1.0 - smoothstep(0.35, 0.8, gn.y)) * 0.9 - abs(edge) * 0.5 - (mid.b - 0.5) * 0.8 * (1.0 - u_snow * 0.4)) * step(0.6, wp.y) * smoothstep(0.0, 0.2, u_snow));
+	col = mix(col, vec3(0.82, 0.86, 0.92) * (0.90 + 0.2 * mid.g), g_snow);
+	float beach = 1.0 - smoothstep(1.2, 5.5, wp.y + edge * 3.0); vec3 sand = vec3(0.52, 0.44, 0.30) * (0.85 + 0.3 * fine.b); sand = mix(sand * 0.45, sand, smoothstep(-0.1, 1.1, wp.y + edge)); col = mix(col, sand, beach * (1.0 - g_rock * 0.6));
+	{ float g1 = mix(fine.r, fine.g, g_rock); col *= mix(1.0, 0.45 + 1.1 * g1, near_k * (1.0 - g_snow * 0.7)); }
+	col *= mix(1.0, 0.72 + 0.56 * mid.r, mid_k * (1.0 - g_snow) * 0.7);
+	col *= mix(1.0, 0.62, u_wet * (1.0 - g_snow));
+	ALBEDO = col; ROUGHNESS = mix(0.95, 0.6, g_snow); SPECULAR = 0.15; AO = sl.z; AO_LIGHT_AFFECT = 0.25;
+	vec3 n = gn; n.xz += (vec2(mid.r, mid.g) - 0.5) * 0.28 * mid_k * (0.4 + g_rock) + (vec2(fine.r, fine.g) - 0.5) * 0.55 * near_k;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n), 0.0)).xyz);
+}

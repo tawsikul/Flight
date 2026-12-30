@@ -1,0 +1,110 @@
+class_name IslandScene
+extends Node3D
+## Everything you see of the island: ground, sea, runways, sky and sun.
+
+const CH := 32                 # cells in one piece of ground
+const LODS := [[32, 0.0, 2600.0], [16, 2600.0, 6200.0], [8, 6200.0, 13000.0], [4, 13000.0, 0.0]]
+var sun: DirectionalLight3D
+var env: Environment
+var detail: Texture2D
+
+func _ready() -> void:
+	detail = load("res://tex/detail.webp")
+	_sky(); _land(); _sea(); _airports()
+
+func _sky() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.16, 0.36, 0.72); sky_mat.sky_horizon_color = Color(0.62, 0.76, 0.90); sky_mat.sky_curve = 0.12
+	sky_mat.ground_bottom_color = Color(0.20, 0.25, 0.22); sky_mat.ground_horizon_color = Color(0.62, 0.74, 0.86); sky_mat.ground_curve = 0.05
+	sky_mat.sun_angle_max = 6.0; sky_mat.sun_curve = 0.12; sky_mat.energy_multiplier = 1.0
+	var sky := Sky.new(); sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	env = Environment.new(); env.background_mode = Environment.BG_SKY; env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.62; env.ambient_light_sky_contribution = 0.45; env.ambient_light_color = Color(0.80, 0.80, 0.78); env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC; env.tonemap_white = 7.0; env.tonemap_exposure = 0.92
+	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_EXPONENTIAL; env.fog_density = 0.000035; env.fog_aerial_perspective = 0.85; env.fog_sky_affect = 0.0; env.fog_light_color = Color(0.68, 0.78, 0.90); env.fog_sun_scatter = 0.15
+	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
+	sun = DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-38, -125, 0); sun.light_color = Color(1.0, 0.955, 0.88); sun.light_energy = 1.05
+	sun.shadow_enabled = true; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS; sun.directional_shadow_max_distance = 900.0; sun.directional_shadow_split_1 = 0.06; sun.directional_shadow_split_2 = 0.18; sun.directional_shadow_split_3 = 0.45; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.5; sun.directional_shadow_blend_splits = true
+	add_child(sun)
+
+static func grid(q: int, step: float) -> ArrayMesh:
+	# a flat square of q x q cells from 0 to 1, with one more ring round it that hangs down (y = step) to hide the joins between coarse and fine pieces
+	var W := q + 3; var pos := PackedVector3Array(); var idx := PackedInt32Array()
+	for j in range(-1, q + 2):
+		for i in range(-1, q + 2):
+			var e := i < 0 or j < 0 or i > q or j > q
+			pos.append(Vector3(clampf(i, 0, q) / float(q), step if e else 0.0, clampf(j, 0, q) / float(q)))
+	for j in W - 1:
+		for i in W - 1:
+			var a := j * W + i; var b := a + 1; var c := a + W; var d := c + 1
+			idx.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = pos; arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return m
+
+func _land() -> void:
+	var N: int = World.N; var V1 := N + 1
+	var img := Image.create_from_data(V1, V1, false, Image.FORMAT_RF, World.heights.to_byte_array())
+	var hgt := ImageTexture.create_from_image(img)
+	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/land.gdshader")
+	mat.set_shader_parameter("u_hgt", hgt); mat.set_shader_parameter("u_slope", load("res://tex/slope.webp")); mat.set_shader_parameter("u_cover", load("res://tex/cover.webp")); mat.set_shader_parameter("u_detail", detail)
+	mat.set_shader_parameter("t_field", load("res://tex/field.webp")); mat.set_shader_parameter("t_wood", load("res://tex/wood.webp")); mat.set_shader_parameter("t_rock", load("res://tex/rock.webp"))
+	mat.set_shader_parameter("u_size", World.SIZE); mat.set_shader_parameter("u_n", float(N))
+	var meshes := []
+	for l in LODS: meshes.append(grid(l[0], float(CH / l[0])))
+	var cs: float = CH * World.CELL; var n := N / CH
+	for cj in n:
+		for ci in n:
+			var lo := 1e9; var hi := -1e9
+			for j in range(cj * CH, cj * CH + CH + 1, 2):
+				for i in range(ci * CH, ci * CH + CH + 1, 2):
+					var h := World.heights[j * V1 + i]; lo = minf(lo, h); hi = maxf(hi, h)
+			if hi < -3.0: continue                      # only sea bed here: the sea covers it
+			for k in LODS.size():
+				var mi := MeshInstance3D.new(); mi.mesh = meshes[k]; mi.material_override = mat
+				mi.transform = Transform3D(Basis().scaled(Vector3(cs, 1, cs)), Vector3(-World.SIZE / 2 + ci * cs, 0, -World.SIZE / 2 + cj * cs))
+				mi.custom_aabb = AABB(Vector3(0, lo - 120, 0), Vector3(1, hi - lo + 160, 1))
+				mi.visibility_range_begin = LODS[k][1]; mi.visibility_range_end = LODS[k][2]; mi.visibility_range_begin_margin = 0.0; mi.visibility_range_end_margin = 0.0
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(mi)
+
+func _sea() -> void:
+	var N: int = World.N; var V1 := N + 1; var d := PackedByteArray(); d.resize(V1 * V1)
+	for i in V1 * V1: d[i] = int(clampf(-World.heights[i], 0.0, 60.0) / 60.0 * 255.0)
+	var dep := ImageTexture.create_from_image(Image.create_from_data(V1, V1, false, Image.FORMAT_L8, d))
+	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/sea.gdshader"); mat.set_shader_parameter("u_waves", load("res://tex/waves.webp")); mat.set_shader_parameter("u_depth", dep); mat.set_shader_parameter("u_size", World.SIZE)
+	var pm := PlaneMesh.new(); pm.size = Vector2(400000, 400000); pm.subdivide_width = 8; pm.subdivide_depth = 8
+	var mi := MeshInstance3D.new(); mi.mesh = pm; mi.material_override = mat; mi.position.y = 0.0; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
+
+## a strip of paving that follows the ground: along/across in the airport's own directions
+func _strip(a: Dictionary, al0: float, ac0: float, l: float, w: float, mat: Material, lift: float) -> void:
+	var nl := maxi(1, int(ceil(l / 40.0))); var nw := maxi(1, int(ceil(w / 40.0)))
+	var pos := PackedVector3Array(); var uv := PackedVector2Array(); var idx := PackedInt32Array(); var nrm := PackedVector3Array()
+	for j in nl + 1:
+		for i in nw + 1:
+			var al := al0 - l / 2 + l * j / nl; var ac := ac0 - w / 2 + w * i / nw
+			var x: float = a.x + al * a.dx - ac * a.dz; var z: float = a.z + al * a.dz + ac * a.dx
+			pos.append(Vector3(x, World.height(x, z) + lift, z)); uv.append(Vector2(float(i) / nw, 1.0 - float(j) / nl)); nrm.append(Vector3.UP)
+	for j in nl:
+		for i in nw:
+			var p := j * (nw + 1) + i; var q := p + 1; var r := p + nw + 1; var s := r + 1
+			idx.append_array(PackedInt32Array([p, r, q, q, r, s]))
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = pos; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_NORMAL] = nrm; arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
+
+func _tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tarmac.gdshader"); m.set_shader_parameter("u_detail", detail); m.set_shader_parameter("tint", tint); m.set_shader_parameter("slabs", slabs)
+	if map: m.set_shader_parameter("u_map", map); m.set_shader_parameter("has_map", true)
+	return m
+
+func _airports() -> void:
+	var asphalt := _tar(Vector3(0.100, 0.102, 0.106), false); var slab := _tar(Vector3(0.245, 0.24, 0.228), true)
+	var yellow := StandardMaterial3D.new(); yellow.albedo_color = Color("c98a08"); yellow.roughness = 0.65
+	for ai in World.AIRPORTS.size():
+		var a: Dictionary = World.AIRPORTS[ai]
+		for q in World.PAVED:
+			if q[0] == ai: _strip(a, q[1], q[2], q[3], q[4], slab if q[5] == "apron" else asphalt, 0.012)
+		_strip(a, 0, 0, a.len, a.wid, _tar(Vector3(0.088, 0.089, 0.093), false, load("res://tex/runway_%s.png" % str(a.name).to_lower())), 0.02)
+		if ai == 0:
+			_strip(a, 0, 200, 3530, 0.35, yellow, 0.035)
+			for al in [-1750, -900, 0, 900, 1750]: _strip(a, al, 100, 0.35, 200, yellow, 0.035)
