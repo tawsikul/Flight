@@ -25,6 +25,7 @@ export async function openEngine(canvas) {
   // situations: 0 at the stand, 1 on the runway and in the air, 2 the other cameras, 3 night, 4 weather, 5 weather at night, 6 on foot, 7 effects, 8 a lighter picture, 9 not with this plane. An 'e' at the end: only over the real Earth
   const at = S && S.planes || []; gl.builder = makeBuilder(gl); gl.list = (plane, lev, tags) => { const i = at.indexOf(plane); return gl.known.filter(([, d, l, x]) => { if (!(l & lev)) return false; if (x) return !tags || tags.includes(x); const g = !d ? 0 : i < 0 ? Math.min(...d) : +d[i]; return g < 9 && (!tags || tags.includes(g)); }).map(q => q[0]); }; gl.miss = (plane, lev, tags) => gl.list(plane, lev, tags).filter(t => !gl.ready.has(t));
   gl.keep = async () => { if (!gl.late.length) return; const w = {}, had = O && O.stamp === stamp ? O : { words: {}, pipes: [] }; const all = new Set([...had.pipes, ...gl.late]); for (const t of all) { const R = JSON.parse(t); for (const k of [R.v, R.f]) if (!(S && S.words[k]) && cache.has(k)) w[k] = cache.get(k); } if (all.size > 600) return; try { await put('own', { stamp, words: w, pipes: [...all] }); } catch (e) { /* no room: it is built again next time */ } };
+  setInterval(() => gl.pulse(), 1000);
   gl.slow = gl.apple;      // everything until the first picture goes in small steps as well
   return gl;
 }

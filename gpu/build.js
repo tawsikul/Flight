@@ -37,7 +37,7 @@ export function makeBuilder(gl) {
   }
   // all of these, as fast as the device can. Nothing should be drawn meanwhile
   B.need = async (list, step) => {
-    const L = list.filter(s => !has(s)), n = L.length; if (!n) return 0; const left = () => { let k = 0; for (const s of list) if (!has(s)) k++; return k; }, say = () => { if (step) step(n - left(), n); };
+    const L = list.filter(s => !has(s)), n = L.length; if (!n) return 0; await gl.idle(); /* building and drawing get in each other's way, and Safari only gives a batch 3 seconds */ const left = () => { let k = 0; for (const s of list) if (!has(s)) k++; return k; }, say = () => { if (step) step(n - left(), n); };
     if (!B.how && L.length > 10) { await find(L); say(); } if (B.how === 'help' && !(await staff())) B.how = 'hold';
     const run = async h => { while (L.length && !gl.lost) { const s = L.shift(); if (h) await h.build(s); await one(s); say(); } };
     await Promise.all(B.how === 'help' ? crew.flatMap(h => [run(h), run(h)]) : Array.from({ length: B.how === 'hold' ? 2 : 6 }, () => run(null))); return n;

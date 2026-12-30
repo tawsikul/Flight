@@ -20,11 +20,15 @@ def slow(n):
 def screen(n):      # the real screen of the Mac
     try: subprocess.run(['screencapture','-x','-t','jpg',f'out/{n}-screen.jpg'],timeout=20)
     except Exception as e: log('screen',str(e)[:120])
-def grab(n):        # the picture read back from the graphics chip
+GRAB="""const f=arguments[0],S=window.__sim;if(!S)return f('no game');const g=S.gfx.renderer.getContext(),t0=performance.now();
+const end=(p,w,h,sw)=>{const W=w>>1,H=h>>1,o=new Uint8Array(W*H*3);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=p.at(x*2,y*2),k=(y*W+x)*3;o[k]=p.d[i+(sw?2:0)];o[k+1]=p.d[i+1];o[k+2]=p.d[i+(sw?0:2)]}let s='';for(let i=0;i<o.length;i+=30000)s+=String.fromCharCode(...o.subarray(i,i+30000));S.manual=false;f(W+','+H+','+btoa(s))};
+const go=()=>{if(S.waiting()&&performance.now()-t0<60000)return setTimeout(go,100);S.manual=true;requestAnimationFrame(()=>{try{S.draw(1/60);const w=g.canvas.width,h=g.canvas.height;if(g.isGPU){g.flush();const row=Math.ceil(w*4/256)*256,b=g.dev.createBuffer({size:row*h,usage:9}),e=g.dev.createCommandEncoder();e.copyTextureToBuffer({texture:g.ctx.getCurrentTexture()},{buffer:b,bytesPerRow:row},[w,h]);g.q.submit([e.finish()]);b.mapAsync(1).then(()=>end({d:new Uint8Array(b.getMappedRange()),at:(x,y)=>y*row+x*4},w,h,g.cfmt[0]==='b'),x=>{S.manual=false;f('E '+x)})}else{const d=new Uint8Array(w*h*4);g.bindFramebuffer(g.FRAMEBUFFER,null);g.readPixels(0,0,w,h,g.RGBA,g.UNSIGNED_BYTE,d);end({d,at:(x,y)=>((h-1-y)*w+x)*4},w,h,false)}}catch(x){S.manual=false;f('E '+x)}})};go()"""
+def grab(n):        # the picture read back from the graphics chip, number by number
     try:
-        r=d.execute_async_script("const f=arguments[0],S=window.__sim;if(!S)return f('no game');const g=S.gfx.renderer.getContext();S.manual=true;const end=u=>{S.manual=false;f(u)};requestAnimationFrame(()=>{try{S.draw(0);(g.isGPU?g.grab('image/jpeg',.85):Promise.resolve(S.gfx.renderer.domElement.toDataURL('image/jpeg',.85))).then(end,e=>end('E '+e))}catch(e){end('E '+e)}});setTimeout(()=>end('no answer'),20000)")
-        if r and r.startswith('data:image'): open(f'out/{n}.jpg','wb').write(base64.b64decode(r.split(',')[1]))
-        else: log('grab',n,str(r)[:200],d.execute_script("const c=__sim.gfx.renderer.domElement;return JSON.stringify([c.width,c.height,c.clientWidth,c.clientHeight,innerWidth,innerHeight,devicePixelRatio,document.visibilityState,document.getElementById('home').className])"))
+        r=d.execute_async_script(GRAB);q=r.split(',')
+        if len(q)==3:
+            w,h=int(q[0]),int(q[1]);open(f'out/{n}.ppm','wb').write(b'P6 %d %d 255\n'%(w,h)+base64.b64decode(q[2]))
+        else: log('grab',n,r[:200])
     except Exception as e: log('grab',n,str(e)[:200])
 def shot(n): screen(n);grab(n)
 def wait_game(n):
@@ -35,7 +39,7 @@ def wait_game(n):
             if d.execute_script("return !!window.__sim"): up=True;break
         except Exception: pass
     log(n,'up',up);return up
-B='http://localhost:8123/';WHAT=(sys.argv[1] if len(sys.argv)>1 else 'plain,old,new').split(',')
+B='http://localhost:8123/';WHAT=(sys.argv[1] if len(sys.argv)>1 else 'old,new').split(',')
 try:
     d.get(B+'files.json');log(d.execute_script("return navigator.userAgent+' webgpu '+!!navigator.gpu+' '+screen.width+'x'+screen.height+' '+devicePixelRatio"))
     if 'plain' in WHAT:
@@ -43,7 +47,7 @@ try:
             d.get(B+'tools/plain.html'+u);time.sleep(4);log('plain',i,u,d.execute_script("return JSON.stringify([window.__p,innerWidth,innerHeight,document.visibilityState,document.hasFocus()])"));screen(f'0-plain{i}')
     if 'old' in WHAT:
         d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-plane','c172');localStorage.setItem('fs-gfx','high')");d.get(B+'?nosw');wait_game('old');time.sleep(3);screen('0-old-menu')
-        js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(5);state('old');shot('0-old-stand')
+        js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(5);state('old');shot('0-old-stand');js("__sim.start('far')");time.sleep(3);grab('0-old-air')
     if 'new' in WHAT:
         d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-engine','gpu');localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')")
         d.get(B+'?nosw&rec');wait_game('start');shot('1-menu');slow('1-menu')
