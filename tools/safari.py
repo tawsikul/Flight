@@ -19,6 +19,11 @@ def shot(n):
 try:
     B='http://localhost:8123/'
     d.get(B+'files.json');log(d.execute_script("return navigator.userAgent+' webgpu '+!!navigator.gpu+' '+screen.width+'x'+screen.height+' '+devicePixelRatio"))
+    try: log('adapter',d.execute_async_script("const f=arguments[0];navigator.gpu.requestAdapter().then(a=>f(a?JSON.stringify([a.info&&a.info.vendor,a.info&&a.info.architecture,a.info&&a.info.description,[...a.features].join(' '),a.limits.maxTextureDimension2D,a.limits.maxBufferSize]):'null'),e=>f('E '+e))"))
+    except Exception as e: log('adapter EXC',str(e)[:200])
+    for u in ('https://tiles.versatiles.org/tiles/osm/tiles.json','https://tiles.maps.eox.at/','https://tiles.mapterhorn.com/tilejson.json'):
+        try: log(u,d.execute_async_script("const f=arguments[1];fetch(arguments[0]).then(r=>f(r.status+' '+r.type),e=>f('E '+e))",u))
+        except Exception as e: log(u,str(e)[:120])
     d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-engine','gpu');localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')")
     d.get(B+'?nosw');up=False
     d.execute_script("window.__e=[];addEventListener('error',e=>__e.push(String(e.message)));addEventListener('unhandledrejection',e=>__e.push('rej '+String(e.reason)))")

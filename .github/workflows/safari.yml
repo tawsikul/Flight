@@ -14,6 +14,7 @@ jobs:
       - name: Safari ready
         run: |
           sw_vers; defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString; system_profiler SPDisplaysDataType | head -20
+          defaults write -g WebKitAllowWebGPUOnVMs -bool YES; defaults write com.apple.WebKit.GPU WebKitAllowWebGPUOnVMs -bool YES || true; defaults write com.apple.Safari WebKitAllowWebGPUOnVMs -bool YES || true
           sudo safaridriver --enable
           python3 -m venv /tmp/v && /tmp/v/bin/pip -q install selenium
       - name: Run
