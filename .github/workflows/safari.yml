@@ -5,9 +5,16 @@ on:
     branches: [safari-test]
 permissions:
   contents: write
+concurrency:
+  group: safari
+  cancel-in-progress: true
 jobs:
   safari:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-latest, macos-15, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -26,4 +33,4 @@ jobs:
       - name: Keep the results
         run: |
           git config user.name "Claude"; git config user.email "noreply@anthropic.com"
-          git checkout --orphan safari-results; git rm -rfq --cached .; git add -f out; git commit -qm "Safari results"; git push -f origin safari-results
+          git checkout --orphan safari-results; git rm -rfq --cached .; git add -f out; git commit -qm "Safari results"; git push -f origin HEAD:safari-results-${{ matrix.os }}
