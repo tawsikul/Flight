@@ -17,7 +17,7 @@ func _ready() -> void:
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
-		if e.pressed and touch < 0 and get_global_rect().grow(size.x * 0.35).has_point(e.position):
+		if e.pressed and touch < 0 and is_visible_in_tree() and get_global_rect().grow(size.x * 0.35).has_point(e.position):
 			touch = e.index; origin = e.position; last_y = e.position.y; knob = Vector2.ZERO; pressed.emit(); queue_redraw(); get_viewport().set_input_as_handled()
 		elif not e.pressed and e.index == touch:
 			touch = -1; knob = Vector2.ZERO; released.emit(); queue_redraw()
@@ -30,11 +30,13 @@ func _input(e: InputEvent) -> void:
 		knob = v; var dy: float = last_y - e.position.y; last_y = e.position.y
 		moved.emit(v.x, v.y, dy); queue_redraw(); get_viewport().set_input_as_handled()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and touch >= 0 and not is_visible_in_tree(): touch = -1; knob = Vector2.ZERO; released.emit(); queue_redraw()
+
+## drawn like the browser game's: a dark glass ring with a thin line, a white dot a third as wide
 func _draw() -> void:
 	var c := size / 2; var r := size.x / 2
 	if touch >= 0: c = origin - global_position
-	draw_arc(c, r, 0, TAU, 48, Color(1, 1, 1, 0.55 if touch >= 0 else 0.35), 2.0, true)
-	draw_circle(c, r, Color(0.04, 0.06, 0.09, 0.22))
-	draw_circle(c + knob * maxf(40.0, size.x * REACH), r * 0.36, Color(1, 1, 1, 0.80 if touch >= 0 else 0.5))
-	if label != "" and touch < 0:
-		var f := get_theme_default_font(); draw_string(f, Vector2(0, size.y + 18), label, HORIZONTAL_ALIGNMENT_CENTER, size.x, 14, Color(1, 1, 1, 0.75))
+	draw_circle(c, r, Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.46)); draw_arc(c, r - 0.5, 0, TAU, 64, Color(1, 1, 1, 0.5), 1.0, true)
+	var k := c + knob * maxf(40.0, size.x * REACH)
+	draw_circle(k + Vector2(0, 2), r * 0.34 + 2, Color(0, 0, 0, 0.12)); draw_circle(k, r * 0.34, Color(1, 1, 1, 0.88))

@@ -147,7 +147,8 @@ func pose(c: Dictionary, dt: float) -> void:
 	var id: String = P.id
 	var ail: float = c.get("ail", 0.0) * 20; var el: float = -c.get("el", 0.0) * 22; var rud: float = c.get("rud", 0.0) * 22; var cf: float = c.get("flap", 0.0); var fl: float = cf * FLAP.get(id, 30); var sp: float = c.get("spoil", 0.0)
 	var comp := [0.0, 0.0, 0.0]
-	for i in 3: comp[i] = c.comp[i] + stand[i] - c.sq[i]
+	var cc = c.get("comp", [0.0, 0.0, 0.0]); var cs = c.get("sq", [0.0, 0.0, 0.0])
+	for i in 3: comp[i] = cc[i] + stand[i] - cs[i]
 	var g := clampf(c.gear, 0, 1); gear_k = 1.0 if P.fixedGear else g
 	var down: bool = c.get("down", false); var speed: float = c.get("speed", 0.0); var run: float = c.get("run", 1.0)
 	if id == "c172":

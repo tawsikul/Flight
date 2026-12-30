@@ -11,6 +11,11 @@ var built := {}
 var plat := ""
 
 func _ready() -> void:
+	# one screen point is one point of the browser game, whatever the screen's own dots are (the game does the same)
+	var w := get_window(); var k := 1.0
+	if OS.has_feature("ios") or OS.has_feature("android"): k = maxf(1.0, DisplayServer.screen_get_scale())
+	else: k = maxf(1.0, roundf(DisplayServer.screen_get_dpi() / 96.0 * 4) / 4)
+	w.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED; w.content_scale_factor = k
 	_screen()
 	plat = "ios" if OS.has_feature("ios") else ("android" if OS.has_feature("android") else ("windows" if OS.has_feature("windows") else ("linux" if OS.has_feature("linux") and OS.has_feature("template") else "")))
 	for a in OS.get_cmdline_user_args():
@@ -30,6 +35,8 @@ func _screen() -> void:
 	say = Label.new(); say.text = "Loading"; say.add_theme_font_size_override("font_size", 18); say.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(say)
 	sub = Label.new(); sub.text = "Aircraft and airport models: the FlightGear project (GPL 2). Trees: EZ-Tree (MIT). Full list in CREDITS.md"; sub.add_theme_font_size_override("font_size", 13); sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.anchor_left = 0; sub.anchor_right = 1; sub.anchor_top = 1; sub.anchor_bottom = 1; sub.offset_top = -34; sub.offset_bottom = -14; add_child(sub)
+	if ResourceLoader.exists("res://ui/font/barlow-700.woff2"):
+		b.add_theme_font_override("font", load("res://ui/font/barlow-700.woff2")); say.add_theme_font_override("font", load("res://ui/font/barlow-600.woff2")); sub.add_theme_font_override("font", load("res://ui/font/barlow-500.woff2"))
 	for l in [b, say, sub]: l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45)); l.add_theme_constant_override("shadow_offset_y", 1)
 
 func _fetch(url: String, to_file := "", timeout := 10.0) -> Array:

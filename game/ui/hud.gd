@@ -1,0 +1,290 @@
+extends Control
+## Everything on the glass, copied from the browser game (index.html, menu.js, game.js): the same buttons in the same places,
+## the same words, the same sizes and colours. Ids are the browser game's ids (bGear, tGear, vSpd ...).
+const Tap = preload("res://ui/tap.gd")
+const ThumbStick = preload("res://ui/stick.gd")
+const GLASS := Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.46); const LINE := Color(1, 1, 1, 0.5); const WARM := Color("ff8a2a"); const BAD := Color("ff5448")
+const PAPER := Color("dbe8f0"); const INK2 := Color("14212c"); const RULE := Color("8ba3b3"); const GREY := Color("3c5363"); const DARK := Color("1a1206")
+var BAR := 40.0; var BTN := 40.0; var COL := 96.0; var STICK := 126.0; var BASE := 15.0      # smaller on a low screen (a phone on its side), as in the browser game
+
+signal tap(id: String)
+var F := {}                       # the game's letters: Barlow Semi Condensed in three weights
+var b := {}; var t := {}          # buttons and texts by id
+var colL: VBoxContainer; var colR: VBoxContainer; var bar: PanelContainer; var bar_row: HBoxContainer; var stL: ThumbStick; var stR: ThumbStick; var pw: Panel; var pw_fill: ColorRect
+var under: HBoxContainer; var topc: VBoxContainer; var say_box: PanelContainer; var say_t := 0.0; var fly_ui: Array = []
+var home: Control; var strip: HBoxContainer; var strip_box: PanelContainer; var pick: PanelContainer; var pick_list: VBoxContainer; var pick_open := ""; var cells := {}
+var sheet: Control; var over: Control; var menu: PanelContainer; var menu_for := ""; var pals: PanelContainer; var pals_box: VBoxContainer
+var inset := [8.0, 8.0, 8.0, 0.0]   # left, top, right, bottom: clear of a notch or a round corner
+var tags: Control
+
+static func box(bg: Color, border := Color.TRANSPARENT, bw := 0.0, r := 7.0, ph := 6.0, pv := 2.0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new(); s.bg_color = bg; s.border_color = border; s.set_border_width_all(int(bw)); s.set_corner_radius_all(int(r)); s.content_margin_left = ph; s.content_margin_right = ph; s.content_margin_top = pv; s.content_margin_bottom = pv; s.anti_aliasing = true; return s
+
+func lab(text: String, size: float, w := 600, col := Color.WHITE, alpha := 1.0) -> Label:
+	var l := Label.new(); l.text = text; l.add_theme_font_override("font", F[w]); l.add_theme_font_size_override("font_size", int(round(size))); l.add_theme_color_override("font_color", Color(col, alpha)); l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_constant_override("line_spacing", -2); return l
+
+func shade(l: Label, a := 0.7) -> Label:
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, a)); l.add_theme_constant_override("shadow_offset_x", 0); l.add_theme_constant_override("shadow_offset_y", 1); l.add_theme_constant_override("shadow_outline_size", 4); return l
+
+## a button with a word and, under it, a small word that says how things stand
+func button(id: String, word: String, small_id := "", small := "", kind := "col") -> Tap:
+	var k := Tap.new(); var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_theme_constant_override("separation", -4); v.mouse_filter = Control.MOUSE_FILTER_IGNORE; k.add_child(v)
+	var m := lab(word, BASE, 600); m.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(m); t[id] = m
+	if small_id != "" or small != "":
+		var s := lab(small, 12 if kind == "col" else 12.5, 500, Color.WHITE, 0.85); s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(s)
+		if small_id != "": t[small_id] = s
+	match kind:
+		"col": k.custom_minimum_size = Vector2(COL, BTN); k.looks(box(GLASS, LINE, 1), box(Color(1, 1, 1, 0.28), LINE, 1), box(GLASS, WARM, 2))
+		"sheet": k.custom_minimum_size = Vector2(128, 46); k.looks(box(Color(1, 1, 1, 0.1), LINE, 1, 7, 10, 4), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 10, 4))
+		"big": k.custom_minimum_size = Vector2(0, 46); k.looks(box(WARM, Color.TRANSPARENT, 0, 7, 20, 4), box(Color("ffa75c"), Color.TRANSPARENT, 0, 7, 20, 4)); m.add_theme_color_override("font_color", DARK); m.add_theme_font_override("font", F[700]); m.add_theme_font_size_override("font_size", 17)
+		"cor": k.custom_minimum_size = Vector2(0, 44); k.looks(box(Color(12 / 255.0, 24 / 255.0, 34 / 255.0, 0.55), LINE, 1, 7, 16, 4), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 16, 4))
+		"pal": k.custom_minimum_size = Vector2(0, 40); k.looks(box(GLASS, LINE, 1, 7, 14, 4), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 14, 4))
+		"under": k.custom_minimum_size = Vector2(0, BTN); k.looks(box(GLASS, LINE, 1, 7, 4, 0), box(Color(1, 138 / 255.0, 42 / 255.0, 0.32), WARM, 2, 7, 4, 0), box(Color(1, 138 / 255.0, 42 / 255.0, 0.32), WARM, 2, 7, 4, 0))
+	k.tapped.connect(func() -> void: tap.emit(id)); b[id] = k; return k
+
+func txt(id: String, s: String) -> void:
+	var l: Label = t.get(id)
+	if l and l.text != s: l.text = s
+
+static func pin(c: Control, al: float, at: float, ar: float, ab: float, ol: float, ot: float, o_r: float, ob: float) -> void:
+	c.anchor_left = al; c.anchor_top = at; c.anchor_right = ar; c.anchor_bottom = ab; c.offset_left = ol; c.offset_top = ot; c.offset_right = o_r; c.offset_bottom = ob
+
+func _init() -> void:
+	for w in [500, 600, 700]: F[w] = load("res://ui/font/barlow-%d.woff2" % w)
+	set_anchors_preset(Control.PRESET_FULL_RECT); mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func build() -> void:
+	var vp := get_viewport_rect().size
+	if vp.y <= 480: BAR = 34; BTN = 34; COL = 84; STICK = 104; BASE = 14
+	var L: float = inset[0]; var R: float = inset[2]; var T: float = inset[1]
+	tags = Control.new(); tags.set_anchors_preset(Control.PRESET_FULL_RECT); tags.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(tags)
+	# ---- the two columns of buttons
+	colL = VBoxContainer.new(); colL.add_theme_constant_override("separation", 5); add_child(colL); pin(colL, 0, 1, 0, 1, L, -(BAR + 8), L + COL, -(BAR + 8)); colL.grow_vertical = Control.GROW_DIRECTION_BEGIN; colL.alignment = BoxContainer.ALIGNMENT_END
+	for q in [["bMap", "Map", "tMap", "the island"], ["bNet", "Friends", "tNet", "solo"], ["bEng", "Engines", "tEng", "on"], ["bGear", "Gear", "tGear", "down"], ["bSpoil", "Spoilers", "tSpoil", "off"], ["bTrim", "Trim", "tTrim", "0%"], ["bFlap", "Flaps", "tFlap", "up"], ["bPark", "Park brake", "tPark", "on"]]:
+		colL.add_child(button(q[0], q[1], q[2], q[3]))
+	colR = VBoxContainer.new(); colR.add_theme_constant_override("separation", 5); add_child(colR); pin(colR, 1, 1, 1, 1, -(R + COL), -(BAR + 8), -R, -(BAR + 8)); colR.grow_vertical = Control.GROW_DIRECTION_BEGIN; colR.alignment = BoxContainer.ALIGNMENT_END
+	for q in [["bAtc", "Radio", "tAtc", "tower"], ["bMenu", "Menu", "tMenu", "pause"], ["bAP", "Autopilot", "tAP", "off"], ["bCam", "Camera", "tCam", "Chase"], ["bNext", "Next view", "tNext", ""]]:
+		colR.add_child(button(q[0], q[1], q[2], q[3]))
+	# ---- the thumb sticks, the power bar beside the left one, the brake under it
+	var sb := -(BAR + 20 + BTN)
+	stL = ThumbStick.new(); stL.box = true; add_child(stL); pin(stL, 0, 1, 0, 1, L + COL + 26, sb - STICK, L + COL + 26 + STICK, sb)
+	stR = ThumbStick.new(); add_child(stR); pin(stR, 1, 1, 1, 1, -(R + COL + 26 + STICK), sb - STICK, -(R + COL + 26), sb)
+	for q in [["capL", stL, "Power 0%\u2002 Rudder 0%"], ["capR", stR, "Roll 0%\u2002 Pitch 0%"]]:
+		var c := shade(lab(q[2], 13, 600, Color.WHITE, 0.9)); c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; (q[1] as Control).add_child(c); pin(c, 0.5, 0, 0.5, 0, -120, -22, 120, -4); t[q[0]] = c
+	pw = Panel.new(); pw.add_theme_stylebox_override("panel", box(GLASS, LINE, 1, 4, 0, 0)); pw.clip_contents = true; pw.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(pw); pin(pw, 0, 1, 0, 1, L + COL + 10, sb - STICK, L + COL + 18, sb)
+	pw_fill = ColorRect.new(); pw_fill.color = WARM; pw_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE; pw.add_child(pw_fill)
+	under = HBoxContainer.new(); under.add_theme_constant_override("separation", 6); add_child(under); pin(under, 0, 1, 0, 1, L + COL + 10, -(BAR + 9 + BTN), L + COL + 10 + STICK + 30, -(BAR + 9))
+	var rv := button("bRev", "Reverse", "", "", "under"); rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rv.visible = false; under.add_child(rv)
+	var pd := button("bPed", "Brake", "tPed", "slide up for more", "under"); pd.size_flags_horizontal = Control.SIZE_EXPAND_FILL; under.add_child(pd); (t.tPed as Label).add_theme_font_size_override("font_size", 11)
+	# ---- the numbers along the bottom
+	bar = PanelContainer.new(); var bs := box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.72), Color(1, 1, 1, 0.18), 0, 0, 8, 0); bs.border_width_top = 1; bar.add_theme_stylebox_override("panel", bs); bar.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bar); pin(bar, 0, 1, 1, 1, 0, -BAR, 0, 0)
+	bar_row = HBoxContainer.new(); bar_row.alignment = BoxContainer.ALIGNMENT_CENTER; bar_row.mouse_filter = Control.MOUSE_FILTER_IGNORE; bar.add_child(bar_row)
+	for q in [["vSpd", "0 kt", "Airspeed", ""], ["vAlt", "0 ft", "Altitude", ""], ["vHdg", "000°", "Heading", ""], ["vVs", "0", "Climb ft/min", ""], ["vPwr", "0%", "Power", ""], ["vFuel", "100%", "Fuel", "w"], ["vG", "1.0", "G", "w"], ["vRwy", "", "To runway", "w"]]:
+		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_theme_constant_override("separation", -5); v.mouse_filter = Control.MOUSE_FILTER_IGNORE; bar_row.add_child(v); v.set_meta("wide", q[3] == "w")
+		var n := lab(q[1], 16, 700); n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(n); t[q[0]] = n
+		var s := lab(q[2], 11.5, 500, Color.WHITE, 0.75); s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(s)
+		if q[0] == "vRwy": t["nRwy"] = s
+	# ---- top middle: what the game tells you
+	topc = VBoxContainer.new(); topc.add_theme_constant_override("separation", 6); topc.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(topc); pin(topc, 0.5, 0, 0.5, 0, -280, T, 280, T + 10)
+	var fps := PanelContainer.new(); fps.add_theme_stylebox_override("panel", box(Color(10 / 255.0, 16 / 255.0, 22 / 255.0, 0.55), Color.TRANSPARENT, 0, 6, 9, 2)); fps.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; fps.mouse_filter = Control.MOUSE_FILTER_IGNORE; fps.visible = false; topc.add_child(fps); b["fps"] = fps
+	t["fps"] = lab("", 14, 600); fps.add_child(t.fps)
+	for q in [["nav", 15, 600, Color.WHITE, 0.9], ["warn", 22, 700, BAD, 1.0], ["hint", 16, 600, Color.WHITE, 1.0]]:
+		var l := shade(lab("", q[1], q[2], q[3], q[4])); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.visible = false; topc.add_child(l); t[q[0]] = l
+	say_box = PanelContainer.new(); say_box.add_theme_stylebox_override("panel", box(Color(10 / 255.0, 16 / 255.0, 22 / 255.0, 0.78), Color.TRANSPARENT, 0, 7, 14, 7)); say_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; say_box.mouse_filter = Control.MOUSE_FILTER_IGNORE; say_box.modulate.a = 0; topc.add_child(say_box)
+	t["say"] = lab("", 16, 600); (t.say as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; say_box.add_child(t.say)
+	fly_ui = [colL, colR, stL, stR, pw, under, bar, tags]
+	_build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
+	resized.connect(_fit); _fit()
+
+func _fit() -> void:
+	var w := size.x; var gap := clampf(w * 0.032, 10, 44); bar_row.add_theme_constant_override("separation", int(gap))
+	for v in bar_row.get_children(): v.visible = not v.get_meta("wide") or w > 700
+	if strip:
+		(b.hFly as Control).custom_minimum_size.x = clampf(w * 0.14, 108, 170)
+		for id in cells:
+			var st: StyleBoxFlat = (cells[id][0] as Tap).st.normal; var tight := w <= 900
+			for q in (cells[id][0] as Tap).st.values(): (q as StyleBoxFlat).content_margin_left = 9 if tight else 12; (q as StyleBoxFlat).content_margin_right = 9 if tight else 12
+			(cells[id][1] as Label).add_theme_font_size_override("font_size", 16 if tight else 19)
+
+func say(s: String, secs := 3.0) -> void:
+	(t.say as Label).text = s; say_t = secs if s != "" else 0.0
+
+func tick(dt: float) -> void:
+	if say_t > 0: say_t -= dt
+	say_box.modulate.a = move_toward(say_box.modulate.a, 1.0 if say_t > 0 else 0.0, dt / 0.16)
+	if pals.visible: pals.position = ((size - pals.size) / 2).round()
+
+func power(k: float, rev: bool) -> void:
+	var h := pw.size.y * clampf(k, 0, 1); pw_fill.color = Color.WHITE if rev else WARM; pw_fill.position = Vector2(0, 0 if rev else pw.size.y - h); pw_fill.size = Vector2(pw.size.x, h)
+
+## what is shown: "home" (main menu), "fly", "sheet" (pause menu)
+func mode(m: String) -> void:
+	for c in fly_ui: (c as Control).visible = m == "fly" or (m == "sheet" and (c == bar or c == tags))
+	topc.visible = m != "sheet"; home.visible = m == "home"; sheet.visible = m == "sheet"
+	for id in ["nav", "warn", "hint"]: (t[id] as Control).visible = m == "fly" and (t[id] as Label).text != ""
+	say_box.visible = m == "fly"
+	if m != "fly": shut_menu()
+	if m != "home": shut_pick()
+
+# ---------------------------------------------------------------- after a crash
+func _build_over() -> void:
+	over = ColorRect.new(); (over as ColorRect).color = Color(10 / 255.0, 14 / 255.0, 20 / 255.0, 0.45); over.set_anchors_preset(Control.PRESET_FULL_RECT); over.visible = false; add_child(over)
+	var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_theme_constant_override("separation", 14); v.set_anchors_preset(Control.PRESET_FULL_RECT); over.add_child(v)
+	t["overT"] = lab("", 36, 700); (t.overT as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(t.overT)
+	var a := button("overB", "Restart on the runway", "", "", "big"); a.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; a.looks(box(WARM, Color.TRANSPARENT, 0, 8, 22, 12), box(Color("ffa75c"), Color.TRANSPARENT, 0, 8, 22, 12)); (t.overB as Label).add_theme_font_size_override("font_size", 20); v.add_child(a)
+	var h := button("overH", "Main menu", "", "", "pal"); h.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; h.looks(box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.7), LINE, 1, 8, 18, 9), box(Color(1, 1, 1, 0.28), LINE, 1, 8, 18, 9)); (t.overH as Label).add_theme_font_size_override("font_size", 16); v.add_child(h)
+
+# ---------------------------------------------------------------- the main menu (menu.js)
+func _build_home() -> void:
+	var L: float = maxf(22, inset[0]); var T: float = maxf(14, inset[1])
+	home = Control.new(); home.set_anchors_preset(Control.PRESET_FULL_RECT); home.mouse_filter = Control.MOUSE_FILTER_PASS; home.visible = false; add_child(home)
+	home.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventScreenTouch and e.pressed and pick_open != "": shut_pick())
+	var hs := clampf(get_viewport_rect().size.y * 0.08, 38, 64); var h1 := lab("Flight", hs, 700); h1.add_theme_color_override("font_shadow_color", Color(0, 20 / 255.0, 40 / 255.0, 0.45)); h1.add_theme_color_override("font_shadow_color", Color(0, 20 / 255.0, 40 / 255.0, 0.22)); h1.add_theme_constant_override("shadow_offset_y", 2); h1.add_theme_constant_override("shadow_outline_size", 10); home.add_child(h1); h1.position = Vector2(L, T - hs * 0.16); t["h1"] = h1
+	var fact := Tap.new(); fact.looks(box(Color(12 / 255.0, 24 / 255.0, 34 / 255.0, 0.55), LINE, 1, 7, 14, 6), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 14, 6)); fact.custom_minimum_size = Vector2(0, 44); home.add_child(fact); fact.position = Vector2(L, T + clampf(get_viewport_rect().size.y * 0.09, 44, 74)); b["hFact"] = fact; fact.visible = false
+	var fv := VBoxContainer.new(); fv.add_theme_constant_override("separation", -3); fv.mouse_filter = Control.MOUSE_FILTER_IGNORE; fact.add_child(fv); t["hFact"] = lab("", 17, 600); fv.add_child(t.hFact); fv.add_child(lab("More about this plane", 13, 500, Color.WHITE, 0.9)); fact.tapped.connect(func() -> void: tap.emit("hFact"))
+	var cor := HBoxContainer.new(); cor.add_theme_constant_override("separation", 8); home.add_child(cor); pin(cor, 1, 0, 1, 0, -300, maxf(16, inset[1]), -maxf(16, inset[2]), maxf(16, inset[1]) + 44); cor.alignment = BoxContainer.ALIGNMENT_END
+	cor.add_child(button("hNet", "Friends", "hNetT", "solo", "cor")); cor.add_child(button("hSet", "Settings", "", "", "cor")); (t.hNetT as Label).add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	strip_box = PanelContainer.new(); var ss := box(PAPER, Color.TRANSPARENT, 0, 5, 0, 0); ss.shadow_color = Color(0, 20 / 255.0, 36 / 255.0, 0.4); ss.shadow_size = 17; ss.shadow_offset = Vector2(0, 10); strip_box.add_theme_stylebox_override("panel", ss); strip_box.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+	home.add_child(strip_box); pin(strip_box, 0, 1, 1, 1, maxf(14, inset[0]), -(maxf(24, inset[3] + 12) + 71), -maxf(14, inset[2]), -maxf(24, inset[3] + 12)); strip_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	strip = HBoxContainer.new(); strip.add_theme_constant_override("separation", 0); strip_box.add_child(strip)
+	for q in [["Plane", "Aircraft"], ["From", "From"], ["To", "To"], ["Start", "Start at"], ["Time", "Time"], ["Wx", "Weather"]]:
+		var k := Tap.new(); var n := box(Color.TRANSPARENT, RULE, 0, 0, 12, 9); n.border_width_right = 1; n.content_margin_bottom = 10; var w := n.duplicate(); w.bg_color = Color.WHITE
+		if q[0] == "Plane": n.corner_radius_top_left = 5; n.corner_radius_bottom_left = 5; w.corner_radius_top_left = 5; w.corner_radius_bottom_left = 5
+		k.looks(n, w, w); k.custom_minimum_size = Vector2(0, 66); k.size_flags_horizontal = Control.SIZE_EXPAND_FILL; k.clip_contents = true; strip.add_child(k)
+		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_theme_constant_override("separation", -2); v.mouse_filter = Control.MOUSE_FILTER_IGNORE; k.add_child(v)
+		v.add_child(lab(q[1], 13, 500, GREY)); var val := lab("", 19, 700, INK2); val.clip_text = true; val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; v.add_child(val); var sub := lab("", 12.5, 500, GREY); sub.clip_text = true; sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS; v.add_child(sub)
+		cells[q[0]] = [k, val, sub]; b["h" + q[0]] = k; var id: String = q[0]; k.tapped.connect(func() -> void: tap.emit("h" + id))
+	var fly := Tap.new(); var fs := box(WARM, Color.TRANSPARENT, 0, 0, 0, 0); fs.corner_radius_top_right = 5; fs.corner_radius_bottom_right = 5; var fd := fs.duplicate(); fd.bg_color = Color("ffa75c"); fly.looks(fs, fd); fly.custom_minimum_size = Vector2(165, 66); strip.add_child(fly); b["hFly"] = fly
+	var fl := lab("Fly", 28, 700, DARK); fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; fl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; fly.add_child(fl); fly.tapped.connect(func() -> void: tap.emit("hFly"))
+	pick = PanelContainer.new(); var ps := box(PAPER, Color.TRANSPARENT, 0, 5, 6, 6); ps.shadow_color = Color(0, 20 / 255.0, 36 / 255.0, 0.4); ps.shadow_size = 17; ps.shadow_offset = Vector2(0, 10); pick.add_theme_stylebox_override("panel", ps); pick.visible = false; home.add_child(pick)
+	var sc := ScrollContainer.new(); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; sc.name = "S"; pick.add_child(sc); pick_list = VBoxContainer.new(); pick_list.add_theme_constant_override("separation", 0); pick_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(pick_list)
+
+func cell(id: String, val: String, sub := "") -> void:
+	(cells[id][1] as Label).text = val; (cells[id][2] as Label).text = sub; (cells[id][2] as Label).visible = sub != ""; (cells[id][0] as Tap).on = pick_open == id
+
+func shut_pick() -> void:
+	if pick_open != "": (cells[pick_open][0] as Tap).on = false
+	pick_open = ""; pick.visible = false
+
+## a list that opens over the cell you tapped. items: a heading (String) or [text, note, is it chosen, what to do, keep open]
+func list(id: String, items: Array) -> void:
+	shut_pick(); pick_open = id; (cells[id][0] as Tap).on = true
+	for c in pick_list.get_children(): c.queue_free()
+	var n := 0; var cur_y := -1.0; var y := 0.0
+	for q in items:
+		n += 1
+		if q is String:
+			var h := lab(q, 13, 600, GREY); var m := MarginContainer.new(); m.add_theme_constant_override("margin_left", 10); m.add_theme_constant_override("margin_top", 8); m.add_theme_constant_override("margin_bottom", 4); m.add_child(h); pick_list.add_child(m); y += 30; continue
+		var k := Tap.new(); var st := box(Color.TRANSPARENT, RULE, 0, 0, 10, 9); st.border_width_bottom = 1 if n < items.size() else 0; var w := st.duplicate(); w.bg_color = Color.WHITE; var c := w.duplicate(); c.border_color = WARM; c.border_width_left = 4; c.border_width_bottom = 0
+		k.looks(c if q[2] else st, w); k.custom_minimum_size = Vector2(218, 44); pick_list.add_child(k)
+		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_theme_constant_override("separation", -1); v.mouse_filter = Control.MOUSE_FILTER_IGNORE; k.add_child(v); v.add_child(lab(q[0], 17, 600, INK2))
+		if q[1] != "": var s := lab(q[1], 13, 500, GREY); s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; s.custom_minimum_size.x = 290; v.add_child(s)
+		if q[2]: cur_y = y
+		y += 62 if q[1] != "" else 44
+		var go: Callable = q[3]; var stay: bool = q.size() > 4 and q[4]
+		k.tapped.connect(func() -> void:
+			go.call()
+			if not stay: shut_pick())
+	pick.visible = true; var at: Control = cells[id][0]; var sc: ScrollContainer = pick.get_node("S")
+	var maxh := size.y - 190; sc.custom_minimum_size = Vector2(230, minf(y, maxh)); pick.reset_size()
+	await get_tree().process_frame
+	if pick_open != id: return
+	var wd := pick.size.x; pick.position = Vector2(clampf(at.global_position.x - global_position.x, 14, size.x - wd - 14), strip_box.position.y - 8 - pick.size.y)
+	sc.scroll_vertical = int(maxf(0, cur_y - 60)) if cur_y >= 0 and id != "From" and id != "To" else 0
+
+# ---------------------------------------------------------------- the pause menu
+func _build_sheet() -> void:
+	sheet = ColorRect.new(); (sheet as ColorRect).color = Color(9 / 255.0, 16 / 255.0, 23 / 255.0, 0.8); sheet.set_anchors_preset(Control.PRESET_FULL_RECT); sheet.visible = false; add_child(sheet)
+	var sc := ScrollContainer.new(); sc.set_anchors_preset(Control.PRESET_FULL_RECT); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; sheet.add_child(sc)
+	var m := MarginContainer.new(); m.size_flags_horizontal = Control.SIZE_EXPAND_FILL; for s in [["margin_top", maxf(16, inset[1])], ["margin_left", maxf(16, inset[0])], ["margin_right", maxf(16, inset[2])], ["margin_bottom", 20.0]]: m.add_theme_constant_override(s[0], int(s[1]))
+	sc.add_child(m); var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); v.custom_minimum_size.x = 0; v.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; m.add_child(v); v.name = "in"
+	var top := HBoxContainer.new(); top.add_theme_constant_override("separation", 10); v.add_child(top); t["shT"] = lab("Paused", 28, 700); (t.shT as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(t.shT)
+	var hm := button("bHome", "Main menu", "", "", "sheet"); hm.custom_minimum_size.x = 0; top.add_child(hm); top.add_child(button("bGo", "Back to the flight", "", "", "big"))
+	for sec in [["Start again", [["bStand", "Parking stand", "engines off"], ["bRun", "Runway", "ready to go"], ["bFar", "Approach", "autopilot on"], ["bAir", "Short final", "about to land"]]],
+			["Fly together", [["bForm", "Formation", "beside a leader or a friend"], ["bAirFuel", "Fuel in the air", "behind a tanker"], ["bTank", "Fuel", "real", "tTank"]]],
+			["Change", [["bPlane", "Aircraft", "", "tPlane"], ["bAbout", "About this plane", "true stories"], ["bWx", "Weather", "", "tWx"], ["bTime", "Time", "", "tTime"]]],
+			["Settings", [["bGfx", "Graphics", "", "tGfx"], ["bSound", "Sound", "on", "tSound"], ["bSong", "Music on the plane", "your own song"], ["bGuide", "Co-pilot's steps", "on", "tGuide"]]]]:
+		var h := lab(sec[0], 15, 600, Color.WHITE, 0.85); v.add_child(h); var g := GridContainer.new(); g.columns = 5; g.add_theme_constant_override("h_separation", 7); g.add_theme_constant_override("v_separation", 7); v.add_child(g); g.set_meta("grid", true)
+		for q in sec[1]:
+			var k := button(q[0], q[1], q[3] if q.size() > 3 else "", q[2], "sheet"); g.add_child(k)
+	var fit := func() -> void:
+		var w := minf(720, sheet.size.x - 32); v.custom_minimum_size.x = w; var cols := maxi(1, int(floor((w + 7) / 135.0))); var cw := floorf((w - 7 * (cols - 1)) / cols)
+		for c in v.get_children():
+			if c.has_meta("grid"):
+				(c as GridContainer).columns = cols
+				for k in c.get_children():
+					(k as Control).custom_minimum_size.x = cw; var vb := k.get_child(0)
+					if vb.get_child_count() > 1: var sm: Label = vb.get_child(1); sm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; sm.custom_minimum_size.x = cw - 22
+	sheet.resized.connect(fit); sheet.visibility_changed.connect(fit)
+
+# ---------------------------------------------------------------- small pop-up lists beside the buttons
+func _build_menu() -> void:
+	menu = PanelContainer.new(); menu.add_theme_stylebox_override("panel", box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.9), LINE, 1, 10, 8, 8)); menu.visible = false; add_child(menu)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 5); v.name = "V"; menu.add_child(v)
+
+func shut_menu() -> void:
+	menu.visible = false; menu_for = ""
+
+## items: [label, note, is it chosen, what to do, keep open]
+func open_menu(anchor_id: String, items: Array) -> void:
+	if menu_for == anchor_id and menu.visible:
+		var keep := false
+		for q in items: keep = keep or (q.size() > 4 and q[4])
+		if not keep or items.is_empty(): shut_menu(); return
+	var v: VBoxContainer = menu.get_node("V")
+	for c in v.get_children(): v.remove_child(c); c.queue_free()
+	for q in items:
+		var k := Tap.new(); k.looks(box(GLASS, LINE, 1, 7, 12, 6), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 12, 6)); if q[2]: k.looks(box(GLASS, WARM, 2, 7, 12, 6), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 12, 6))
+		k.custom_minimum_size = Vector2(120, BTN); v.add_child(k); var c := VBoxContainer.new(); c.alignment = BoxContainer.ALIGNMENT_CENTER; c.add_theme_constant_override("separation", -3); c.mouse_filter = Control.MOUSE_FILTER_IGNORE; k.add_child(c); c.add_child(lab(q[0], 15, 600))
+		if q[1] != "": var s := lab(q[1], 12.5, 500, Color.WHITE, 0.85); s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; s.custom_minimum_size.x = minf(250, q[1].length() * 6.2); c.add_child(s)
+		var go: Callable = q[3]; var stay: bool = q.size() > 4 and q[4]
+		k.tapped.connect(func() -> void:
+			go.call()
+			if not stay: shut_menu())
+	menu_for = anchor_id; menu.visible = true; menu.reset_size()
+	await get_tree().process_frame
+	if menu_for != anchor_id: return
+	var a: Control = b[anchor_id]; var r := Rect2(a.global_position - global_position, a.size); var left := r.position.x < size.x / 2
+	var x := r.end.x + 8 if left else r.position.x - 8 - menu.size.x; var bottom := maxf(46, size.y - r.end.y); var y := size.y - bottom - menu.size.y
+	menu.position = Vector2(x, maxf(6, y))
+
+# ---------------------------------------------------------------- fly with friends
+func _build_pals() -> void:
+	pals = PanelContainer.new(); pals.add_theme_stylebox_override("panel", box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.92), LINE, 1, 12, 16, 14)); pals.visible = false; add_child(pals)
+	pals_box = VBoxContainer.new(); pals_box.add_theme_constant_override("separation", 9); pals_box.custom_minimum_size.x = 306; pals.add_child(pals_box)
+
+func field(hint: String, value: String, caps := false) -> LineEdit:
+	var i := LineEdit.new(); i.placeholder_text = hint; i.text = value; i.add_theme_font_override("font", F[600]); i.add_theme_font_size_override("font_size", 16); i.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.65)); i.custom_minimum_size = Vector2(0, 40); i.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for s in ["normal", "focus", "read_only"]: i.add_theme_stylebox_override(s, box(Color(1, 1, 1, 0.1), WARM if s == "focus" else LINE, 1, 7, 12, 4))
+	if caps: i.text_changed.connect(func(x: String) -> void:
+		var u := x.to_upper()
+		if u != x: var c := i.caret_column; i.text = u; i.caret_column = c)
+	return i
+
+## g: {code, name, status}. What the buttons do comes back as tap("pals:start"), ("pals:alone"), ("pals:link"), ("pals:join:CODE"), ("pals:name:NAME")
+func show_pals(g: Dictionary) -> void:
+	for c in pals_box.get_children(): pals_box.remove_child(c); c.queue_free()
+	var head := HBoxContainer.new(); head.add_theme_constant_override("separation", 8); var h := lab("Fly with friends", 19, 700); h.size_flags_horizontal = Control.SIZE_EXPAND_FILL; head.add_child(h); var x := button("palsX", "Close", "", "", "pal"); head.add_child(x); pals_box.add_child(head)
+	if g.code == "":
+		pals_box.add_child(lab("Start a sky, then send your friend the link.", 15, 500, Color.WHITE, 0.9)); var s := button("pals:start", "Start a sky", "", "", "big"); s.custom_minimum_size.y = 40; (t["pals:start"] as Label).add_theme_font_size_override("font_size", 15); pals_box.add_child(s)
+	else:
+		pals_box.add_child(lab("Your code", 15, 500, Color.WHITE, 0.9)); var c := lab(g.code, 34, 700); var fv := (F[700] as Font).duplicate(); c.add_theme_font_override("font", fv); pals_box.add_child(c)
+		var sp := FontVariation.new(); sp.base_font = F[700]; sp.spacing_glyph = 5; c.add_theme_font_override("font", sp)
+		var r := HBoxContainer.new(); r.add_theme_constant_override("separation", 8); var sh := button("pals:link", "Send the link", "", "", "big"); sh.custom_minimum_size.y = 40; sh.size_flags_horizontal = Control.SIZE_EXPAND_FILL; (t["pals:link"] as Label).add_theme_font_size_override("font_size", 15); r.add_child(sh); r.add_child(button("pals:alone", "Fly alone", "", "", "pal")); pals_box.add_child(r)
+	var f := HBoxContainer.new(); f.add_theme_constant_override("separation", 8); var i := field("Friend's code", "", true); i.max_length = 12; f.add_child(i); var j := button("palsJ", "Join", "", "", "pal"); f.add_child(j); pals_box.add_child(f)
+	var join := func() -> void: tap.emit("pals:join:" + i.text)
+	j.tapped.connect(join); i.text_submitted.connect(func(_x: String) -> void: join.call())
+	var nm := field("Your name", g.name); nm.max_length = 14; pals_box.add_child(nm); var named := func() -> void: tap.emit("pals:name:" + nm.text)
+	nm.text_submitted.connect(func(_x: String) -> void: named.call(); nm.release_focus()); nm.focus_exited.connect(named)
+	t["palsSt"] = lab(g.get("status", ""), 15, 500, Color.WHITE, 0.9); (t.palsSt as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; (t.palsSt as Control).custom_minimum_size = Vector2(300, 18); pals_box.add_child(t.palsSt)
+	var who := VBoxContainer.new(); who.add_theme_constant_override("separation", 6); who.name = "who"; pals_box.add_child(who)
+	for q in g.get("who", []):
+		var row := VBoxContainer.new(); row.add_theme_constant_override("separation", -2); row.add_child(lab(q[0], 15, 600)); row.add_child(lab(q[1], 13, 500, Color.WHITE, 0.85)); who.add_child(row)
+	pals.visible = true; pals.reset_size()
+
+func hide_pals() -> void:
+	pals.visible = false
+	var f := get_viewport().gui_get_focus_owner()
+	if f: f.release_focus()
