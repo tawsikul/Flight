@@ -31,7 +31,10 @@ jobs:
       - name: Parts of the game
         run: python3 tools/packs.py prepare game
       - name: Import
-        run: ./godot --headless --path game --import 2>&1 | tail -5 || ./godot --headless --path game --import 2>&1 | tail -5
+        # the import sometimes does not come to an end by itself: give it five minutes, then try again
+        run: |
+          for i in 1 2 3; do timeout 300 ./godot --headless --path game --import > import.log 2>&1 && break; echo "import try $i ended with $?"; tail -3 import.log; done
+          tail -5 import.log; test -d game/.godot/imported
       - name: Check the flight model against the browser game
         run: ./godot --headless --path game -s tools/phys_check.gd 2>&1 | grep "DIFF\|flights" ; ./godot --headless --path game -s tools/phys_check.gd 2>&1 | grep -q "differing 0 "
       - name: Windows
@@ -90,7 +93,8 @@ jobs:
       - name: Import
         run: |
           G=$(ls -d *.app | head -1)/Contents/MacOS/Godot; echo "G=$PWD/$G" >> $GITHUB_ENV
-          "./$G" --headless --path game --import 2>&1 | tail -5 || "./$G" --headless --path game --import 2>&1 | tail -5
+          for i in 1 2 3; do perl -e 'alarm shift; exec @ARGV' 300 "./$G" --headless --path game --import > import.log 2>&1 && break; echo "import try $i ended with $?"; tail -3 import.log; done
+          tail -5 import.log; test -d game/.godot/imported
       - name: Xcode project
         run: |
           mkdir -p game/build/ios out
