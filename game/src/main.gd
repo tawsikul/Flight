@@ -12,6 +12,7 @@ const Stands = preload("res://src/stands.gd")
 const Systems = preload("res://src/systems.gd")
 const Cameras = preload("res://src/cameras.gd")
 const Spray = preload("res://src/spray.gd")
+const Weather = preload("res://src/weather.gd")
 ## The game: one plane over the island. Flight model at 120 steps a second, the picture as fast as the device draws.
 
 const DT := 1.0 / 120.0
@@ -34,7 +35,7 @@ var H: Hud; var screen := "home"; var paused := false; var began = false; var hu
 var ui: CanvasLayer
 var snd := {}
 var fps_t := 0.0
-var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var weather: Weather; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
@@ -47,6 +48,7 @@ func _ready() -> void:
 	forest = Forest.new(); add_child(forest)
 	clouds = Clouds.new(); add_child(clouds); _light_clouds()
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.6; cam.far = 120000; add_child(cam); cam.make_current()
+	weather = Weather.new(); add_child(weather)
 	_build_ui(); _build_sound()
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg")
 	var id: String = cfg.get_value("game", "plane", "c172")
@@ -72,6 +74,9 @@ func _ready() -> void:
 	world.set_time(cfg.get_value("game", "time", "morning")); _light_clouds()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("time="): world.set_time(a.substr(5)); _light_clouds()
+	weather.choose(cfg.get_value("game", "wx", "fair"))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("wx="): weather.choose(a.substr(3))
 	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); AudioServer.set_bus_mute(0, muted)
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
 	for a in OS.get_cmdline_user_args():
@@ -147,7 +152,7 @@ func _process(dt: float) -> void:
 		if auto != "": _auto(dt)
 		owed += dt
 		while owed >= DT:
-			Phys.step(s, inp, DT, World); owed -= DT
+			Phys.step(s, inp, DT, World, weather.wind); owed -= DT
 			if s.crashed != "" and not H.over.visible: _crashed()
 	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.update(dt)
 	if net_log > 0:
@@ -155,6 +160,8 @@ func _process(dt: float) -> void:
 		if net_log <= 0:
 			for id in net.peers: print("friend ", id, " ", net.peers[id].plane, " '", net.peers[id].n, "' at ", friends.others[id].model.position.snapped(Vector3.ONE * 0.1), " delay ", snappedf(net.tracks[id].delay(Net.now()), 1))
 			print("net: up ", net.up, " friends ", net.friends.size(), " planes ", net.peers.size(), " me at ", Vector3(s.p[0], s.p[1], s.p[2]).snapped(Vector3.ONE * 0.1)); get_tree().quit()
+	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.time_id == "night" else 0.0; weather.update(dt, cam.global_position, s.p)
+	world.set_weather(weather.W.get("cover", 0.0), weather.W.get("light", 1.0), weather.murk, weather.wet_now, weather.snow_now, weather.flash); clouds.puffs = weather.W.get("puffs", 1.0)
 	# a wing tip ripping through the water: spray there, the rush of it, and a word about it
 	if "wetshow" in OS.get_cmdline_user_args(): s.wet = 1; s.wet_v = 70.0; s.wet_at = PackedFloat64Array([s.p[0] - 9, s.p[1] - 1.0, s.p[2] - 6]); s.v[2] = -0.001      # for a test picture
 	spray.feed(s.wet > 0 and s.crashed == "", Vector3(s.wet_at[0], s.wet_at[1], s.wet_at[2]), s.wet_v, Vector3(s.v[0], 0, s.v[2]).normalized()); wet_say -= dt
@@ -195,21 +202,28 @@ func _camera(dt: float) -> void:
 # ---------------------------------------------------------------- sound
 func _loop(name: String) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new(); var st: AudioStreamMP3 = load("res://snd/%s.mp3" % name); st.loop = true; p.stream = st; p.volume_db = -60; add_child(p); p.play(); snd[name] = p; return p
-func _play(name: String, vol: float) -> void:
-	var p := AudioStreamPlayer.new(); p.stream = load("res://snd/%s.mp3" % name); p.volume_db = linear_to_db(vol); add_child(p); p.play(); p.finished.connect(p.queue_free)
+func _play(name: String, vol: float, pitch := 1.0) -> void:
+	var p := AudioStreamPlayer.new(); p.stream = load("res://snd/%s.mp3" % name); p.volume_db = linear_to_db(vol); p.pitch_scale = pitch; add_child(p); p.play(); p.finished.connect(p.queue_free)
 func _build_sound() -> void:
-	for n in ["prop", "prop-idle", "jet-idle", "jet-roar", "burner", "wind", "roll"]: _loop(n)
+	for n in ["prop", "prop-idle", "jet-idle", "jet-roar", "burner", "wind", "roll", "gear", "flaps"]: _loop(n)
 func _vol(name: String, v: float, pitch := 1.0) -> void:
 	var p: AudioStreamPlayer = snd[name]; p.volume_db = linear_to_db(clampf(v, 0.0001, 1.5)); p.pitch_scale = clampf(pitch, 0.3, 3.0)
 func _sound(_dt: float) -> void:
 	var prop: bool = P.kind == "prop"; var t := s.thr; var inside := 0.55 if view == "pilot" else 1.0; var live := 0.0 if (s.crashed != "" or screen == "home" or paused) else 1.0; var eng := live * sys.run
 	_vol("prop", (t * 0.8 if prop else 0.0) * inside * eng, 0.75 + 0.5 * t); _vol("prop-idle", ((1 - t) * 0.5 if prop else 0.0) * inside * eng, (0.9 + 0.3 * t) * (0.4 + 0.6 * sys.run))
 	_vol("jet-idle", (0.0 if prop else 0.35 * (1 - 0.6 * t)) * inside * eng, (0.8 + 0.5 * t) * (0.35 + 0.65 * sys.run)); _vol("jet-roar", (0.0 if prop else 0.9 * t * t) * inside * eng, 0.8 + 0.3 * t); _vol("burner", s.burner * 0.9 * inside * eng)
+	# the gear and the flaps hum while they move; the wheels thump (and chirp) when they meet the runway
+	var gm: bool = not P.fixedGear and s.gear > 0.03 and s.gear < 0.97; var want_f: float = float(inp.flaps) / maxf(1.0, P.flaps.size() - 1); var fm: bool = not P.get("autoFlap", false) and absf(s.flap - flap_was) > 0.00002; flap_was = s.flap
+	_vol("gear", (0.7 if view == "pilot" else 0.4) * live if gm else 0.0); _vol("flaps", (0.55 if view == "pilot" else 0.22) * live if fm else 0.0, 1.0 if prop else 0.8)
+	if s.touch > 0 and live > 0:
+		var h := clampf(s.touch / 2.5, 0.2, 1.0); _play("touch", h, 0.7 if not prop else 1.0)
+		if view != "pilot" and Vector2(s.v[0], s.v[2]).length() > 20: _play("screech", h * 0.6, 1.0)
+	touch_was = s.touch; s.touch = 0.0      # heard: forget it (the flight model only ever raises it)
 	_vol("wind", maxf(clampf(s.ias / 140.0, 0, 1) * 0.55, 0.9 if s.wet > 0 else 0.0) * live, (0.7 + s.ias / 300.0) * (0.6 if s.wet > 0 else 1.0)); _vol("roll", (clampf(Vector2(s.v[0], s.v[2]).length() / 60.0, 0, 1) * 0.6 if s.wheels_down > 0 else 0.0) * live, 0.7 + Vector2(s.v[0], s.v[2]).length() / 120.0)
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bMap", "bAtc", "bAP", "bFar", "bForm", "bAirFuel", "bTank", "bWx", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
+const NOT_YET := ["bMap", "bAtc", "bAP", "bFar", "bForm", "bAirFuel", "bTank", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -234,7 +248,7 @@ func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
 	for id in NOT_YET: H.b[id].off = true
-	H.txt("tWx", "Fair"); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", "high"); H.txt("tTank", "never runs out")
+	H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm")); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", "high"); H.txt("tTank", "never runs out")
 	H.stL.moved.connect(func(x: float, _y: float, dy: float) -> void:
 		rud_touch = signf(x) * maxf(0, absf(x) - 0.12) / 0.88
 		var d := dy / (H.stL.size.x * 1.35)
@@ -259,7 +273,7 @@ func _home() -> void:
 	H.cell("Plane", P.short); H.cell("From", World.AIRPORTS[home_i].name, "The island"); H.cell("To", "Anywhere", "Just fly around")
 	for q in STARTS:
 		if q[0] == start_at: H.cell("Start", q[1])
-	H.cell("Time", IslandScene.TIMES[world.time_id].name); H.cell("Wx", "Fair")
+	H.cell("Time", IslandScene.TIMES[world.time_id].name); H.cell("Wx", weather.W.name)
 
 func _go_home() -> void:
 	cams.pick("chase"); H.hide_pals(); start("stand"); _show("home")
@@ -270,6 +284,10 @@ func _fly() -> void:
 func _light_clouds() -> void:
 	var k: Array = IslandScene.LOOK[world.time_id]; clouds.set_sun(world.sun.global_transform.basis.z)
 	clouds.set_light((k[2] as Color) * (k[3] * 2.4), (k[0] as Color).lerp(k[1], 0.3) * 1.15, (k[1] as Color) * 0.85)
+
+func _set_weather(wid: String) -> void:
+	weather.choose(wid); _save("wx", wid); H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm"))
+	if screen == "home": _home()
 
 func _set_time(tid: String) -> void:
 	world.set_time(tid); _light_clouds(); _save("time", tid); H.txt("tTime", str(IslandScene.TIMES[tid].name).to_lower())
@@ -351,7 +369,11 @@ func _tap(id: String) -> void:
 			for tid in IslandScene.TIMES: L.append([IslandScene.TIMES[tid].name, "", tid == world.time_id, func() -> void: _set_time(tid)])
 			if id == "hTime": H.list("Time", L)
 			else: H.open_menu("bTime", L)
-		"hWx": H.list("Wx", [["Fair", "", true, func() -> void: pass]])
+		"hWx", "bWx":
+			var L := []
+			for wid in Weather.WEATHER: L.append([Weather.WEATHER[wid].name, Weather.WEATHER[wid].note, wid == weather.id, func() -> void: _set_weather(wid)])
+			if id == "hWx": H.list("Wx", L)
+			else: H.open_menu("bWx", L)
 		"hFly": _fly()
 		"palsX": H.hide_pals()
 		"hFact", "bAbout": H.shut_pick(); _about()

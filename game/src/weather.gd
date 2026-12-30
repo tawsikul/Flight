@@ -1,0 +1,91 @@
+extends Node3D
+## The weather (weather.js): the same kinds with the same numbers: how much cloud, how much light, how far you see, rain or snow,
+## a wet or white runway, and the wind with its gusts: the same gusts for the same place and time, so it feels like air and not like
+## noise. Under a thunderstorm a column of cold air falls near the runway. Not here yet: the grey layer as a thing you can climb
+## through into the sun, lightning bolts you can see, and thunder.
+const World = preload("res://src/world.gd")
+const Rng = preload("res://src/rng.gd")
+const WEATHER := {
+	"clear": {"name": "Clear", "note": "Hardly a cloud", "puffs": 0.2, "wind": [2.0, 0.2, 20.0]},
+	"fair": {"name": "Fair", "note": "White clouds, good for flying", "puffs": 1.0, "wind": [3.0, 0.5, 30.0]},
+	"cloudy": {"name": "Cloudy", "note": "A grey layer with gaps", "cover": 0.72, "light": 0.5, "puffs": 0.5, "see": 32000.0, "low": 2600.0, "wind": [5.0, 1.0, 40.0]},
+	"rain": {"name": "Rain", "note": "Steady rain, wet runway", "cover": 1.0, "light": 0.3, "puffs": 0.0, "see": 11000.0, "low": 2400.0, "rain": 0.6, "wet": 0.7, "wind": [7.0, 1.6, 40.0]},
+	"storm": {"name": "Thunderstorm", "note": "Heavy rain, lightning, strong gusts", "cover": 1.0, "light": 0.15, "puffs": 0.0, "see": 6500.0, "low": 2400.0, "rain": 1.0, "wet": 1.0, "wind": [11.0, 4.0, 50.0], "bolt": true},
+	"fog": {"name": "Fog", "note": "You see about 600 m. Clear above it", "cover": 0.0, "light": 0.8, "puffs": 0.3, "see": 620.0, "low": 70.0, "wet": 0.15, "wind": [1.0, 0.1, 0.0]},
+	"snow": {"name": "Snow", "note": "Snowfall, white land, slippery runway", "cover": 1.0, "light": 0.42, "puffs": 0.0, "see": 3200.0, "low": 2400.0, "snow": 1.0, "wind": [5.0, 1.2, 35.0]}}
+const DECK := 1750.0; const THICK := 170.0
+var id := "fair"; var W: Dictionary = WEATHER.fair; var murk := 0.0; var wet_now := 0.0; var snow_now := 0.0; var fall_now := 0.0; var clock := 0.0; var flash := 0.0; var next_bolt := 6.0
+var hill := 0.0; var heat := 0.0; var air_at := Vector2(1e9, 0); var rough := 0.0; var sun_up := 0.4; var night := 0.0
+var cell := {"on": false, "x": 0.0, "z": 0.0, "R": 850.0, "A": 0.0, "key": ""}
+var rain: CPUParticles3D; var snow: CPUParticles3D
+
+static func _smooth(a: float, b: float, x: float) -> float:
+	var t := clampf((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+
+func _ready() -> void:
+	for kind in 2:
+		var p := CPUParticles3D.new(); p.amount = 900 if kind == 0 else 700; p.lifetime = 0.9 if kind == 0 else 3.2; p.local_coords = false; p.emitting = false; p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; p.emission_box_extents = Vector3(22, 1, 22)
+		p.direction = Vector3(0, -1, 0); p.spread = 3.0 if kind == 0 else 25.0; p.gravity = Vector3.ZERO; p.initial_velocity_min = 24.0 if kind == 0 else 1.6; p.initial_velocity_max = 30.0 if kind == 0 else 2.6
+		var q := QuadMesh.new(); q.size = Vector2(0.018, 0.9) if kind == 0 else Vector2(0.07, 0.07); var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(0.82, 0.86, 0.92, 0.32) if kind == 0 else Color(1, 1, 1, 0.85); m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y if kind == 0 else BaseMaterial3D.BILLBOARD_ENABLED; m.cull_mode = BaseMaterial3D.CULL_DISABLED; q.material = m; p.mesh = q; p.top_level = true; add_child(p)
+		if kind == 0: rain = p
+		else: snow = p
+
+func choose(n: String, quick := true) -> void:
+	id = n if WEATHER.has(n) else "fair"; W = WEATHER[id]
+	if quick: wet_now = W.get("wet", 0.0); snow_now = W.get("snow", 0.0); fall_now = maxf(W.get("rain", 0.0), W.get("snow", 0.0)); murk = 3.0 / W.see if W.has("see") else 0.0
+	cell.key = ""
+
+## how rough the air is here, from the weather itself: gusts, warm air rising on a sunny day, wind tumbling over hills, and the inside of cloud
+func _rough_air(p: PackedFloat64Array, up: float) -> float:
+	if Vector2(p[0] - air_at.x, p[2] - air_at.y).length() > 60:
+		air_at = Vector2(p[0], p[2]); var lo := 1e9; var hi := -1e9
+		for i in 6:
+			var a := i * 1.047; var h := maxf(0.0, World.height(p[0] + cos(a) * 900, p[2] + sin(a) * 900)); lo = minf(lo, h); hi = maxf(hi, h)
+		hill = clampf((hi - lo) / 500.0, 0, 1.4); heat = 0.0 if World.is_water(p[0], p[2]) else clampf(sun_up * 1.3, 0, 1) * (1 - night) * (1 - W.get("cover", 0.0))
+	var mean: float = W.wind[0]; var cloud := (1.1 + (2.6 if W.get("bolt", false) else 0.0)) if (W.get("cover", 0.0) > 0.5 and absf(p[1] - DECK) < THICK * 1.4) else 0.0
+	return mean * 0.13 * hill * (1 - _smooth(500, 2200, up)) + 0.75 * heat * _smooth(20, 250, up) * (1 - _smooth(1300, 2300, p[1])) + cloud
+
+## wind shear: under a thunderstorm, or with really strong gusts, a column of cold air falls on the approach and spreads out along the ground
+func _shear_now(p: PackedFloat64Array) -> void:
+	var bad: bool = W.get("bolt", false) or W.wind[1] > 4.6
+	if not bad: cell.on = false; return
+	var a = null; var bd := 9000.0
+	for q in World.AIRPORTS:
+		var d := Vector2(q.x - p[0], q.z - p[2]).length()
+		if d < bd: bd = d; a = q
+	if a == null: cell.on = false; return
+	var slot := int(floor(Time.get_unix_time_from_system() / 600.0)); var key := "%d%s%d" % [slot, a.name, roundi(a.x)]
+	if key == cell.key: return
+	cell.key = key; var r := Rng.new((slot * 7919 + roundi(a.len) * 31) & 0xFFFFFFFF); var h1 := r.next(); var h2 := r.next(); var h3 := r.next(); cell.on = h1 < 0.8 if W.get("bolt", false) else h1 < 0.4
+	var wx := -sin(deg_to_rad(W.wind[2])); var wz := cos(deg_to_rad(W.wind[2])); var sg := -1.0 if a.dx * wx + a.dz * wz > 0 else 1.0; var al: float = sg * (a.len / 2 + 900 + h2 * 1500); var ac := (h3 - 0.5) * 900
+	cell.x = a.x + a.dx * al - a.dz * ac; cell.z = a.z + a.dz * al + a.dx * ac; cell.A = 15.0 if W.get("bolt", false) else 10.0
+
+## the wind at a place and a moment: [x, y, z, how it rolls the plane]
+func wind(p: PackedFloat64Array, t: float) -> PackedFloat64Array:
+	var mean: float = W.wind[0]; var gust: float = W.wind[1]; var from: float = W.wind[2]; var up: float = p[1] - maxf(0.0, World.height(p[0], p[2])); var k := 0.45 + 0.55 * _smooth(0, 300, up); var a := deg_to_rad(from)
+	var g := gust * (0.35 + 0.65 * _smooth(4, 90, up)) + _rough_air(p, up); var q: float = p[0] * 0.011 + p[2] * 0.009; var h: float = p[1] * 0.013
+	var gx := sin(q + t * 0.9) + 0.6 * sin(q * 2.3 - t * 1.7 + h) + 0.35 * sin(q * 5.1 + t * 3.1); var gz := sin(q * 0.8 - t * 0.7 + 2) + 0.6 * sin(q * 2.9 + t * 1.3 + 1) + 0.35 * sin(q * 4.7 - t * 2.7); var gy := sin(q * 1.4 + t * 0.6 + 4) + 0.7 * sin(q * 3.7 - t * 2.1 + h * 2)
+	var out := PackedFloat64Array([-sin(a) * mean * k + gx * g * 0.5, gy * g * 0.42 * _smooth(3, 60, up), cos(a) * mean * k + gz * g * 0.5, (sin(q * 1.9 + t * 1.6 + 1.3) + 0.6 * sin(q * 4.3 - t * 2.9)) * g * 0.05 * _smooth(3, 40, up)])
+	# short sharp bumps on top of the long swells
+	var b := g * 0.2 * _smooth(3, 40, up); out[0] += sin(q * 13 + t * 4.1) * b * 0.6; out[1] += (sin(q * 17 - t * 5.3 + h * 5) + 0.7 * sin(q * 29 + t * 7.7)) * b * 0.7; rough = g
+	if cell.on:
+		var dx: float = p[0] - cell.x; var dz: float = p[2] - cell.z; var r: float = Vector2(dx, dz).length() / cell.R
+		if r < 3:
+			var e := exp(-r * r); var low := 1 - _smooth(120, 700, up); var vr: float = cell.A * 1.9 * r * e * low / maxf(r * cell.R, 1.0); out[0] += dx * vr; out[2] += dz * vr; out[1] -= cell.A * 0.62 * e * _smooth(5, 220, up) * (1 - _smooth(900, 1700, up))
+	return out
+
+## every picture: the runway gets wet or white little by little, rain and snow fall round the camera, lightning lights the sky
+func update(dt: float, cam: Vector3, me: PackedFloat64Array) -> void:
+	clock += dt; _shear_now(me)
+	var k := 1 - exp(-dt / 2.5); wet_now += (W.get("wet", 0.0) - wet_now) * k * 0.4; snow_now += (W.get("snow", 0.0) - snow_now) * k * 0.4; fall_now += (maxf(W.get("rain", 0.0), W.get("snow", 0.0)) - fall_now) * minf(1, k * 3)
+	World.wet = wet_now > 0.35; World.grip = 0.42 if snow_now > 0.4 else (0.62 if World.wet else 1.0)
+	murk += ((3.0 / W.see if W.has("see") else 0.0) - murk) * k
+	var snowing := snow_now > 0.4 and not W.has("rain"); var wd := wind(PackedFloat64Array([cam.x, cam.y, cam.z]), clock)
+	rain.emitting = fall_now > 0.05 and not snowing; snow.emitting = fall_now > 0.05 and snowing
+	rain.global_position = cam + Vector3(0, 14, 0); snow.global_position = cam + Vector3(0, 6, 0)
+	rain.direction = Vector3(wd[0] / 28.0, -1, wd[2] / 28.0).normalized(); snow.direction = Vector3(wd[0] / 2.0, -1, wd[2] / 2.0).normalized()
+	flash = maxf(0.0, flash - dt * 4.5)
+	if W.get("bolt", false):
+		next_bolt -= dt
+		if next_bolt <= 0: next_bolt = 4 + randf() * 9; flash = 1.0

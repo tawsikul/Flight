@@ -6,6 +6,7 @@ var heaps: Array = []      # [centre: Vector3, puffs: Array of [x, y, z, size, p
 var n := 0
 var tick := 0
 var mat: ShaderMaterial
+var puffs := 1.0       # how many of the single clouds the weather has (0..1)
 
 func _ready() -> void:
 	var r := Rng.new(21)
@@ -16,7 +17,7 @@ func _ready() -> void:
 			var a := r.next() * 6.283; var d := sqrt(r.next()) * R0; var e := 1 - d / R0; var h := r.next() * R0 * tall * (0.25 + e); var s := R0 * (0.34 + r.next() * 0.3) * (0.62 + e * 0.5)
 			var p := [cx + cos(a) * d, base + h + s * 0.22, cz + sin(a) * d * 0.8, s, float(int(r.next() * 16)), minf(1, (h + s * 0.35) / (R0 * tall)), r.next() * 6.28]
 			L.append(p); mid += Vector3(p[0], p[1], p[2]) / cnt
-		heaps.append([mid, L]); n += cnt
+		heaps.append([mid, L, i]); n += cnt
 	var qm := QuadMesh.new(); qm.size = Vector2(2, 2)
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = qm; mm.instance_count = n; multimesh = mm
 	mat = ShaderMaterial.new(); mat.shader = load("res://shaders/cloud.gdshader"); mat.set_shader_parameter("t_c", load("res://tex/cloud.webp")); material_override = mat
@@ -39,6 +40,7 @@ func update(p: Vector3) -> void:
 		var L: Array = e[1][1]; left -= 1
 		if left < 8:      # the heaps round you: their own puffs in order too
 			L = L.duplicate(); L.sort_custom(func(a: Array, b: Array) -> bool: return Vector3(a[0], a[1], a[2]).distance_squared_to(p) > Vector3(b[0], b[1], b[2]).distance_squared_to(p))
+		var there: bool = e[1][2] < ceili(74 * puffs)
 		for q in L:
-			buf[o] = 1; buf[o + 3] = q[0]; buf[o + 5] = 1; buf[o + 7] = q[1]; buf[o + 10] = 1; buf[o + 11] = q[2]; buf[o + 12] = q[4]; buf[o + 13] = q[5]; buf[o + 14] = q[6]; buf[o + 15] = q[3]; o += 16
+			buf[o] = 1; buf[o + 3] = q[0]; buf[o + 5] = 1; buf[o + 7] = q[1]; buf[o + 10] = 1; buf[o + 11] = q[2]; buf[o + 12] = q[4]; buf[o + 13] = q[5]; buf[o + 14] = q[6]; buf[o + 15] = q[3] if there else 0.0; o += 16
 	multimesh.buffer = buf

@@ -11,6 +11,7 @@ const LOOK := {      # sky top, sky at the horizon, sunlight colour and strength
 	"sunset": [Color(0.42, 0.55, 0.74), Color(0.80, 0.76, 0.70), Color(1.0, 0.80, 0.62), 0.78, 1.0, 1.0, Color(0.78, 0.74, 0.72), 0.15],
 	"dusk": [Color(0.30, 0.30, 0.48), Color(0.72, 0.56, 0.62), Color(0.80, 0.60, 0.70), 0.14, 0.70, 1.0, Color(0.45, 0.38, 0.48), 0.75],
 	"night": [Color(0.015, 0.03, 0.09), Color(0.05, 0.08, 0.16), Color(0.55, 0.66, 1.0), 0.30, 0.40, 1.15, Color(0.04, 0.06, 0.11), 1.0]}
+var ground_mats: Array = []; var wx := {"cover": 0.0, "light": 1.0, "murk": 0.0, "flash": 0.0}
 var time_id := "morning"; var lamps: Lamps; var sky_mat: ProceduralSkyMaterial
 ## Everything you see of the island: ground, sea, runways, sky and sun.
 
@@ -24,6 +25,13 @@ func _ready() -> void:
 	detail = load("res://tex/detail.webp")
 	_sky(); _land(); _sea(); _airports(); lamps = Lamps.new(); add_child(lamps); set_time(time_id)
 
+## what the weather does to the light and the ground (cover 0..1, light 0..1, murk = 3 / how far you see, wet, snow, a flash of lightning)
+func set_weather(cover: float, light: float, murk: float, wet: float, snow: float, flash: float) -> void:
+	var same: bool = absf(wx.cover - cover) < 0.002 and absf(wx.light - light) < 0.002 and absf(wx.murk - murk) < 0.000002 and absf(wx.flash - flash) < 0.01
+	for m in ground_mats: (m as ShaderMaterial).set_shader_parameter("u_wet", wet); (m as ShaderMaterial).set_shader_parameter("u_snow", snow)
+	if same: return
+	wx = {"cover": cover, "light": light, "murk": murk, "flash": flash}; set_time(time_id)
+
 func set_time(id: String) -> void:
 	if not TIMES.has(id): id = "morning"
 	time_id = id; var t: Dictionary = TIMES[id]; var k: Array = LOOK[id]; var el := deg_to_rad(t.el); var az := deg_to_rad(t.az)
@@ -32,7 +40,12 @@ func set_time(id: String) -> void:
 	sun.look_at_from_position(Vector3.ZERO, -to_sun, Vector3.UP); sun.light_color = k[2]; sun.light_energy = k[3]
 	sky_mat.sky_top_color = k[0]; sky_mat.sky_horizon_color = k[1]; sky_mat.ground_horizon_color = (k[1] as Color).lerp(k[0], 0.15); sky_mat.ground_bottom_color = (k[0] as Color).lerp(Color(0.2, 0.25, 0.22), 0.5) * (1.0 if k[7] < 0.5 else 0.3)
 	env.ambient_light_energy = k[4]; env.ambient_light_color = (Color(0.80, 0.80, 0.78) as Color).lerp(k[0], 0.5 * k[7]); env.tonemap_exposure = k[5]; env.fog_light_color = k[6]
-	if lamps: lamps.set_dark(k[7])
+	# the weather on top: a grey sky lets less light through, murk closes the view in
+	var cover: float = wx.cover; var light: float = wx.light; var grey := Color(0.58, 0.60, 0.63) * (0.35 + 0.65 * light) * ((k[1] as Color).get_luminance() / 0.74 if k[7] > 0.3 else 1.0)
+	sky_mat.sky_top_color = (k[0] as Color).lerp(grey * 0.82, cover); sky_mat.sky_horizon_color = (k[1] as Color).lerp(grey, cover); sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.lerp(sky_mat.sky_top_color, 0.15)
+	sun.light_energy = k[3] * (1 - 0.88 * cover) * lerpf(1.0, light, 0.5); env.ambient_light_energy = k[4] * lerpf(1.0, 0.55 + 0.6 * light, cover) + 2.5 * wx.flash; sun.shadow_enabled = cover < 0.9
+	env.fog_density = 0.000035 + wx.murk * 0.55; env.fog_light_color = (k[6] as Color).lerp(grey, maxf(cover, clampf(wx.murk * 400.0, 0, 1))); env.fog_sky_affect = clampf(wx.murk * 900.0, 0, 1)
+	if lamps: lamps.set_dark(maxf(k[7], cover * (1 - light) * 0.9))
 	sky_mat.sky_cover = _stars() if id == "night" else null; sky_mat.sky_cover_modulate = Color(1, 1, 1, 1)
 
 static var star_tex: ImageTexture
@@ -80,7 +93,7 @@ func _land() -> void:
 	var N: int = World.N; var V1 := N + 1
 	var img := Image.create_from_data(V1, V1, false, Image.FORMAT_RF, World.heights.to_byte_array())
 	var hgt := ImageTexture.create_from_image(img)
-	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/land.gdshader")
+	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/land.gdshader"); ground_mats.append(mat)
 	mat.set_shader_parameter("u_hgt", hgt); mat.set_shader_parameter("u_slope", load("res://tex/slope.webp")); mat.set_shader_parameter("u_cover", load("res://tex/cover.webp")); mat.set_shader_parameter("u_detail", detail)
 	mat.set_shader_parameter("t_field", load("res://tex/field.webp")); mat.set_shader_parameter("t_wood", load("res://tex/wood.webp")); mat.set_shader_parameter("t_rock", load("res://tex/rock.webp"))
 	mat.set_shader_parameter("u_size", World.SIZE); mat.set_shader_parameter("u_n", float(N))
@@ -128,7 +141,7 @@ func _strip(a: Dictionary, al0: float, ac0: float, l: float, w: float, mat: Mate
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
 
 func _tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial:
-	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tarmac.gdshader"); m.set_shader_parameter("u_detail", detail); m.set_shader_parameter("tint", tint); m.set_shader_parameter("slabs", slabs)
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tarmac.gdshader"); ground_mats.append(m); m.set_shader_parameter("u_detail", detail); m.set_shader_parameter("tint", tint); m.set_shader_parameter("slabs", slabs)
 	if map: m.set_shader_parameter("u_map", map); m.set_shader_parameter("has_map", true)
 	return m
 
