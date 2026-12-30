@@ -39,7 +39,7 @@ def wait_game(n):
             if d.execute_script("return !!window.__sim"): up=True;break
         except Exception: pass
     log(n,'up',up);return up
-B='http://localhost:8123/';WHAT=(sys.argv[1] if len(sys.argv)>1 else 'old,new').split(',')
+B='http://localhost:8123/';WHAT=(sys.argv[1] if len(sys.argv)>1 else 'new').split(',')
 try:
     d.get(B+'files.json');log(d.execute_script("return navigator.userAgent+' webgpu '+!!navigator.gpu+' '+screen.width+'x'+screen.height+' '+devicePixelRatio"))
     if 'plain' in WHAT:

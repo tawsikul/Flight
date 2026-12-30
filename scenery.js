@@ -202,7 +202,7 @@ export async function makeTrees(gfx, cover) {
   const { scene } = gfx, [far, farN, M] = await Promise.all([pic('m/tree-far.webp', { srgb: 1, aniso: 4 }), pic('m/tree-farn.webp', { aniso: 2 }), loadModel('trees')]);
   // Far away a tree is a few pixels high, and most of them only show their tops. There fewer stand, a little broader, and they come and go one by one in a fine grain.
   // Each tree has a rank, spread evenly over the land; the lower ranks stay longest. The same rule here and on the chip
-  const THIN = 620, keepAt = d => (d <= THIN ? 1 : Math.pow(THIN / d, 1.45)), KEEP = `(dE<=${THIN}.?1.:pow(${THIN}./dE,1.45))`;
+  const THIN = 850, keepAt = d => (d <= THIN ? 1 : Math.pow(THIN / d, 1.2)), KEEP = `(dE<=${THIN}.?1.:pow(${THIN}./dE,1.2))`;
   const cv = document.createElement('canvas'), CS = cv.width = cv.height = 1024, cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(cover.image, 0, 0, CS, CS); const px = cx.getImageData(0, 0, CS, CS).data;
   const cov = (x, z, ch) => { if (swap.cover) return swap.cover(x, z, ch); const i = ((x / SIZE + 0.5) * CS) | 0, j = ((z / SIZE + 0.5) * CS) | 0; return i < 0 || j < 0 || i >= CS || j >= CS ? 0 : px[(j * CS + i) * 4 + ch] / 255; };
   const lv = gfx.level.trees, T = 300, K = lv > 0.8 ? 17 : lv > 0.5 ? 11 : 9, R = K * T / 2 - T * 0.6, STEP = lv > 0.8 ? 12 : lv > 0.5 ? 14 : 17, m = Math.floor(T / STEP), MAX = m * m, NEAR = lv > 0.8 ? 105 : lv > 0.5 ? 60 : 35, MANY = lv > 0.8 ? 110 : 60;
@@ -215,7 +215,7 @@ export async function makeTrees(gfx, cover) {
      float top=step(position.y,-.5),an=kd.y,one=1.;
       ${still ? '' : 'float far1=smoothstep(360.,640.,dE)*(1.-smoothstep(.12,.30,te.y/dE)); if(far1>0.){float to=atan(te.x,te.z)-an;an+=(to-3.14159265*floor(to/3.14159265+.5))*far1;one=1.-far1*step(.5,abs(position.z))*(1.-top);}      // further away the two crossed pictures slowly become one that faces you, but not when you look down on them'}
       float ca=cos(an),sa=sin(an);
-      vec3 lp=vec3(position.x*hw.y,mix(position.y*hw.x,hw.z*hw.x,top),position.z*hw.y)*gs*one; lp.xz*=1.+.5*(1.-kp); lp.y*=1.+.10*(1.-kp); lp*=mix(1.,smoothstep(.16,.42,te.y/dE),top);
+      vec3 lp=vec3(position.x*hw.y,mix(position.y*hw.x,hw.z*hw.x,top),position.z*hw.y)*gs*one; lp.xz*=1.+.4*(1.-kp); lp.y*=1.+.04*(1.-kp); lp*=mix(1.,smoothstep(.16,.42,te.y/dE),top);
       float hy=lp.y/hw.x; lp.xz+=(vec2(fract(kd.y*3.7),fract(kd.y*5.3))-.5)*.10*lp.y+hy*hy*vec2(.16,.07)*(1.+sin(uTime*1.3+tr.x*.05+tr.z*.04)+.4*sin(uTime*2.9+tr.x*.31)); vec2 gu=dE<420.?gustAt(tr.xz)*hy*hy*4.6:vec2(0.),lg=vec2(ca*gu.x-sa*gu.y,sa*gu.x+ca*gu.y); lp.xz+=lg; lp.y-=dot(gu,gu)*.05; vec3 transformed=tr.xyz+vec3(ca*lp.x+sa*lp.z,lp.y,-sa*lp.x+ca*lp.z);
       tq=vec2((float(ki)*341.+1.+uv.x*339.)/2048.,uv.y); tcs=vec2(ca,sa); vec3 pn=vec3(ca*normal.x+sa*normal.z,normal.y,-sa*normal.x+ca*normal.z); tv=fract(kd.y*7.7)*.9+step(dot(pn,te),0.)*dot(normal,vec3(1.,2.,3.));`); };
   const isGPU = !!gfx.renderer.getContext().isGPU, WHOLE = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '').replace('#include <opaque_fragment>', 'gl_FragColor=vec4(outgoingLight,1.);'); };      // no holes to cut: the shape has done that. (alphaTest stays, the shadow maps take it from here)
