@@ -3,7 +3,7 @@ import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/
 import { makeSolid, makeFloor, sign, joined } from './solids.js';
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), DEG = Math.PI / 180, WHITE = 0xe6e8ea, GREY = 0x8e959b, DARK = 0x2a2f34, YEL = 0xd9a010, ORA = 0xc8601a;
 // where the front left door is, seen from the plane's middle: [side, height of the sill, along (minus = ahead)], and how wide and tall it is
-export const DOORS = { b77w: { x: -2.84, y: -0.2, z: -27.7, w: 1.2, h: 2.0 }, a388: { x: -2.96, y: -1.04, z: -25.25, w: 1.2, h: 2.05 }, a359: { x: -2.6, y: 0.4, z: -24.43, w: 1.24, h: 2.1 }, conc: { x: -1.30, y: 0.593, z: -21.2, w: 0.72, h: 1.66 } };
+export const DOORS = { b77w: { x: -2.84, y: -0.2, z: -27.7, w: 1.2, h: 2.0 }, a388: { x: -2.96, y: -1.04, z: -25.25, w: 1.2, h: 2.05 }, a359: { x: -2.6, y: 0.4, z: -24.43, w: 1.24, h: 2.1 }, b789: { x: -2.68, y: 0.43, z: -22.78, w: 1.24, h: 2.0 }, conc: { x: -1.30, y: 0.593, z: -21.2, w: 0.72, h: 1.66 } };
 
 // ---------- how they are built ----------
 function tugShape() {

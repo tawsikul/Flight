@@ -29,6 +29,20 @@ export const FACTS = {
     ['The records still stand', 'In July 1976 one flew at 3,529 km/h, and one flew level at 25,929 m. No jet with a crew has done better since.'],
     ['Titanium from the other side', 'Most of the plane is titanium. Much of the ore came from the Soviet Union, the country it was built to spy on.'],
   ],
+  b789: [
+    ['The body is a tube of carbon', 'Half of its weight is carbon fibre. The barrels are wound on a machine, not riveted together from sheets.'],
+    ['Watch the wing tips', 'In flight the wings bend up by about 3 metres. On the ground they hang almost straight.'],
+    ['The windows have no blinds', 'You press a button and the glass turns dark blue.'],
+    ['It feels lower than it is', 'The cabin holds the air of a 1,800 m mountain. In older airliners it is about 2,400 m, and that makes people more tired.'],
+    ['Teeth on the engines', 'The wavy edge at the back mixes the hot and cold air gently, so it is quieter.'],
+  ],
+  a225: [
+    ['Only one ever flew', 'It took off for the first time on 21 December 1988. A second one was started and never finished.'],
+    ['It was built to carry a space shuttle', 'The Soviet shuttle Buran rode on its back. That is why it has two fins: the air behind a load up there is too rough for one in the middle.'],
+    ['It kneels', 'The nose swings up and the front wheels let the plane down, so trucks can drive straight in. There is no door at the back.'],
+    ['253.8 tonnes in one flight', 'On 11 September 2001 it carried four tanks and broke the record for the heaviest load.'],
+    ['Its name means dream', 'Mriya, in Ukrainian. It was destroyed at its home airfield near Kyiv in February 2022.'],
+  ],
   conc: [
     ['The nose bends down', 'Concorde lands with its nose very high, so the pilots could not see the runway. The whole nose tips down: 5 degrees for take-off, 12.5 for landing. For fast flight it goes straight and a second windscreen slides up.'],
     ['It grows in flight', 'At twice the speed of sound the body gets hot and about 15 to 25 cm longer. A gap opened beside the engineer\u2019s panel. On the last flights some engineers left their hats in it, and one is still stuck there today.'],
@@ -88,7 +102,7 @@ export const FACTS = {
   ],
 };
 // how fast and how high the real one goes
-export const BEST = { su35: ['Mach 2.35', '18,500 m'], mig29: ['Mach 2.25', '18,000 m'], sr71: ['Mach 3.3', '25,929 m'], conc: ['Mach 2.04', '18,300 m'], c172: ['302 km/h', '4,300 m'], f16: ['Mach 2', '15,000 m'], f22: ['about Mach 2', 'above 15,000 m'], f35: ['Mach 1.6', 'above 15,000 m'], b77w: ['Mach 0.89', '13,100 m'], a388: ['Mach 0.89', '13,100 m'], a359: ['Mach 0.89', '13,100 m'], b2: ['just under Mach 1', '15,000 m'] };
+export const BEST = { b789: ['Mach 0.90', '13,100 m'], a225: ['850 km/h', '11,000 m'], su35: ['Mach 2.35', '18,500 m'], mig29: ['Mach 2.25', '18,000 m'], sr71: ['Mach 3.3', '25,929 m'], conc: ['Mach 2.04', '18,300 m'], c172: ['302 km/h', '4,300 m'], f16: ['Mach 2', '15,000 m'], f22: ['about Mach 2', 'above 15,000 m'], f35: ['Mach 1.6', 'above 15,000 m'], b77w: ['Mach 0.89', '13,100 m'], a388: ['Mach 0.89', '13,100 m'], a359: ['Mach 0.89', '13,100 m'], b2: ['just under Mach 1', '15,000 m'] };
 // the window with them. P(): the plane that is on the screen. spec(P): a few numbers in words
 export function makeFacts({ plane, spec }) {
   const box = document.createElement('div'), el = (t, x, c) => { const e = document.createElement(t); if (x) e.textContent = x; if (c) e.className = c; return e; }; box.id = 'facts'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'About this plane'); document.body.append(box);

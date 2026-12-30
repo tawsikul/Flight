@@ -8,6 +8,8 @@ import { makeSolid } from './solids.js';
 const SPEC = {
   b77w: { eng: ['fanL', 'fanR'], z: 2.47, end: 5.05, far: 0.74, lo: [1.62, -0.092], hi: [1.92, -0.10], r: [1.675, 1.775], out: 1.815, inn: 1.665, cut: true },
   a359: { eng: ['fanL', 'fanR'], z: 1.62, end: 4.8, far: 0.72, lo: [1.40, 0], hi: [2.06, 0], r: [1.56, 1.76], out: 1.955, inn: 1.47, cut: true },
+  b789: { eng: ['fanL', 'fanR'], z: 1.62, end: 4.6, far: 0.70, lo: [1.34, 0], hi: [2.02, 0], r: [1.56, 1.74], out: 1.84, inn: 1.50, cut: true },
+  a225: { eng: ['fanL0', 'fanL1', 'fanL2', 'fanR0', 'fanR1', 'fanR2'], z: 2.62, end: 4.6, far: 0.66, lo: [1.10, 0], hi: [1.58, 0], r: [1.24, 1.40], out: 1.455, inn: 1.18, cut: true },
   a388: { eng: ['fanL0', 'fanR0'], z: 1.89, end: 4.35, far: 0.70, lo: [1.25, 0], hi: [2.05, 0], r: [1.60, 1.76], out: 1.83, inn: 1.50, cut: true, drop: [1.60, 3.30, 1.50, 1.97], band: 1.795 },
 };
 export const hasRev = id => !!SPEC[id];
@@ -15,7 +17,7 @@ export const hasRev = id => !!SPEC[id];
 export function cutRev(M, id) {
   const S = SPEC[id]; if (!S || M.rev) return; M.rev = []; const E = S.eng.map(n => { const p = M.parts.find(q => q.name === n); return p && { n: 'rev' + n.slice(3), p: p.p }; }).filter(Boolean), add = [];
   for (const m of M.meshes) {
-    if (m.part !== 'body' || m.glass || /fan|gearpaint|pane/.test(m.mat) || (id !== 'a359' && m.mat !== 'hull' && !S.drop)) continue; const skin = id === 'a359' || m.mat === 'hull'; const g = m.g, P = g.attributes.position, I = g.index.array, keep = [], sets = E.map(() => []), front = [];
+    if (m.part !== 'body' || m.glass || /fan|gearpaint|pane/.test(m.mat) || (id !== 'a359' && m.mat !== (id === 'a225' ? 'wing' : id === 'b789' ? 'eng' : 'hull') && !S.drop)) continue; const skin = id === 'a359' || m.mat === (id === 'a225' ? 'wing' : id === 'b789' ? 'eng' : 'hull'); const g = m.g, P = g.attributes.position, I = g.index.array, keep = [], sets = E.map(() => []), front = [];
     const X = i => m.mn[0] + P.getX(i) * m.s, Y = i => m.mn[1] + P.getY(i) * m.s, Z = i => m.mn[2] + P.getZ(i) * m.s;
     for (let t = 0; t < I.length; t += 3) {
       let e = -1, over = false; const x0 = X(I[t]); for (let k = 0; k < E.length; k++) if (Math.abs(x0 - E[k].p[0]) < 2.3) e = k; if (e >= 0 && !skin) { const c = E[e].p, [a, b, r0, r1] = S.drop; let q = true; for (let k = 0; k < 3; k++) { const i = I[t + k], z = Z(i) - c[2], x = X(i) - c[0], y = Y(i) - c[1], r = Math.hypot(x, y); if (z < a || z > b || r < r0 || r > r1 || (y > 0 && Math.abs(x) < 0.5)) q = false; } if (q) continue; e = -1; }      // an old lining, just where the cascades go

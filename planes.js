@@ -164,6 +164,38 @@ const RAW = {
     spoilers: false, mcrit: 0.94, kwave: 0.008, machMax: 3.2, vmo: 257, ram: 0.92, fins: 2, delta: true, dials: true, light: 0.36,
     eye: [0, 0.72, -14.36], wingY: 0, dihedral: 0,
   },
+  // Boeing: 787-9 span 60.12 m, length 62.81 m, 2 x GEnx-1B or Trent 1000 at about 330 kN, landing weight at most 192,777 kg, 254,011 kg at take-off, Mach 0.85 cruise.
+  // Estimates: maximum lift, roll rate, best glide
+  b789: {
+    name: 'Boeing 787-9', short: '787-9', kind: 'airliner', note: 'The Dreamliner. A carbon body and wings that bend up like a bow.',
+    span: 60.12, length: 62.81, S: 377, sweep: 32.2, mass: 190000, body: 5.77, bodyTall: 1.03, cgFrac: 0.45,
+    thrust: 2 * 330e3, engines: 2, engineR: 1.7, podClear: 0.72, spool: 0.2, idle: 0.05,
+    vref: 144, stallMass: 192777, CLmaxClean: 1.45,
+    CL0: 0.2, oswald: 0.83, LD: 20.5,
+    fbw: true, protect: 1, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 17,
+    Cmq: -22, margin: 0.25, Clp: -0.38, Clb: -0.08, Cnb: 0.12, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.9,
+    gyr: [0.24, 0.36, 0.45],
+    reverse: 0.38, wheelbase: 25.96, track: 9.69, gearH: 5.0, noseShare: 0.08, tailStrike: 10.5, xwind: 38, crashVz: 4.5, steer: 70, pedal: 7, steerV: 6,
+    flaps: [['Up', 0], ['1', 0.15], ['5', 0.3], ['15', 0.5], ['20', 0.62], ['25', 0.82], ['30', 1]], takeoffFlap: 3, CDflap: 0.072, CDgear: 0.018,
+    spoilers: true, mcrit: 0.88, kwave: 0.35,
+    eye: [-0.57, 1.69, -25.63], wingY: -1.0, dihedral: 6,
+  },
+  // An-225: span 88.4 m, length 84 m, wing 905 sq m, 285 t empty, 640 t at most, 6 x D-18T at 229.5 kN, cruise about 800 km/h and 850 at most, up to 11,000 m.
+  // Its controls are moved by wire. Estimates: maximum lift, roll rate, best glide
+  a225: {
+    name: 'Antonov An-225', short: 'An-225', kind: 'airliner', cargo: true, note: 'The biggest plane ever built. Six engines, 32 wheels, and the nose opens.',
+    span: 88.4, length: 84, S: 905, sweep: 33, mass: 420000, body: 7.6, bodyTall: 1.25, cgFrac: 0.44,
+    thrust: 6 * 229.5e3, engines: 6, engineR: 1.5, podClear: 2.4, spool: 0.17, idle: 0.05,
+    vref: 138, stallMass: 420000, CLmaxClean: 1.45,
+    CL0: 0.25, oswald: 0.80, LD: 18,
+    fbw: true, protect: 1, turnComp: true, gmax: 2.3, gmin: -0.8, rollRate: 11,
+    Cmq: -22, margin: 0.25, Clp: -0.38, Clb: -0.07, Cnb: 0.11, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.9,
+    gyr: [0.26, 0.36, 0.45],
+    reverse: 0.34, wheelbase: 28.70, track: 6.17, gearH: 6.2, noseShare: 0.08, tailStrike: 11, xwind: 30, crashVz: 4.2, steer: 50, pedal: 6, steerV: 5,
+    flaps: [['0', 0], ['10', 0.25], ['20', 0.5], ['30', 0.75], ['40', 1]], takeoffFlap: 3, CDflap: 0.08, CDgear: 0.022,
+    spoilers: true, mcrit: 0.80, kwave: 0.25, dials: true, light: 0.8,
+    eye: [-0.52, 3.23, -28.90], wingY: 3.2, dihedral: -3,
+  },
   // Concorde: span 25.6 m, length 62.1 m, wing 358 sq m, 78,700 kg empty, 185 t at take-off, 4 x Olympus 593 at 169 kN with reheat, Mach 2.04 at up to 60,000 ft,
   // lift-off about 217 kt, landing about 162 kt with the nose 11 degrees up (aerospaceweb.org, British Airways). No flaps: six elevons do everything
   conc: {
@@ -203,7 +235,7 @@ const RAW = {
 // gas force when hanging free compared with standing, tyre squash (metres). Travel figures are estimates
 // from aircraft of the same size and duty; the maths on top is the usual gas-and-oil strut.
 const LEGS = {
-  sr71: { main: 0.36, nose: 0.32, rest: 0.66, pre: 0.15, tyre: 0.05 }, conc: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 },
+  sr71: { main: 0.36, nose: 0.32, rest: 0.66, pre: 0.15, tyre: 0.05 }, b789: { main: 0.46, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 }, a225: { main: 0.45, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.08 }, conc: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 },
   c172: { main: 0.30, nose: 0.16, rest: 0.42, pre: 0.15, tyre: 0.03, steel: true },
   b77w: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 }, a388: { main: 0.50, nose: 0.45, rest: 0.72, pre: 0.15, tyre: 0.08 }, a359: { main: 0.46, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 },
   b2: { main: 0.46, nose: 0.40, rest: 0.70, pre: 0.15, tyre: 0.07 },

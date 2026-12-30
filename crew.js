@@ -33,7 +33,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   let hull = null, town = null, door = 0, body = true, back = 'captain';
   // ---- up and about in the cockpit ----
   // Airliners have a real floor behind the seats: you get up and walk. In small planes and fighters you stay seated and lean.
-  const FLOOR = { b77w: -1.18, a388: -1.18, a359: -1.18, conc: -1.18 }, LEAN = { airliner: { fwd: 0.85, back: 0.14, side: 0.78 }, prop: { fwd: 0.62, back: 0.12, side: 0.56 }, fighter: { fwd: 0.22, back: 0.06, side: 0.22 } }, STAND = { fwd: 1.15, back: 0.12, side: 0.6, low: 0.48 };
+  const FLOOR = { b77w: -1.18, a388: -1.18, a359: -1.18, conc: -1.18, a225: -1.18, b789: -1.18 }, LEAN = { airliner: { fwd: 0.85, back: 0.14, side: 0.78 }, prop: { fwd: 0.62, back: 0.12, side: 0.56 }, fighter: { fwd: 0.22, back: 0.06, side: 0.22 } }, STAND = { fwd: 1.15, back: 0.12, side: 0.6, low: 0.48 };
   const I = { on: false, stand: false, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0, low: 0, step: 0, face: null, bob: null, lx: 0, ly: 0 }, bend = [0, 0, 0], sway = cams.sway, decks = new Map(); let mover = 0;
   // the floor, what stands on it, and how low the ceiling is, all from the real shapes of the cockpit. Squares of 5 cm
   function deckOf(pit) {

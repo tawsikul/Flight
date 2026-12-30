@@ -68,7 +68,7 @@ export async function findStands({ code, size, lx, lz, taxi, rw, houses }) {
 
 // ---------- the island ----------
 const ISLE = [
-  () => { const L = []; for (let i = 0; i < 7; i++) L.push({ al: -30 + i * 110, nose: 390, turn: 90, name: 'Gate ' + (i + 1), kind: 'airliner', in: true }); for (let i = 0; i < 6; i++) L.push({ al: -1470 + i * 62, ac: 300, turn: 270, name: 'Hangar ' + (i + 1), kind: 'fighter' }); for (let i = 0; i < 6; i++) L.push({ al: -740 + i * 34, ac: 330, turn: 270, name: 'Parking ' + (i + 1), kind: 'prop' }); return L; },
+  () => { const L = []; for (let i = 0; i < 7; i++) L.push({ al: -30 + i * 110, nose: 390, turn: 90, name: 'Gate ' + (i + 1), kind: 'airliner', in: true }); for (let i = 0; i < 6; i++) L.push({ al: -1470 + i * 62, ac: 300, turn: 270, name: 'Hangar ' + (i + 1), kind: 'fighter' }); for (let i = 0; i < 6; i++) L.push({ al: -740 + i * 34, ac: 330, turn: 270, name: 'Parking ' + (i + 1), kind: 'prop' }); L.push({ al: -514, ac: 296, turn: 270, name: 'Cargo 1', kind: 'cargo' }); return L; },
   () => [0, 1, 2, 3].map(i => ({ al: -345 + i * 30, ac: 64, turn: 270, name: 'Parking ' + (i + 1), kind: 'prop' })),
 ];
 const webs = new Map();
@@ -84,18 +84,18 @@ export function makeStands({ scene }) {
   // the airport's own coordinates -> the world
   const out = (a, x, z) => (a.real ? [a.real.ox + x * a.real.sc, a.real.oz + z * a.real.sc] : [x, z]), into = (a, x, z) => (a.real ? [(x - a.real.ox) / a.real.sc, (z - a.real.oz) / a.real.sc] : [x, z]);
   const webOf = a => (a.real ? a.real.web : isleWeb(a, Math.max(0, AIRPORTS.indexOf(a))));
-  const FIT = { airliner: [/gate|stand|dock|pier|terminal|^[a-z]?\s?\d+[a-z]?$/i, /\bga\b|general|cargo|freight|hangar|maint|tie|milit|private|fbo/i], prop: [/\bga\b|general|tie|ramp|hangar|parking|private|fbo|apron/i, /gate|dock|pier|terminal|cargo|freight/i], fighter: [/milit|hangar|ramp|apron|cargo|air force|afb/i, /gate|dock|pier|terminal/i] };
+  const FIT = { cargo: [/cargo|freight|apron|ramp/i, /\bga\b|gate|dock|pier|terminal|general|tie|private|fbo/i], airliner: [/gate|stand|dock|pier|terminal|^[a-z]?\s?\d+[a-z]?$/i, /\bga\b|general|cargo|freight|hangar|maint|tie|milit|private|fbo/i], prop: [/\bga\b|general|tie|ramp|hangar|parking|private|fbo|apron/i, /gate|dock|pier|terminal|cargo|freight/i], fighter: [/milit|hangar|ramp|apron|cargo|air force|afb/i, /gate|dock|pier|terminal/i] };
   function all(a) {
     if (!a.real) { const i = Math.max(0, AIRPORTS.indexOf(a)); return (ISLE[i] ? ISLE[i]() : []).map(q => { const at = (al, ac) => [a.x + a.dx * al - a.dz * ac, a.z + a.dz * al + a.dx * ac]; return { ...q, at, hdg: (a.hdg + q.turn) % 360 }; }); }
     return a.real.stands || [];
   }
   // a free stand that suits this plane: { x, z, hdg, name, in }. free(x, z) says whether a friend is not standing there
   function pick(a, P, free = () => true, luck = Math.random()) {
-    const K = P.mil ? 'fighter' : P.kind, L = all(a); if (!L.length) return null; const [yes, no] = FIT[K], half = P.length / 2;
-    const S = L.map((q, i) => { let score = 0; if (q.kind) score = q.kind === K ? 5 : K === 'airliner' && q.kind === 'prop' ? -5 : 0; else { if (yes.test(q.name)) score += 2; if (no.test(q.name)) score -= 2; if (q.real) score += 1; if (P.span > 30 && q.near < P.span / 2 - 4) score -= 3; } if (K === 'airliner' && a.real && a.real.term && a.real.term.gates.some(g => g[1] === q)) score += 4;      // right in front of the terminal
+    const K = P.mil ? 'fighter' : P.cargo ? 'cargo' : P.kind, L = all(a); if (!L.length) return null; const [yes, no] = FIT[K], half = P.length / 2;
+    const S = L.map((q, i) => { let score = 0; if (q.kind) score = q.kind === K ? 5 : K === 'cargo' && q.kind === 'airliner' ? 2 : (K === 'airliner' || K === 'cargo') && q.kind === 'prop' ? -5 : q.kind === 'cargo' ? -9 : 0; else { if (yes.test(q.name)) score += 2; if (no.test(q.name)) score -= 2; if (q.real) score += 1; if (P.span > 30 && q.near < P.span / 2 - 4) score -= 3; } if (K === 'airliner' && a.real && a.real.term && a.real.term.gates.some(g => g[1] === q)) score += 4;      // right in front of the terminal
       return [score, q, i]; }).sort((x, y) => y[0] - x[0]);
     const top = S.filter(q => q[0] >= S[0][0] - 0.5).slice(0, 12), n = Math.floor(luck * top.length) % top.length, order = [...top.slice(n), ...top.slice(0, n), ...S.filter(q => !top.includes(q))];
-    for (const [, q] of order) { let x, z, h = q.hdg, inn = !!q.in; if (q.at) [x, z] = q.at(q.al, q.ac ?? q.nose - half - 2); else { [x, z] = out(a, q.x, q.z); if (inn && K !== 'airliner') { h = (h + 180) % 360; inn = false; } } if (!free(x, z)) continue; return { x, z, hdg: h, name: /^\d|^[A-Z]\d/.test(q.name) ? 'Stand ' + q.name : q.name, in: inn, a }; }
+    for (const [, q] of order) { let x, z, h = q.hdg, inn = !!q.in; if (q.at) [x, z] = q.at(q.al, q.ac ?? q.nose - half - 2); else { [x, z] = out(a, q.x, q.z); if (inn && K !== 'airliner' && K !== 'cargo') { h = (h + 180) % 360; inn = false; } } if (!free(x, z)) continue; return { x, z, hdg: h, name: /^\d|^[A-Z]\d/.test(q.name) ? 'Stand ' + q.name : q.name, in: inn, a }; }
     return null;
   }
   // the way from here to the start of a runway end (nav.js), or to a stand
