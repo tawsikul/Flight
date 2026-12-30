@@ -57,6 +57,7 @@ func still(v: int) -> void:
 ## cold: parked with the engines off
 func fresh(cold: bool) -> void:
 	var c := 1 if cold else 0; mixture = 1.0; mags = 0 if cold else 3; cutL = c; cutR = c; still(1 - c)
+	ap.on = false; ap.nav = false; ap.vnav = false; ap.loc = false; ap.app = false; ap.gs = false; ap.vs = false; ap.hdg = true; ap.alt = true; ap.spd = true
 
 ## all engines at once, for the button outside the cockpit. Gives back what to tell the pilot ("" = nothing)
 func engines(v: bool, P: Dictionary) -> String:
@@ -68,3 +69,72 @@ func engines(v: bool, P: Dictionary) -> String:
 func text(P: Dictionary) -> String:
 	var w := want_run(P)
 	return ("on" if run > 0.97 else "starting %d%%" % roundi(run * 100)) if w > 0.99 else ("one off" if w > 0.3 else ("stopping" if run > 0.05 else "off"))
+
+# ---------------------------------------------------------------- the autopilot's switches (systems.js). Flying to a place, the beams of a
+# runway and landing by itself (NAV, VNAV, LOC, APP) belong to nav.js and are not here yet.
+const KT := 1.943844; const FT := 3.28084
+var ap := {"on": false, "hdg": true, "alt": true, "spd": true, "vs": false, "nav": false, "vnav": false, "loc": false, "app": false, "gs": false, "tHdg": 0.0, "tAlt": 3000.0, "tSpd": 200.0, "tVs": 0.0, "mine": {}}
+static func top_of(P: Dictionary) -> float: return {"sr71": 90000.0, "conc": 60000.0, "f22": 65000.0, "mig29": 60000.0, "su35": 60000.0, "f16": 55000.0, "b2": 50000.0, "f35": 50000.0}.get(P.id, 45000.0)
+static func _on(v: bool) -> String: return "on" if v else "off"
+static func thousands(n: int) -> String:
+	var t := str(absi(n)); var out := ""
+	while t.length() > 3: out = "," + t.right(3) + out; t = t.left(t.length() - 3)
+	return ("-" if n < 0 else "") + t + out
+
+func _grab(s, heading: float) -> void:
+	var m: Dictionary = ap.mine
+	if not m.get("tHdg", false): ap.tHdg = float(roundi(heading) % 360)
+	if not m.get("tAlt", false): ap.tAlt = maxf(500.0, roundf(s.p[1] * FT / 100.0) * 100)
+	if not m.get("tSpd", false): ap.tSpd = roundf(s.ias * KT / 5.0) * 5
+	ap.mine = {}
+
+func engage(v: bool, s, heading: float) -> String:
+	if v and s.wheels_down > 0: return "Autopilot works once you are flying"
+	ap.on = v
+	if v:
+		_grab(s, heading)
+		if not ap.hdg and not ap.nav and not ap.loc: ap.hdg = true
+		if not ap.vs: ap.alt = true
+		ap.spd = true
+	else: ap.nav = false; ap.vnav = false; ap.loc = false; ap.app = false; ap.gs = false; ap.vs = false
+	return "Autopilot " + _on(v)
+
+## a switch of the autopilot was moved. dir: which way a number was turned. keep: hold the target that is set already, not what the
+## plane is doing now. Gives back what to tell the pilot
+func write(k: String, dir: float, keep: bool, s, heading: float, P: Dictionary) -> String:
+	var T4 = {"apHdg": ["tHdg", "Heading hold on"], "apAlt": ["tAlt", "Altitude hold on"], "apSpd": ["tSpd", "Speed hold on"], "apVs": ["tVs", "Climb rate hold on"]}.get(k)
+	if T4 != null and not ap.on:
+		if keep: ap.mine[T4[0]] = true
+		else: ap.mine.erase(T4[0])
+		var r := engage(true, s, heading)
+		if not ap.on: return r
+		if k == "apVs":
+			ap.vs = true
+			if not keep: ap.tVs = roundf(s.v[1] * FT * 60 / 100.0) * 100
+		return T4[1]
+	match k:
+		"ap": return engage(not ap.on, s, heading)
+		"apOff": return engage(false, s, heading)
+		"apHdg":
+			ap.hdg = keep or not ap.hdg or not ap.on or ap.nav or (ap.loc is String and ap.loc == "on"); ap.nav = false
+			if not keep: ap.tHdg = float(roundi(heading) % 360)
+			return "Heading hold " + _on(ap.hdg)
+		"apAlt":
+			ap.alt = keep or not ap.alt or not ap.on or ap.vs or ap.vnav; ap.vs = false; ap.vnav = false
+			if not keep: ap.tAlt = maxf(500.0, roundf(s.p[1] * FT / 100.0) * 100)
+			return "Altitude hold " + _on(ap.alt)
+		"apSpd":
+			ap.spd = not ap.spd or keep; ap.vnav = false
+			if not keep: ap.tSpd = roundf(s.ias * KT / 5.0) * 5
+			return "Speed hold " + _on(ap.spd)
+		"apVs":
+			ap.vs = not ap.vs or keep; ap.vnav = false
+			if not keep: ap.tVs = roundf(s.v[1] * FT * 60 / 100.0) * 100
+			return "Climb rate hold " + _on(ap.vs)
+		"tHdg": ap.tHdg = fposmod(ap.tHdg + dir, 360.0); return "Heading %03d\u00b0" % roundi(ap.tHdg)
+		"tAlt": ap.tAlt = clampf(ap.tAlt + dir * (500.0 if ap.tAlt + dir > 40000 else 100.0), 0, top_of(P)); return "Altitude " + thousands(int(ap.tAlt)) + " ft"
+		"tSpd": ap.tSpd = clampf(ap.tSpd + dir * 2, 60, 900); return "Speed %d kt" % roundi(ap.tSpd)
+		"tVs": ap.tVs = clampf(ap.tVs + dir * 100, -6000, 6000); ap.vs = true; ap.vnav = false; return "Climb rate %d ft/min" % int(ap.tVs)
+	return ""
+
+func ap_text() -> String: return "on" if ap.on else "off"

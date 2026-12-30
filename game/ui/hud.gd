@@ -102,7 +102,7 @@ func build() -> void:
 	say_box = PanelContainer.new(); say_box.add_theme_stylebox_override("panel", box(Color(10 / 255.0, 16 / 255.0, 22 / 255.0, 0.78), Color.TRANSPARENT, 0, 7, 14, 7)); say_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; say_box.mouse_filter = Control.MOUSE_FILTER_IGNORE; say_box.modulate.a = 0; topc.add_child(say_box)
 	t["say"] = lab("", 16, 600); (t.say as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; say_box.add_child(t.say)
 	fly_ui = [colL, colR, stL, stR, pw, under, feet, bar, tags, mini_box]
-	_build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
+	_build_ap(); _build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
 	resized.connect(_fit); _fit()
 
 func _fit() -> void:
@@ -135,6 +135,11 @@ func tick(dt: float) -> void:
 	if say_t > 0: say_t -= dt
 	say_box.modulate.a = move_toward(say_box.modulate.a, 1.0 if say_t > 0 else 0.0, dt / 0.16)
 	if pals.visible: pals.position = ((size - pals.size) / 2).round()
+	if ap_box.visible:
+		ap_place()
+		if not ap_rep.is_empty():      # a held + or - goes faster and faster
+			ap_rep.t -= dt
+			if ap_rep.t <= 0: ap_rep.n += 1; var n: int = ap_rep.n; tap.emit("ap:turn:%s:%d" % [ap_rep.k, ap_rep.s * (10 if n > 26 else (5 if n > 9 else 1))]); ap_rep.t = 0.38 if n == 1 else 0.09
 
 func power(k: float, rev: bool) -> void:
 	var h := pw.size.y * clampf(k, 0, 1); pw_fill.color = Color.WHITE if rev else WARM; pw_fill.position = Vector2(0, 0 if rev else pw.size.y - h); pw_fill.size = Vector2(pw.size.x, h)
@@ -145,7 +150,7 @@ func mode(m: String) -> void:
 	topc.visible = m != "sheet"; home.visible = m == "home"; sheet.visible = m == "sheet"
 	for id in ["nav", "warn", "hint"]: (t[id] as Control).visible = m == "fly" and (t[id] as Label).text != ""
 	say_box.visible = m == "fly"
-	if m != "fly": shut_menu()
+	if m != "fly": shut_menu(); ap_box.visible = false
 	if m != "home": shut_pick()
 
 # ---------------------------------------------------------------- after a crash
@@ -289,6 +294,61 @@ func open_cams(anchor_id: String, left: Array, right: Array) -> void:
 	if menu_for != anchor_id: return
 	var a: Control = b[anchor_id]; var r := Rect2(a.global_position - global_position, a.size); menu.reset_size()
 	menu.position = Vector2(r.position.x - 8 - menu.size.x, maxf(6, size.y - maxf(46, size.y - r.end.y) - menu.size.y))
+
+# ---------------------------------------------------------------- the autopilot panel (panel.js)
+# four targets on top (tap one to hold it, drag it or use the buttons to change it), the modes underneath
+var ap_box: PanelContainer; var ap_dial := {}; var ap_mode := {}; var ap_rep := {}; var ap_ils: Control
+const AP_DIALS := [["tSpd", "Speed", "apSpd"], ["tHdg", "Heading", "apHdg"], ["tAlt", "Altitude", "apAlt"], ["tVs", "Climb", "apVs"]]
+const AP_MODES := [["ap", "AP"], ["nav", "NAV"], ["vnav", "VNAV"], ["loc", "LOC"], ["app", "APP"]]
+func _ap_looks(k: Tap) -> void:
+	k.looks(box(Color(1, 1, 1, 0.09), Color(1, 1, 1, 0.34), 1, 6, 4, 1), box(Color(1, 1, 1, 0.28), Color(1, 1, 1, 0.34), 1, 6, 4, 1), box(Color(1, 138 / 255.0, 42 / 255.0, 0.24), WARM, 2, 6, 4, 1))
+func _ap_two(word: String, small: String, big := false) -> Array:
+	var k := Tap.new(); _ap_looks(k); k.custom_minimum_size = Vector2(0, 34 if BTN > 34 else 30); var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_theme_constant_override("separation", -4); v.mouse_filter = Control.MOUSE_FILTER_IGNORE; k.add_child(v)
+	var m := lab(word, (18.0 if BTN > 34 else 15.5) if big else BASE, 700 if big else 600); m.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; m.clip_text = true; v.add_child(m); var sm := lab(small, 11.5, 500, Color.WHITE, 0.85); sm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(sm); return [k, m, sm]
+func _build_ap() -> void:
+	ap_box = PanelContainer.new(); ap_box.add_theme_stylebox_override("panel", box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.72), LINE, 1, 10, 7, 7)); ap_box.visible = false; add_child(ap_box)
+	var col := VBoxContainer.new(); col.add_theme_constant_override("separation", 6); ap_box.add_child(col); var top := HBoxContainer.new(); top.add_theme_constant_override("separation", 6); col.add_child(top)
+	var r1 := HBoxContainer.new(); r1.add_theme_constant_override("separation", 5); r1.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(r1)
+	for q in AP_DIALS:
+		var d := VBoxContainer.new(); d.add_theme_constant_override("separation", 3); d.size_flags_horizontal = Control.SIZE_EXPAND_FILL; r1.add_child(d); var key: String = q[0]; var hold: String = q[2]
+		var two := _ap_two("", q[1], true); var v: Tap = two[0]; d.add_child(v); ap_dial[key] = {"v": v, "b": two[1]}
+		var st := {"x0": 0.0, "was": 0}
+		v.down.connect(func(at: Vector2) -> void: st.x0 = at.x; st.was = 0)
+		v.moved.connect(func(at: Vector2) -> void:
+			var n := int((at.x - st.x0) / 9.0)
+			if n != st.was: tap.emit("ap:turn:%s:%d" % [key, n - st.was]); st.was = n)
+		v.up.connect(func() -> void:
+			if st.was == 0: tap.emit("ap:hold:%s:%s" % [key, hold]))
+		var pm := HBoxContainer.new(); pm.add_theme_constant_override("separation", 3); d.add_child(pm)
+		for sg in [-1, 1]:
+			var b2 := Tap.new(); _ap_looks(b2); b2.custom_minimum_size = Vector2(0, 30 if BTN > 34 else 27); b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL; var l := lab("\u2212" if sg < 0 else "+", 19, 700); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; b2.add_child(l); pm.add_child(b2)
+			b2.down.connect(func(_at: Vector2) -> void: ap_rep = {"k": key, "s": sg, "n": 0, "t": 0.0})
+			b2.up.connect(func() -> void: ap_rep = {})
+	if BTN > 34:      # the small picture of the runway's beams (empty until the autopilot can follow them)
+		ap_ils = Control.new(); ap_ils.custom_minimum_size = Vector2(76, 76); ap_ils.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ap_ils.mouse_filter = Control.MOUSE_FILTER_IGNORE; top.add_child(ap_ils)
+		ap_ils.draw.connect(func() -> void:
+			var S := 76.0; var a := S * 0.42; var u := S * 0.32; var y := S * 0.88; var x := S * 0.88; var c := Color(1, 1, 1, 0.35); ap_ils.draw_style_box(box(Color(0, 0, 0, 0.42), Color.TRANSPARENT, 0, 6, 0, 0), Rect2(0, 0, S, S))
+			for i in [-1.0, -0.5, 0.5, 1.0]: ap_ils.draw_arc(Vector2(a + u * i, y), 2.4, 0, TAU, 16, c, 1.5, true); ap_ils.draw_arc(Vector2(x, a + u * i), 2.4, 0, TAU, 16, c, 1.5, true)
+			ap_ils.draw_line(Vector2(a, y - 6), Vector2(a, y + 6), c, 1.5); ap_ils.draw_line(Vector2(x - 6, a), Vector2(x + 6, a), c, 1.5); ap_ils.draw_line(Vector2(a, a - 9), Vector2(a, a + 9), c, 1.5); ap_ils.draw_line(Vector2(a - 9, a), Vector2(a + 9, a), c, 1.5); ap_ils.draw_line(Vector2(a - 4, a + 8), Vector2(a + 4, a + 8), c, 1.5))
+	var r2 := HBoxContainer.new(); r2.add_theme_constant_override("separation", 5); col.add_child(r2)
+	for q in AP_MODES:
+		var two := _ap_two(q[1], "off"); var k: Tap = two[0]; k.size_flags_horizontal = Control.SIZE_EXPAND_FILL; r2.add_child(k); ap_mode[q[0]] = {"b": k, "s": two[2]}; var key: String = q[0]; k.tapped.connect(func() -> void: tap.emit("ap:mode:" + key))
+	var to := _ap_two("To", "pick one"); (to[0] as Tap).size_flags_horizontal = Control.SIZE_EXPAND_FILL; (to[0] as Tap).size_flags_stretch_ratio = 1.5; r2.add_child(to[0]); ap_mode["to"] = {"b": to[0], "s": to[2]}
+
+## draws the panel from the autopilot's switches (draw() in panel.js)
+func ap_draw(ap: Dictionary) -> void:
+	var gs: bool = ap.gs is String and ap.gs == "on"; var v: bool = ap.vnav; var lat := "loc" if (ap.loc is String and ap.loc == "on") else ("nav" if ap.nav else "hdg")
+	(ap_dial.tSpd.b as Label).text = "%d kt" % roundi(ap.tSpd); (ap_dial.tHdg.b as Label).text = "%03d\u00b0" % (roundi(ap.tHdg) % 360); (ap_dial.tAlt.b as Label).text = _th(int(ap.tAlt)) + " ft"; (ap_dial.tVs.b as Label).text = ("+" if ap.tVs > 0 else "") + _th(int(ap.tVs))
+	(ap_dial.tSpd.v as Tap).on = ap.on and ap.spd; (ap_dial.tHdg.v as Tap).on = ap.on and ap.hdg and lat == "hdg"; (ap_dial.tAlt.v as Tap).on = ap.on and ap.alt and not gs and not ap.vs; (ap_dial.tVs.v as Tap).on = ap.on and ap.vs and not gs
+	var st := {"ap": ap.on, "nav": ap.nav, "vnav": v, "loc": lat == "loc", "app": gs}
+	for k in st: (ap_mode[k].b as Tap).on = st[k]; (ap_mode[k].s as Label).text = "on" if st[k] else "off"
+static func _th(n: int) -> String:
+	var t := str(absi(n)); var out := ""
+	while t.length() > 3: out = "," + t.right(3) + out; t = t.left(t.length() - 3)
+	return ("-" if n < 0 else "") + t + out
+func ap_place() -> void:
+	var w := minf(560, size.x - 2 * (COL + STICK + 46)); ap_box.custom_minimum_size.x = w; ap_box.reset_size()
+	var fh := BTN if not (b.bPush as Control).visible else BTN; ap_box.position = Vector2(((size.x - ap_box.size.x) / 2), size.y - (BAR + 18 + fh) - ap_box.size.y).round()
 
 # ---------------------------------------------------------------- about this plane (facts.js)
 var facts: Control
