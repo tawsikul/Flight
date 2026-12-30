@@ -1,0 +1,83 @@
+   19.5 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the island","say":"","fps":"","wait":""}
+   24.1 w {"why":null,"lost":null,"eng":"gpu","load":"Building the airports","say":"","fps":"","wait":""}
+   26.9 w {"why":null,"lost":null,"eng":"gpu","load":"Warming up","say":"","fps":" ","wait":""}
+   29.5 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 13%. The first time takes the longest","say":"","fps":" ","wait":""}
+   32.1 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 19%. The first time takes the longest","say":"","fps":" ","wait":""}
+   34.6 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 22%. The first time takes the longest","say":"","fps":" ","wait":""}
+   38.6 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 27%. The first time takes the longest","say":"","fps":" ","wait":""}
+   41.2 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 32%. The first time takes the longest","say":"","fps":" ","wait":""}
+   43.8 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 39%. The first time takes the longest","say":"","fps":" ","wait":""}
+   46.3 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 42%. The first time takes the longest","say":"","fps":" ","wait":""}
+   49.1 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 52%. The first time takes the longest","say":"","fps":" ","wait":""}
+   51.7 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 58%. The first time takes the longest","say":"","fps":" ","wait":""}
+   54.3 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 63%. The first time takes the longest","say":"","fps":" ","wait":""}
+   56.9 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 72%. The first time takes the longest","say":"","fps":" ","wait":""}
+   59.5 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 77%. The first time takes the longest","say":"","fps":" ","wait":""}
+   62.1 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 82%. The first time takes the longest","say":"","fps":" ","wait":""}
+   64.9 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 3%","say":"","fps":" ","wait":""}
+   67.5 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 81%","say":"","fps":" ","wait":""}
+   70.0 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+   72.6 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+   75.1 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 26","wait":"","gpu":true,"ready":159,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":28.1,"sent":39,"done":38,"mem":494,"plost":false,"reh":[[5108,2281],[907,243]],"slices":236,"chain":false,"p":[351.1,19.3,-410],"pl":"b77w"}
+   75.1 w up True
+   84.7 STEP &practise 0 b77w stand {"stood":2642,"auto":0,"autoMs":0,"autoTop":0,"reh":4,"sent":191,"slowest":0,"errs":[],"wait":""}
+   91.9 STEP &practise 0 b77w cockpit {"stood":1541,"auto":0,"autoMs":0,"autoTop":0,"reh":6,"sent":288,"slowest":0,"errs":[],"wait":""}
+   99.0 STEP &practise 0 b77w chase {"stood":0,"auto":0,"autoMs":0,"autoTop":0,"reh":6,"sent":470,"slowest":0,"errs":[],"wait":""}
+  128.2 STEP &practise 0 b77w dhaka {"stood":16000,"auto":0,"autoMs":0,"autoTop":0,"reh":8,"sent":633,"slowest":0,"errs":[],"wait":""}
+  128.2 grab 0-b77w-dhaka E TypeError: null is not an object (evaluating 'x.gpu.createView')
+  135.3 STEP &practise 0 b77w cockpit {"stood":12998,"auto":0,"autoMs":0,"autoTop":0,"reh":8,"sent":633,"slowest":0,"errs":[],"wait":""}
+  142.5 STEP &practise 0 b77w far {"stood":19998,"auto":0,"autoMs":0,"autoTop":0,"reh":8,"sent":633,"slowest":0,"errs":[],"wait":""}
+  149.9 STEP &practise 0 b77w hall {"stood":0,"auto":0,"autoMs":0,"autoTop":0,"reh":8,"sent":780,"slowest":0,"errs":[],"wait":""}
+  157.6 STEP &practise 0 b77w night {"stood":0,"auto":0,"autoMs":0,"autoTop":0,"reh":8,"sent":976,"slowest":0,"errs":[],"wait":""}
+  158.7 MEM 0 b77w [{"on":true,"did":0,"ms":0,"no":57,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},700,724,"fixed 0","inside the chip 32",[],{"geometries":593,"textures":425},"new engine"]
+  158.8 LOOP &practise 0 b77w -> fine
+  162.5 w {"why":null,"lost":null,"eng":"gpu","load":"Building the airports","say":"","fps":"","wait":""}
+  165.3 w {"why":null,"lost":null,"eng":"gpu","load":"Rolling out the plane","say":"","fps":" ","wait":""}
+  168.0 w {"why":null,"lost":null,"eng":"gpu","load":"Warming up","say":"","fps":" ","wait":""}
+  170.7 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 48%. The first time takes the longest","say":"","fps":" ","wait":""}
+  173.3 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 3%","say":"","fps":" ","wait":""}
+  175.9 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 72%","say":"","fps":" ","wait":""}
+  178.5 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  181.1 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  183.6 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  186.2 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  189.1 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"38 FPS low 6","wait":"","gpu":true,"ready":161,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":21.6,"sent":44,"done":42,"mem":544,"plost":false,"reh":[[8674,1981],[1838,405]],"slices":296,"chain":false,"p":[296,20,514],"pl":"a225"}
+  189.1 w up True
+  198.3 STEP &practise 1 a225 stand {"stood":1416,"auto":1,"autoMs":622,"autoTop":622,"reh":4,"sent":480,"slowest":0,"errs":[],"wait":""}
+  227.6 STEP &practise 1 a225 dhaka {"stood":6789,"auto":1,"autoMs":622,"autoTop":622,"reh":7,"sent":1109,"slowest":0,"errs":[],"wait":""}
+  227.6 grab 1-a225-dhaka E TypeError: null is not an object (evaluating 'x.gpu.createView')
+  234.8 STEP &practise 1 a225 cockpit {"stood":7999,"auto":1,"autoMs":622,"autoTop":622,"reh":7,"sent":1109,"slowest":0,"errs":[],"wait":""}
+  242.0 STEP &practise 1 a225 chase {"stood":15002,"auto":1,"autoMs":622,"autoTop":622,"reh":7,"sent":1109,"slowest":0,"errs":[],"wait":""}
+  249.3 STEP &practise 1 a225 far {"stood":18999,"auto":1,"autoMs":622,"autoTop":622,"reh":7,"sent":1132,"slowest":0,"errs":[],"wait":""}
+  279.1 STEP &practise 1 a225 moscow {"stood":25002,"auto":1,"autoMs":622,"autoTop":622,"reh":8,"sent":1184,"slowest":0,"errs":[],"wait":""}
+  286.1 STEP &practise 1 a225 cockpit {"stood":32001,"auto":1,"autoMs":622,"autoTop":622,"reh":8,"sent":1184,"slowest":0,"errs":[],"wait":""}
+  287.2 MEM 1 a225 [{"on":true,"did":0,"ms":0,"no":56,"bad":"sheet 0 0 0 36054 false 2048 2048sheet empty 1 2048 2048, "},557,638,"fixed 0","inside the chip 32",[],{"geometries":456,"textures":437},"new engine"]
+  287.2 LOOP &practise 1 a225 -> fine
+  290.6 w {"why":null,"lost":null,"eng":"gpu","load":"Planting trees","say":"","fps":"","wait":""}
+  293.6 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures","say":"","fps":" ","wait":""}
+  296.4 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 98%","say":"","fps":" ","wait":""}
+  299.1 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  301.7 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  304.3 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"53 FPS low 14","wait":"","gpu":true,"ready":170,"late":4,"cold":0,"errs":[],"n":0,"eye":[1,1,0],"doubt":"","gms":21.4,"sent":74,"done":72,"mem":556,"plost":false,"reh":[[4835,1075],[1297,314]],"slices":221,"chain":false,"p":[300,15.7,1222],"pl":"mig29"}
+  304.3 w up True
+  313.8 STEP &practise 2 mig29 stand {"stood":773,"auto":0,"autoMs":0,"autoTop":0,"reh":4,"sent":524,"slowest":0,"errs":[],"wait":""}
+  343.1 STEP &practise 2 mig29 dhaka {"stood":5347,"auto":0,"autoMs":0,"autoTop":0,"reh":6,"sent":1471,"slowest":0,"errs":[],"wait":""}
+  350.3 STEP &practise 2 mig29 far {"stood":4000,"auto":0,"autoMs":0,"autoTop":0,"reh":8,"sent":1505,"slowest":0,"errs":[],"wait":""}
+  357.5 STEP &practise 2 mig29 cockpit {"stood":11001,"auto":0,"autoMs":0,"autoTop":0,"reh":8,"sent":1505,"slowest":33,"errs":[],"wait":""}
+  364.7 STEP &practise 2 mig29 night {"stood":18002,"auto":0,"autoMs":0,"autoTop":0,"reh":8,"sent":1505,"slowest":33,"errs":[],"wait":""}
+  365.9 MEM 2 mig29 [{"on":true,"did":0,"ms":0,"no":56,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},528,652,"fixed 0","inside the chip 32",[],{"geometries":415,"textures":367},"new engine"]
+  365.9 LOOP &practise 2 mig29 -> fine
+  369.5 w {"why":null,"lost":null,"eng":"gpu","load":"Building the airports","say":"","fps":"","wait":""}
+  372.8 w {"why":null,"lost":null,"eng":"gpu","load":"Warming up","say":"","fps":" ","wait":""}
+  376.3 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 17%","say":"","fps":" ","wait":""}
+  379.0 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 44%","say":"","fps":" ","wait":""}
+  381.6 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  384.3 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  386.9 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"52 FPS low 20","wait":"","gpu":true,"ready":167,"late":4,"cold":0,"errs":[],"n":0,"eye":[1,1,0],"doubt":"","gms":16.6,"sent":60,"done":58,"mem":655,"plost":false,"reh":[[4476,1508],[1187,319]],"slices":220,"chain":false,"p":[330,15.1,740],"pl":"c172"}
+  386.9 w up True
+  418.4 STEP &practise 3 c172 dhaka {"stood":6283,"auto":0,"autoMs":0,"autoTop":0,"reh":5,"sent":1308,"slowest":0,"errs":[],"wait":""}
+  425.6 STEP &practise 3 c172 cockpit {"stood":3001,"auto":0,"autoMs":0,"autoTop":0,"reh":7,"sent":1331,"slowest":0,"errs":[],"wait":""}
+  432.6 STEP &practise 3 c172 far {"stood":10001,"auto":0,"autoMs":0,"autoTop":0,"reh":7,"sent":1331,"slowest":0,"errs":[],"wait":""}
+  462.0 STEP &practise 3 c172 moscow {"stood":22014,"auto":1,"autoMs":1539,"autoTop":1539,"reh":7,"sent":1847,"slowest":416,"errs":[],"wait":"on"}
+  463.1 MEM 3 c172 [{"on":true,"did":0,"ms":0,"no":65,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},833,864,"fixed 0","inside the chip 32",[],{"geometries":324,"textures":337},"new engine"]
+  463.1 LOOP &practise 3 c172 -> fine
