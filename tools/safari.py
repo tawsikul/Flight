@@ -45,9 +45,12 @@ try:
     if 'plain' in WHAT:
         for i,u in enumerate(('?k=gl','?k=gpu','?k=gpu&u=1','?k=gpu&a=premultiplied&u=1','?k=gpu&f=rgba8unorm&u=1')):
             d.get(B+'tools/plain.html'+u);time.sleep(4);log('plain',i,u,d.execute_script("return JSON.stringify([window.__p,innerWidth,innerHeight,document.visibilityState,document.hasFocus()])"));screen(f'0-plain{i}')
+    TRIP="(async()=>{try{const m=await import('./globe.js'),B=await m.openBook();window.__v=await __sim.visit(B.code('VGHS'),'stand')}catch(e){window.__v=String(e)}})()"
     if 'old' in WHAT:
-        d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-plane','c172');localStorage.setItem('fs-gfx','high')");d.get(B+'?nosw');wait_game('old');time.sleep(3);screen('0-old-menu')
-        js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(5);state('old');shot('0-old-stand');js("__sim.start('far')");time.sleep(3);grab('0-old-air')
+        d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')");d.get(B+'?nosw');wait_game('old');time.sleep(3)
+        js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(5);state('old');grab('0-old-stand');js("__sim.view('captain')");time.sleep(5);state('old');grab('0-old-cockpit');js("__sim.view('chase')");js(TRIP,'Dhaka')
+        for i in range(8): time.sleep(5);state('old')
+        grab('0-old-dhaka')
     if 'new' in WHAT:
         d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-engine','gpu');localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')")
         d.get(B+'?nosw&rec');wait_game('start');shot('1-menu');slow('1-menu')
@@ -61,6 +64,10 @@ try:
         shot('5-dhaka');slow('Dhaka');js("document.getElementById('bPush').click()",'plan');time.sleep(3);screen('6-plan');js("[...document.querySelectorAll('#gmap button')].find(q=>/^Push back/.test(q.textContent)).click()",'push')
         for i in range(8): time.sleep(4);state('push')
         shot('7-push');slow('push')
+        js("return JSON.stringify(__sim.gfx.renderer.getContext().late.slice(4).map(t=>JSON.parse(t).n))",'late ones')
+        for pl in ('f22','sr71','a225','c172','a388'):
+            d.execute_script("localStorage.setItem('fs-plane',arguments[0]);localStorage.setItem('fs-place','')",pl);d.get(B+'?nosw&rec');wait_game(pl)
+            js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(6);state(pl);grab('8-'+pl+'-stand');js("__sim.view('captain')");time.sleep(6);state(pl);js("__sim.start('far');__sim.view('chase')");time.sleep(8);state(pl);grab('8-'+pl+'-air')
 except Exception as e: log('STOP',traceback.format_exc()[-600:])
 finally:
     try: d.quit()
