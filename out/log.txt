@@ -1,0 +1,279 @@
+   21.0 PART page webgl astc true gpu astc true
+   21.4 PART squeeze m/b77w-hull.webp BAD sheet 0 0 0 36054 false 2048 2048sheet empty 1 2048 2048,  719 ms
+   21.6 PART squeeze m/b77w-hull.webp BAD sheet 0 0 0 36054 false 2048 2048sheet empty 1 2048 2048,  194 ms
+   21.7 PART squeeze m/b77w-hull.webp BAD sheet 0 0 0 36054 false 2048 2048sheet empty 1 2048 2048,  112 ms
+   21.7 PART END
+   25.7 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the island","say":"","fps":"","wait":""}
+   29.4 w {"why":null,"lost":null,"eng":"gpu","load":"Building the airports","say":"","fps":"","wait":""}
+   32.1 w {"why":null,"lost":null,"eng":"gpu","load":"Warming up","say":"","fps":" ","wait":""}
+   34.6 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 13%. The first time takes the longest","say":"","fps":" ","wait":""}
+   37.2 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 16%. The first time takes the longest","say":"","fps":" ","wait":""}
+   40.5 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 20%. The first time takes the longest","say":"","fps":" ","wait":""}
+   43.2 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 24%. The first time takes the longest","say":"","fps":" ","wait":""}
+   45.8 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 26%. The first time takes the longest","say":"","fps":" ","wait":""}
+   48.4 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 31%. The first time takes the longest","say":"","fps":" ","wait":""}
+   51.0 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 39%. The first time takes the longest","say":"","fps":" ","wait":""}
+   53.6 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 42%. The first time takes the longest","say":"","fps":" ","wait":""}
+   56.2 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 51%. The first time takes the longest","say":"","fps":" ","wait":""}
+   58.8 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 56%. The first time takes the longest","say":"","fps":" ","wait":""}
+   61.4 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 61%. The first time takes the longest","say":"","fps":" ","wait":""}
+   64.0 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 67%. The first time takes the longest","say":"","fps":" ","wait":""}
+   66.5 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 76%. The first time takes the longest","say":"","fps":" ","wait":""}
+   69.1 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 82%. The first time takes the longest","say":"","fps":" ","wait":""}
+   72.3 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures","say":"","fps":" ","wait":""}
+   74.9 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 35%","say":"","fps":" ","wait":""}
+   77.7 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+   80.3 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+   82.9 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+   85.5 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"16 FPS low 11","wait":"","gpu":true,"ready":159,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":14.8,"sent":7,"done":5,"mem":491,"plost":false,"reh":[[7041,2536],[1506,439]],"slices":233,"chain":false,"p":[351,19.3,-520],"pl":"b77w"}
+   85.5 w up True
+   85.5 0 b77w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"16 FPS low 11","wait":"","gpu":true,"ready":159,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":14.8,"sent":7,"done":5,"mem":491,"plost":false,"reh":[[7041,2536],[1506,439]],"slices":233,"chain":false,"p":[351,19.3,-520],"pl":"b77w"}
+   86.5 MEM 0 b77w [{"on":true,"did":0,"ms":0,"no":55,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},490,491,"fixed 0","inside the chip 32",[],{"geometries":281,"textures":151},"new engine"]
+   86.5 ran Dhaka 
+  117.5 0 b77w dhaka EXC ('Connection aborted.', ConnectionResetError(54, 'Connection reset by peer'))
+  117.5 SLOW 0 b77w dhaka 568 batches, last 94367 now 94375
+    2519 | 784 | 784 |  | 271 KB in 10+46 | 23 passes 40 draws 18k tri | 4 built 1 ms
+    3662 | 2536 | 2536 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    6970 | 842 | 842 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    7874 | 1209 | 1209 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    9751 | 1216 | 1216 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    11650 | 1307 | 1307 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    13608 | 783 | 783 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    14861 | 968 | 968 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    15829 | 1800 | 1800 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    17629 | 852 | 852 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    18482 | 1401 | 1401 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    19883 | 836 | 836 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    20719 | 919 | 919 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    21645 | 1128 | 1128 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    22773 | 860 | 860 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    24661 | 847 | 847 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 2 ms
+    27575 | 1422 | 1422 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    28997 | 976 | 976 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    29973 | 879 | 879 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    50630 | 831 | 831 |  | 13408 KB in 6+0 | 79 passes 79 draws 0k tri | 0 built 0 ms
+    54621 | 1389 | 1389 |  | 35957 KB in 27+1255 | 52 passes 505 draws 1660k tri | 1 built 0 ms
+  118.1 ran hall True
+  131.2 0 b77w hall {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 28","wait":"","gpu":true,"ready":228,"late":5,"cold":0,"errs":[],"n":0,"eye":[13,13,0],"doubt":"","gms":20.4,"sent":677,"done":677,"mem":470,"plost":false,"reh":[[7041,2536],[1506,439],[5531,591],[195,51]],"slices":341,"chain":false,"p":[1208.7,12.4,-41.4],"pl":"b77w"}
+  131.2 SLOW 0 b77w hall 869 batches, last 105436 now 108054
+    2519 | 784 | 784 |  | 271 KB in 10+46 | 23 passes 40 draws 18k tri | 4 built 1 ms
+    3662 | 2536 | 2536 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    6970 | 842 | 842 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    7874 | 1209 | 1209 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    9751 | 1216 | 1216 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    11650 | 1307 | 1307 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    13608 | 783 | 783 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    14861 | 968 | 968 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    15829 | 1800 | 1800 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    17629 | 852 | 852 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    18482 | 1401 | 1401 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    19883 | 836 | 836 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    20719 | 919 | 919 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    21645 | 1128 | 1128 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    22773 | 860 | 860 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    24661 | 847 | 847 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 2 ms
+    27575 | 1422 | 1422 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    28997 | 976 | 976 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    29973 | 879 | 879 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    50630 | 831 | 831 |  | 13408 KB in 6+0 | 79 passes 79 draws 0k tri | 0 built 0 ms
+    54621 | 1389 | 1389 |  | 35957 KB in 27+1255 | 52 passes 505 draws 1660k tri | 1 built 0 ms
+  131.2 grab 0-b77w-hall E TypeError: null is not an object (evaluating 'x.gpu.createView')
+  131.2 ran cockpit 
+  136.3 0 b77w cockpit {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 23","wait":"","gpu":true,"ready":228,"late":5,"cold":0,"errs":[],"n":0,"eye":[13,13,0],"doubt":"","gms":20.4,"sent":677,"done":677,"mem":453,"plost":false,"reh":[[7041,2536],[1506,439],[5531,591],[195,51]],"slices":341,"chain":false,"p":[1208.7,12.4,-41.4],"pl":"b77w"}
+  136.3 SLOW 0 b77w cockpit 869 batches, last 105436 now 113192
+    2519 | 784 | 784 |  | 271 KB in 10+46 | 23 passes 40 draws 18k tri | 4 built 1 ms
+    3662 | 2536 | 2536 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    6970 | 842 | 842 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    7874 | 1209 | 1209 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    9751 | 1216 | 1216 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    11650 | 1307 | 1307 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    13608 | 783 | 783 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    14861 | 968 | 968 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    15829 | 1800 | 1800 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    17629 | 852 | 852 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    18482 | 1401 | 1401 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    19883 | 836 | 836 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    20719 | 919 | 919 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    21645 | 1128 | 1128 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    22773 | 860 | 860 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    24661 | 847 | 847 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 2 ms
+    27575 | 1422 | 1422 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    28997 | 976 | 976 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    29973 | 879 | 879 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    50630 | 831 | 831 |  | 13408 KB in 6+0 | 79 passes 79 draws 0k tri | 0 built 0 ms
+    54621 | 1389 | 1389 |  | 35957 KB in 27+1255 | 52 passes 505 draws 1660k tri | 1 built 0 ms
+  136.3 ran late ["ShaderMaterial"]
+  137.4 MEM 0 b77w [{"on":true,"did":0,"ms":0,"no":57,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},453,585,"fixed 0","inside the chip 32",[],{"geometries":354,"textures":315},"new engine"]
+  137.4 LOOP 0 b77w -> fine
+  141.0 w {"why":null,"lost":null,"eng":"gpu","load":"Building the airports","say":"","fps":"","wait":""}
+  143.7 w {"why":null,"lost":null,"eng":"gpu","load":"Warming up","say":"","fps":" ","wait":""}
+  146.3 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 28%. The first time takes the longest","say":"","fps":" ","wait":""}
+  149.0 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 50%. The first time takes the longest","say":"","fps":" ","wait":""}
+  151.7 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 18%","say":"","fps":" ","wait":""}
+  154.3 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 85%","say":"","fps":" ","wait":""}
+  157.9 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  160.5 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  163.1 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  165.7 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  168.2 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"16 FPS low 3","wait":"","gpu":true,"ready":161,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":33.1,"sent":27,"done":25,"mem":544,"plost":false,"reh":[[10125,2775],[1287,332]],"slices":252,"chain":false,"p":[296,20,514],"pl":"a225"}
+  168.3 w up True
+  168.3 1 a225 {"why":null,"lost":null,"eng":"gpu","say":"","fps":"16 FPS low 3","wait":"","gpu":true,"ready":161,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":33.1,"sent":27,"done":25,"mem":544,"plost":false,"reh":[[10125,2775],[1287,332]],"slices":252,"chain":false,"p":[296,20,514],"pl":"a225"}
+  169.3 MEM 1 a225 [{"on":true,"did":0,"ms":0,"no":54,"bad":"sheet 0 0 0 36054 false 2048 2048sheet empty 1 2048 2048, "},544,544,"fixed 0","inside the chip 32",[],{"geometries":298,"textures":178},"new engine"]
+  169.5 ran stand 
+  174.6 1 a225 stand {"why":null,"lost":null,"eng":"gpu","say":"","fps":"45 FPS low 12","wait":"","gpu":true,"ready":183,"late":4,"cold":0,"errs":[],"n":0,"eye":[4,4,0],"doubt":"","gms":26.6,"sent":209,"done":207,"mem":552,"plost":false,"reh":[[10125,2775],[1287,332],[638,123],[51,9]],"slices":329,"chain":false,"p":[296,20,514],"pl":"a225"}
+  174.6 SLOW 1 a225 stand 407 batches, last 36620 now 36643
+    555 | 1363 | 1363 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    1918 | 918 | 918 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    2836 | 947 | 947 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    4227 | 1684 | 1684 |  | 193 KB in 1+4 | 23 passes 40 draws 18k tri | 0 built 0 ms
+    6722 | 2775 | 2775 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    10216 | 1513 | 1513 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    18390 | 1556 | 1556 |  | 41375 KB in 52+1343 | 69 passes 655 draws 2935k tri | 1 built 0 ms
+    28201 | 912 | 912 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    28212 | 965 | 64 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+  174.7 ran Dhaka 
+  204.9 1 a225 dhaka {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 29","wait":"","gpu":true,"ready":240,"late":15,"cold":0,"errs":[],"n":0,"eye":[14,14,0],"doubt":"","gms":22.5,"sent":715,"done":715,"mem":522,"plost":false,"reh":[[10125,2775],[1287,332],[638,123],[51,9],[5395,915],[1760,386],[94,10]],"slices":487,"chain":false,"p":[582.2,14.4,-483.7],"pl":"a225"}
+  204.9 SLOW 1 a225 dhaka 972 batches, last 62687 now 66910
+    555 | 1363 | 1363 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    1918 | 918 | 918 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    2836 | 947 | 947 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    4227 | 1684 | 1684 |  | 193 KB in 1+4 | 23 passes 40 draws 18k tri | 0 built 0 ms
+    6722 | 2775 | 2775 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    10216 | 1513 | 1513 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    18390 | 1556 | 1556 |  | 41375 KB in 52+1343 | 69 passes 655 draws 2935k tri | 1 built 0 ms
+    28201 | 912 | 912 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    28212 | 965 | 64 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    41048 | 915 | 915 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+  204.9 grab 1-a225-dhaka E TypeError: null is not an object (evaluating 'x.gpu.createView')
+  205.5 ran hall True
+  218.6 1 a225 hall {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 26","wait":"","gpu":true,"ready":240,"late":15,"cold":0,"errs":[],"n":0,"eye":[14,14,0],"doubt":"","gms":22.5,"sent":715,"done":715,"mem":506,"plost":false,"reh":[[10125,2775],[1287,332],[638,123],[51,9],[5395,915],[1760,386],[94,10]],"slices":487,"chain":false,"p":[582.2,14.4,-483.7],"pl":"a225"}
+  218.6 SLOW 1 a225 hall 972 batches, last 62687 now 80598
+    555 | 1363 | 1363 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    1918 | 918 | 918 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    2836 | 947 | 947 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    4227 | 1684 | 1684 |  | 193 KB in 1+4 | 23 passes 40 draws 18k tri | 0 built 0 ms
+    6722 | 2775 | 2775 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    10216 | 1513 | 1513 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    18390 | 1556 | 1556 |  | 41375 KB in 52+1343 | 69 passes 655 draws 2935k tri | 1 built 0 ms
+    28201 | 912 | 912 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    28212 | 965 | 64 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    41048 | 915 | 915 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+  218.6 grab 1-a225-hall E TypeError: null is not an object (evaluating 'x.gpu.createView')
+  218.7 ran far 
+  226.0 1 a225 far {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 26","wait":"","gpu":true,"ready":241,"late":16,"cold":0,"errs":["image Object 512x8192  rgba8unorm Type error"],"n":0,"eye":[14,14,0],"doubt":"","gms":22.5,"sent":716,"done":715,"mem":627,"plost":false,"reh":[[10125,2775],[1287,332],[638,123],[51,9],[5395,915],[1760,386],[94,10]],"slices":487,"chain":false,"p":[18252.4,712.7,16694.8],"pl":"a225"}
+  226.4 SLOW 1 a225 far 977 batches, last 88045 now 88393
+    555 | 1363 | 1363 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    1918 | 918 | 918 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    2836 | 947 | 947 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    4227 | 1684 | 1684 |  | 193 KB in 1+4 | 23 passes 40 draws 18k tri | 0 built 0 ms
+    6722 | 2775 | 2775 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    10216 | 1513 | 1513 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 1 ms
+    18390 | 1556 | 1556 |  | 41375 KB in 52+1343 | 69 passes 655 draws 2935k tri | 1 built 0 ms
+    28201 | 912 | 912 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    28212 | 965 | 64 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    41048 | 915 | 915 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    85862 | 2531 | 2531 | WAITS | 55687 KB in 221+442 | 22 passes 380 draws 1674k tri | 1 built 1 ms
+  226.6 ran late ["MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshLambertMaterial"]
+  227.9 MEM 1 a225 [{"on":true,"did":0,"ms":0,"no":56,"bad":"sheet 0 0 0 36054 false 2048 2048sheet empty 1 2048 2048, "},628,647,"fixed 0","inside the chip 32",["image Object 512x8192  rgba8unorm Type error"],{"geometries":514,"textures":425},"new engine"]
+  227.9 LOOP 1 a225 -> fine
+  232.1 w {"why":null,"lost":null,"eng":"gpu","load":"Building the airports","say":"","fps":"","wait":""}
+  234.8 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 3%","say":"","fps":" ","wait":""}
+  237.5 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 92%","say":"","fps":" ","wait":""}
+  240.2 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  242.8 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  245.4 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  248.1 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  250.9 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"2 FPS low 1","wait":"","gpu":true,"ready":171,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":24.1,"sent":9,"done":7,"mem":542,"plost":false,"reh":[[10401,602],[1346,339]],"slices":252,"chain":false,"p":[296,20,514],"pl":"a225"}
+  251.1 w up True
+  251.1 2 a225 {"why":null,"lost":null,"eng":"gpu","say":"","fps":"2 FPS low 1","wait":"","gpu":true,"ready":171,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":42.8,"sent":12,"done":10,"mem":544,"plost":false,"reh":[[10401,602],[1346,339]],"slices":252,"chain":false,"p":[296,20,514],"pl":"a225"}
+  252.3 MEM 2 a225 [{"on":true,"did":0,"ms":0,"no":54,"bad":"sheet 0 0 0 36054 false 2048 2048sheet empty 1 2048 2048, "},544,544,"fixed 0","inside the chip 32",[],{"geometries":298,"textures":178},"new engine"]
+  252.4 ran Dhaka 
+  282.8 2 a225 dhaka {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 24","wait":"","gpu":true,"ready":241,"late":4,"cold":0,"errs":[],"n":0,"eye":[18,18,0],"doubt":"","gms":22.8,"sent":955,"done":954,"mem":601,"plost":false,"reh":[[10401,602],[1346,339],[4243,487],[230,147]],"slices":325,"chain":false,"p":[-471.8,12.8,-1813.1],"pl":"a225"}
+  282.8 SLOW 2 a225 dhaka 1161 batches, last 54240 now 54252
+    21238 | 782 | 782 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    21250 | 789 | 19 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    21278 | 847 | 86 |  | 322 KB in 1+16 | 22 passes 387 draws 1282k tri | 0 built 0 ms
+  283.3 ran hall True
+  296.5 2 a225 hall {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 22","wait":"","gpu":true,"ready":241,"late":4,"cold":0,"errs":[],"n":0,"eye":[19,19,0],"doubt":"","gms":29.3,"sent":991,"done":991,"mem":469,"plost":false,"reh":[[10401,602],[1346,339],[4243,487],[230,147]],"slices":325,"chain":false,"p":[-471.8,12.8,-1813.1],"pl":"a225"}
+  296.6 SLOW 2 a225 hall 1196 batches, last 56012 now 68031
+    21238 | 782 | 782 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    21250 | 789 | 19 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    21278 | 847 | 86 |  | 322 KB in 1+16 | 22 passes 387 draws 1282k tri | 0 built 0 ms
+  296.6 ran cockpit 
+  301.7 2 a225 cockpit {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 26","wait":"","gpu":true,"ready":241,"late":4,"cold":0,"errs":[],"n":0,"eye":[19,19,0],"doubt":"","gms":29.3,"sent":991,"done":991,"mem":477,"plost":false,"reh":[[10401,602],[1346,339],[4243,487],[230,147]],"slices":325,"chain":false,"p":[-471.8,12.8,-1813.1],"pl":"a225"}
+  301.7 SLOW 2 a225 cockpit 1197 batches, last 68077 now 73186
+    21238 | 782 | 782 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    21250 | 789 | 19 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    21278 | 847 | 86 |  | 322 KB in 1+16 | 22 passes 387 draws 1282k tri | 0 built 0 ms
+  301.8 ran far 
+  307.1 2 a225 far {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 29","wait":"","gpu":true,"ready":241,"late":4,"cold":0,"errs":[],"n":0,"eye":[19,19,0],"doubt":"","gms":29.3,"sent":992,"done":991,"mem":623,"plost":false,"reh":[[10401,602],[1346,339],[4243,487],[230,147]],"slices":325,"chain":false,"p":[18234.9,712.5,16687.7],"pl":"a225"}
+  308.1 SLOW 2 a225 far 1200 batches, last 78800 now 79539
+    21238 | 782 | 782 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    21250 | 789 | 19 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    21278 | 847 | 86 |  | 322 KB in 1+16 | 22 passes 387 draws 1282k tri | 0 built 0 ms
+    77791 | 1748 | 1748 | WAITS | 85322 KB in 553+451 | 44 passes 405 draws 1667k tri | 0 built 0 ms
+    78800 | 739 | 739 | WAITS | 249 KB in 0+4 | 21 passes 365 draws 1360k tri | 0 built 0 ms
+  308.2 ran late []
+  309.4 MEM 2 a225 [{"on":true,"did":0,"ms":0,"no":56,"bad":"sheet 0 0 0 36054 false 2048 2048sheet empty 1 2048 2048, "},624,643,"fixed 0","inside the chip 32",[],{"geometries":457,"textures":430},"new engine"]
+  309.4 LOOP 2 a225 -> fine
+  312.4 w {"why":null,"lost":null,"eng":"gpu","load":"Building the airports","say":"","fps":"","wait":""}
+  315.1 w {"why":null,"lost":null,"eng":"gpu","load":"Building the graphics, 61%. The first time takes the longest","say":"","fps":" ","wait":""}
+  317.7 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 68%","say":"","fps":" ","wait":""}
+  320.4 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  323.0 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  325.7 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"21 FPS low 13","wait":"","gpu":true,"ready":169,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":12.5,"sent":13,"done":11,"mem":553,"plost":false,"reh":[[5326,1070],[1485,376]],"slices":221,"chain":false,"p":[300,15.7,1284],"pl":"mig29"}
+  325.7 w up True
+  325.7 3 mig29 {"why":null,"lost":null,"eng":"gpu","say":"","fps":"21 FPS low 13","wait":"","gpu":true,"ready":169,"late":4,"cold":0,"errs":[],"n":0,"eye":[0,0,0],"gms":16,"sent":15,"done":13,"mem":553,"plost":false,"reh":[[5326,1070],[1485,376]],"slices":221,"chain":false,"p":[300,15.7,1284],"pl":"mig29"}
+  326.8 MEM 3 mig29 [{"on":true,"did":0,"ms":0,"no":54,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},553,553,"fixed 0","inside the chip 32",[],{"geometries":255,"textures":128},"new engine"]
+  326.8 ran Dhaka 
+  357.1 3 mig29 dhaka {"why":null,"lost":null,"eng":"gpu","say":"","fps":"50 FPS low 21","wait":"","gpu":true,"ready":248,"late":12,"cold":0,"errs":[],"n":0,"eye":[23,22,0],"doubt":"","gms":28.8,"sent":1173,"done":1171,"mem":602,"plost":false,"reh":[[5326,1070],[1485,376],[4566,417],[264,139]],"slices":287,"chain":false,"p":[440.7,9.8,-703.7],"pl":"mig29"}
+  357.1 SLOW 3 mig29 dhaka 1340 batches, last 47183 now 47188
+    1382 | 809 | 809 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    3892 | 1070 | 1070 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    19127 | 755 | 755 |  | 3105 KB in 9+0 | 72 passes 72 draws 0k tri | 0 built 0 ms
+  357.6 ran hall True
+  370.8 3 mig29 hall {"why":null,"lost":null,"eng":"gpu","say":"","fps":"30 FPS low 26","wait":"","gpu":true,"ready":248,"late":12,"cold":0,"errs":[],"n":0,"eye":[25,25,0],"doubt":"","gms":32,"sent":1317,"done":1317,"mem":487,"plost":false,"reh":[[5326,1070],[1485,376],[4566,417],[264,139]],"slices":287,"chain":false,"p":[440.7,9.8,-703.7],"pl":"mig29"}
+  370.8 SLOW 3 mig29 hall 1483 batches, last 50859 now 60904
+    1382 | 809 | 809 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    3892 | 1070 | 1070 |  | 0 KB in 0+0 | 0 passes 0 draws 0k tri | 0 built 0 ms
+    19127 | 755 | 755 |  | 3105 KB in 9+0 | 72 passes 72 draws 0k tri | 0 built 0 ms
+  370.8 ran late ["MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshStandardMaterial","MeshPhysicalMaterial"]
+  372.0 MEM 3 mig29 [{"on":true,"did":0,"ms":0,"no":56,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},486,615,"fixed 0","inside the chip 32",[],{"geometries":323,"textures":285},"new engine"]
+  372.0 LOOP 3 mig29 -> fine
+  375.2 w {"why":null,"lost":null,"eng":"gpu","load":"Planting trees","say":"","fps":"","wait":""}
+  378.0 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 25%","say":"","fps":" ","wait":""}
+  380.7 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 98%","say":"","fps":" ","wait":""}
+  383.2 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  385.9 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  388.5 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  391.1 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  393.8 w {"why":null,"lost":null,"eng":"gpu","load":"Loading the pictures, 99%","say":"","fps":" ","wait":""}
+  396.5 w {"why":null,"lost":null,"eng":"gpu","say":"","fps":"46 FPS low 21","wait":"","gpu":true,"ready":182,"late":4,"cold":0,"errs":[],"n":0,"eye":[1,1,0],"doubt":"","gms":22.2,"sent":58,"done":56,"mem":544,"plost":false,"reh":[[11694,751],[1499,379]],"slices":252,"chain":false,"p":[296,20,514],"pl":"a225"}
+  396.5 w up True
+  396.5 4 a225 {"why":null,"lost":null,"eng":"gpu","say":"","fps":"46 FPS low 21","wait":"","gpu":true,"ready":183,"late":4,"cold":0,"errs":[],"n":0,"eye":[1,1,0],"doubt":"","gms":22.4,"sent":60,"done":58,"mem":544,"plost":false,"reh":[[11694,751],[1499,379]],"slices":252,"chain":false,"p":[296,20,514],"pl":"a225"}
+  397.7 MEM 4 a225 [{"on":true,"did":0,"ms":0,"no":54,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},544,544,"fixed 0","inside the chip 32",[],{"geometries":298,"textures":178},"new engine"]
+  397.8 ran Dhaka 
+  428.1 4 a225 dhaka {"why":null,"lost":null,"eng":"gpu","say":"","fps":"2 FPS low 2","wait":"","gpu":true,"ready":249,"late":4,"cold":0,"errs":[],"n":0,"eye":[25,25,0],"doubt":"","gms":56.1,"sent":1308,"done":1306,"mem":622,"plost":false,"reh":[[11694,751],[1499,379],[4327,476],[75,11]],"slices":336,"chain":false,"p":[697.5,14.1,-325.7],"pl":"a225"}
+  428.4 SLOW 4 a225 dhaka 1534 batches, last 55598 now 55886
+    10092 | 751 | 751 |  | 41375 KB in 52+1343 | 69 passes 655 draws 2935k tri | 1 built 0 ms
+    21530 | 812 | 812 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    21538 | 882 | 78 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    54500 | 830 | 830 |  | 223 KB in 0+6 | 22 passes 358 draws 1299k tri | 0 built 0 ms
+  428.4 ran cockpit 
+  434.0 4 a225 cockpit {"why":null,"lost":null,"eng":"gpu","say":"","fps":"13 FPS low 7","wait":"","gpu":true,"ready":249,"late":4,"cold":0,"errs":[],"n":0,"eye":[26,26,0],"doubt":"","gms":69.2,"sent":1341,"done":1340,"mem":683,"plost":false,"reh":[[11694,751],[1499,379],[4327,476],[75,11],[2054,328],[294,24]],"slices":407,"chain":false,"p":[697.5,14.1,-325.7],"pl":"a225"}
+  434.1 SLOW 4 a225 cockpit 1590 batches, last 61591 now 61604
+    10092 | 751 | 751 |  | 41375 KB in 52+1343 | 69 passes 655 draws 2935k tri | 1 built 0 ms
+    21530 | 812 | 812 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    21538 | 882 | 78 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    54500 | 830 | 830 |  | 223 KB in 0+6 | 22 passes 358 draws 1299k tri | 0 built 0 ms
+  435.0 ran hall True
+  448.1 4 a225 hall {"why":null,"lost":null,"eng":"gpu","say":"","fps":"58 FPS low 28","wait":"","gpu":true,"ready":249,"late":4,"cold":0,"errs":[],"n":0,"eye":[32,32,0],"doubt":"","gms":38.1,"sent":1636,"done":1636,"mem":578,"plost":false,"reh":[[11694,751],[1499,379],[4327,476],[75,11],[2054,328],[294,24]],"slices":407,"chain":false,"p":[697.5,14.1,-325.7],"pl":"a225"}
+  448.2 SLOW 4 a225 hall 1884 batches, last 73165 now 75630
+    10092 | 751 | 751 |  | 41375 KB in 52+1343 | 69 passes 655 draws 2935k tri | 1 built 0 ms
+    21530 | 812 | 812 |  | 198 KB in 1+10 | 2 passes 306 draws 1172k tri | 0 built 0 ms
+    21538 | 882 | 78 |  | 189 KB in 1+2 | 21 passes 218 draws 714k tri | 0 built 0 ms
+    54500 | 830 | 830 |  | 223 KB in 0+6 | 22 passes 358 draws 1299k tri | 0 built 0 ms
+    61703 | 720 | 683 |  | 402 KB in 2+2 | 29 passes 178 draws 871k tri | 0 built 0 ms
+  448.2 ran late []
+  449.3 MEM 4 a225 [{"on":true,"did":0,"ms":0,"no":56,"bad":"sheet 0 0 0 36054 false 1024 1024sheet empty 1 1024 1024, "},577,693,"fixed 0","inside the chip 32",[],{"geometries":442,"textures":346},"new engine"]
+  449.3 LOOP 4 a225 -> fine
