@@ -45,11 +45,32 @@ static func things(ai: int) -> Array:
 		put.call("tower2", -330, 104, 0); put.call("fuel", -236, 84, 90, 1); put.call("sock", -200, -40); put.call("tee", -120, 82, 90, 3.2); put.call("car", -250, 66, 40); put.call("bowser", -262, 74, 90); put.call("water", -200, 150, 0, 0.4)
 	return box
 
+# name, metres across, its own roughness (surf.js)
+const SURF := [["paint", 1.2, 0.42], ["conc", 2.7, 0.74], ["pave", 2.5, 0.78], ["brick", 1.4, 0.92], ["stone", 2.6, 0.51], ["plaster", 2.0, 0.92], ["corr", 2.0, 0.45], ["shutter", 2.0, 0.63], ["terrazzo", 2.4, 0.28], ["slab", 3.0, 0.84], ["oak", 1.8, 0.53], ["cloth", 0.4, 0.86], ["tiles", 2.5, 0.92], ["tar", 2.1, 0.66], ["hide", 0.5, 0.62], ["panel", 4.8, 0.38], ["seam", 2.0, 0.40], ["chequer", 0.5, 0.59], ["paver", 1.8, 0.86], ["roof", 4.0, 0.90], ["carpet", 1.2, 0.81], ["slate", 6.0, 0.86]]
+## The surface pictures: each file holds colour (top left), the bump sideways (top right), the bump up and down (bottom left) and roughness
+## (bottom right). They become two layered pictures, as in the browser game. N: dots across each layer
+static func _surf(m: ShaderMaterial, N := 256) -> void:
+	var A: Array[Image] = []; var R: Array[Image] = []; var X: Array[Image] = []; var Y: Array[Image] = []; var sz := PackedVector2Array(); var ok := 0
+	for q in SURF:
+		sz.append(Vector2(q[1], q[2])); var im := Image.new(); var raw := FileAccess.get_file_as_bytes("res://data/surf/%s.surf" % q[0]); var parts: Array = []
+		if raw.size() > 0 and im.load_webp_from_buffer(raw) == OK:
+			im.resize(N * 2, N * 2, Image.INTERPOLATE_BILINEAR); ok += 1
+			for at in [Vector2i(0, 0), Vector2i(N, N), Vector2i(N, 0), Vector2i(0, N)]: parts.append(im.get_region(Rect2i(at, Vector2i(N, N))))
+		else:
+			for c in [Color(0.6, 0.6, 0.6), Color(0.5, 0.5, 0.5), Color(0.5, 0.5, 0.5), Color(0.5, 0.5, 0.5)]: var f := Image.create(N, N, false, Image.FORMAT_RGB8); f.fill(c); parts.append(f)
+		(parts[0] as Image).convert(Image.FORMAT_RGB8)
+		for k in [1, 2, 3]: (parts[k] as Image).convert(Image.FORMAT_L8)
+		for k in 4: (parts[k] as Image).generate_mipmaps()
+		A.append(parts[0]); R.append(parts[1]); X.append(parts[2]); Y.append(parts[3])
+	var names := ["u_sa", "u_sr", "u_nx", "u_ny"]; var sets := [A, R, X, Y]
+	for k in 4: var t := Texture2DArray.new(); t.create_from_images(sets[k]); m.set_shader_parameter(names[k], t)
+	m.set_shader_parameter("u_sz", sz); m.set_shader_parameter("u_plain", ok == 0)
+
 ## The buildings and everything else that stands on the airports, taken corner for corner out of the running browser game
 ## (check/bake.py, tools/bake2glb.py): hangars, towers, radars, tanks, fire trucks, masts. Places are world places already.
 static func build_all(parent: Node3D) -> void:
 	var side: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://models/port.json")); var g := (load("res://models/port.glb") as PackedScene).instantiate() as Node3D; parent.add_child(g)
-	var solid := ShaderMaterial.new(); solid.shader = load("res://shaders/solid.gdshader"); var made := {}
+	var solid := ShaderMaterial.new(); solid.shader = load("res://shaders/solid.gdshader"); var made := {}; _surf(solid)
 	for q in side.pieces:
 		var mi := g.find_child(q.node, true, false) as MeshInstance3D
 		if mi == null: continue

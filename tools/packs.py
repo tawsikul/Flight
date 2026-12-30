@@ -5,7 +5,7 @@
 #   packs.py manifest <game dir> <pack dir> writes <pack dir>/manifest.json from the packs that are there
 import sys, os, json, hashlib, glob, re, time
 PLATS = {'ios': 'iOS', 'android': 'Android', 'windows': 'Windows Desktop', 'linux': 'Linux'}
-RAW = ('.bin', '.md')                      # files Godot does not know as resources: named in the include filter
+RAW = ('.bin', '.md', '.surf')                      # files Godot does not know as resources: named in the include filter
 SHELL = 1; ENGINE = '4.8'
 
 def groups(G):
