@@ -213,6 +213,18 @@ export function step(s, inp, dt, env) {
   const N = qd * P.S * P.span * (P.Cnb * beta + P.Cnr * rr * P.span / (2 * Vs) + P.Cna * s.ail) + qt * P.S * P.span * P.Cnd * s.rud * (1 - 0.7 * H[2]) - qd * P.S * P.span * 0.004 * (H[0] - H[1]);
   const tq = [M + chX, -N + chY, -Lr];
 
+  // the cobra: the pilot switches the angle limit off and pulls. The nose goes far past straight up while the plane still flies forward, then the tail,
+  // out of the shadow of the wing, pushes it down again. Everything else (the drag that eats the speed, the little hop) follows from the air itself
+  if (P.cobra) {
+    if (inp.cobra) { inp.cobra = 0; if (!s.cobra && !s.wheelsDown) { s.cobra = 1e-6; s.aWas = alpha; s.a0 = alpha; } }
+    if (s.cobra > 0) {
+      const top = P.cobra * DEG, end = 7 * DEG, UP = 1.35, HOLD = 0.35, BACK = 1.9, at = c => c < UP ? lerp(s.a0, top, smooth(0, UP, c)) : c < UP + HOLD ? top : lerp(top, end, smooth(UP + HOLD, UP + HOLD + BACK, c));
+      const c = s.cobra += dt, want = at(c), rate = (at(c + 0.01) - at(c - 0.01)) / 0.02, a1 = (alpha - s.aWas) / dt; s.aWas = alpha;
+      tq[0] = P.Ix * clamp(40 * (want - alpha) + 11 * (rate - a1), -9, 9); tq[1] = P.Iy * (-5 * s.w[1] - (alpha < 1 ? 3 * beta : 0)); tq[2] = P.Iz * (-5 * s.w[2]); s.pc = 0;
+      if (c > UP + HOLD + BACK + 0.25 || s.wheelsDown || onGround) s.cobra = 0;
+    }
+  }
+
   const F = rot(q, Fb);
   F[1] -= W;
 

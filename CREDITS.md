@@ -16,6 +16,8 @@ Parts of this game come from open projects. Each keeps its own licence.
 - The new engine (WebGPU, in the folder gpu) is written for this game. It turns the shaders into the language of WebGPU with naga from the wgpu project, in the build naga-wasm by Ryan Suhartanto, MIT or Apache 2.0. https://github.com/gfx-rs/wgpu and https://github.com/kekkon-nexus/naga-wasm (licence text in gpu/LICENSE-naga.txt)
 - SR-71 Blackbird: shape, wheels and skin pattern from the FlightGear SR71-BlackBird by Gerard Robin, changed by the Hangar team (l0k1, grtux), GPL-2.0. https://github.com/FGMEMBERS/sr71-blackbird . The cockpit, its dials, the fuel leaks, the green flash and the intakes were made for this game
 - Concorde: shape, wheels, nose and visor from the FlightGear Concorde by the Concorde development team, GPL-2.0. https://github.com/FGMEMBERS/concorde . The cockpit, the cabin and the paint of our own airline were made for this game
+- MiG-29: shape and wheels from the FlightGear MiG-29 by Detlef Faber, Gary R. Neely and others, GPL-2.0. https://github.com/FGMEMBERS/MiG-29 . The blue paint, the panels, the cockpit and the exhausts are ours.
+- Su-27: shape, wheels and drawn panels from the FGUK team's Su-27, as kept in the FlightGear Su-27SK by yanes19, GPL-2.0. https://github.com/yanes19/Su-27SK . The blue of the paint and the cockpit are ours.
 
 The models were converted for the web: joined, thinned, resized, cleaned up (loose doors, gaps and upside-down pictures put right) and given baked shade. The converted files (in `m/` and `w/`) are shared under the same licences as their sources. GPL-2.0 text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
 - Rain and thunder: recordings from the F-16 project above (GPL-2.0), cut and levelled for this game

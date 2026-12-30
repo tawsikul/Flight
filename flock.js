@@ -11,7 +11,7 @@ const KT = 1.94384, STEP = 1 / 120, clamp = (x, a, b) => (x < a ? a : x > b ? b 
 const PIVOT = [0, -1.75, 27.4], PIPE = 9.6, OUT = 3.66, DOWN = 30 * DEG, FLOW = 44.6;      // 44.6 kg a second = 5,900 pounds a minute
 const LIM = { el: [20 * DEG, 40 * DEG], az: 15 * DEG, ext: [1.8, 5.6] };
 // where the fuel goes in: on the back, behind the cockpit
-const MOUTH = { f16: [0, 0.88, 0.1], f22: [0, 0.86, -1.5], f35: [0, 1.15, -2.6], b2: [0, 1.72, -3.6], sr71: [0, 1.02, -9.75] };
+const MOUTH = { f16: [0, 0.88, 0.1], f22: [0, 0.86, -1.5], f35: [0, 1.15, -2.6], mig29: [0, 1.05, -2.2], su35: [0, 1.35, -4.2], b2: [0, 1.72, -3.6], sr71: [0, 1.02, -9.75] };
 const pipeDir = (el, az, L) => [Math.sin(az) * Math.cos(el) * L, -Math.sin(el) * L, Math.cos(az) * Math.cos(el) * L];
 const reach = v => { const d = len(v); return { d, el: Math.asin(clamp(-v[1] / d, -1, 1)), az: Math.atan2(v[0], v[2]), ext: d - PIPE }; };
 const within = (r, m = 0) => r.el > LIM.el[0] - m && r.el < LIM.el[1] + m && Math.abs(r.az) < LIM.az + m && r.ext > LIM.ext[0] - m * 4 && r.ext < LIM.ext[1] + m * 4;

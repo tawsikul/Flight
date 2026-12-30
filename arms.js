@@ -6,7 +6,7 @@ import { makeHands } from './wing.js';
 import { makeSolid } from './solids.js';
 const KT = 1.94384, G = 9.81, clamp = (x, a, b) => (x < a ? a : x > b ? b : x), len = a => Math.hypot(a[0], a[1], a[2]), sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], lerp = (a, b, t) => a + (b - a) * t;
 // Bombs are for bombers only: the B-2 now, others later. Fighters carry missiles. No other plane carries anything
-export const LOAD = { f16: { m: 6, b: 0 }, f22: { m: 8, b: 0 }, f35: { m: 6, b: 0 }, b2: { m: 0, b: 16 } }, BOMBER = id => !!LOAD[id] && LOAD[id].b > 0;
+export const LOAD = { f16: { m: 6, b: 0 }, f22: { m: 8, b: 0 }, f35: { m: 6, b: 0 }, mig29: { m: 6, b: 0 }, su35: { m: 8, b: 0 }, b2: { m: 0, b: 16 } }, BOMBER = id => !!LOAD[id] && LOAD[id].b > 0;
 const DRAG = 0.00012;      // how much the air slows a falling bomb
 // where a bomb comes down: place, time
 export function fall(p, v, ground, T0 = 0) { let [x, y, z] = p, [a, b, c] = v, t = 0; const h = 0.1; while (t < 90) { const V = Math.hypot(a, b, c), k = 1 - DRAG * V * h; a *= k; b = b * k - G * h; c *= k; x += a * h; y += b * h; z += c * h; t += h; if (b < 0 && y < ground(x, z)) break; } return [x, z, t]; }

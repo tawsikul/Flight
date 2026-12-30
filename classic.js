@@ -15,7 +15,7 @@ function single(K, S, C) {
     add('body0', 'matt', new THREE.BoxGeometry(0.05, 0.92, 2.3), wall, s * (w2 + 0.045), -0.72, 0.02, [0, 0, -s * 0.10]); for (let i = 0; i < 5; i++) box('body0', 'matt', dark, 0.03, 0.40, 0.045, s * (w2 + 0.015), -0.50, -0.88 + i * 0.40, [0, 0, -s * 0.10]); tube('body0', 'matt', BLACK, 0.012, 0.012, 1.7, s * (w2 + 0.005), -0.40, -0.05, [1.571, 0, 0]); tube('body0', 'steel', GREY, 0.006, 0.006, 1.6, s * (w2 + 0.0), -0.445, -0.05, [1.571, 0, 0]);
     soft('body0', 'cloth', 0x202325, 0.06, 0.05, 1.5, s * (w2 + 0.05), -0.262, -0.10, null, 0.022);
   }
-  box('body0', 'matt', 0x1a1d1f, 1.1, 0.05, 2.6, 0, -1.22, 0.0); box('body0', 'matt', 0x121416, 1.1, 0.98, 0.05, 0, -0.76, -1.16); for (const s of [-1, 1]) box('body0', 'matt', dark, 0.05, 0.62, 0.45, s * 0.36, -0.94, -0.93);
+  { const f = w2 * 2 + 0.18; box('body0', 'matt', 0x1a1d1f, f, 0.05, 2.6, 0, -1.22, 0.0); box('body0', 'matt', 0x121416, f - (w2 < 0.4 ? 0.12 : 0), 0.98, 0.05, 0, -0.76, -1.16); } for (const s of [-1, 1]) box('body0', 'matt', dark, 0.05, 0.62, 0.45, s * 0.36, -0.94, -0.93);
   // the seat you can leave with a bang
   soft('body0', 'cloth', seat, 0.44, 0.13, 0.46, 0, -0.80, 0.06, [0.10, 0, 0], 0.05); soft('body0', 'cloth', seat, 0.40, 0.62, 0.11, 0, -0.44, 0.33, [-0.18, 0, 0], 0.05); box('body0', 'matt', dark, 0.48, 1.25, 0.16, 0, -0.42, 0.47, [-0.18, 0, 0]); soft('body0', 'cloth', BLACK, 0.30, 0.20, 0.13, 0, 0.02, 0.36, [-0.10, 0, 0], 0.04);
   for (const a of [-0.25, 0.25]) { box('body0', 'steel', GREY, 0.035, 1.15, 0.05, a, -0.40, 0.50, [-0.18, 0, 0]); box('body0', 'matt', dark, 0.05, 0.22, 0.44, a, -0.88, 0.10); } K.put('body0', 'matt', new THREE.TorusGeometry(0.075, 0.011, 8, 20, Math.PI), 0xd0a81c, new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.5, 0, 0)).setPosition(0, -0.79, -0.165)); for (const a of [-0.11, 0.11]) box('body0', 'cloth', C.strap || 0x55593f, 0.05, 0.52, 0.012, a, -0.40, 0.262, [-0.18, 0, 0]); box('body0', 'steel', 0x9aa3a5, 0.07, 0.05, 0.016, 0, -0.60, 0.235, [-0.18, 0, 0]);
@@ -56,6 +56,39 @@ const PLANS = {
     box('body0', 'matt', IN, 1.02, 0.72, 0.05, 0, -0.10, 0.96); tube('body0', 'matt', 0x101213, 0.032, 0.032, 0.10, 0, 0.225, -0.40, [0.2, 0, 0]); K.add('body0', 'glass2', new THREE.CircleGeometry(0.026, 24), 0x0a1a24, 0, 0.180, -0.392, [0.45, 0, 0]);      // the periscope: a look back at your own trail
     return { screens: Q.screens, switches: [...Q.switches, ...K.extra] };
   },
+  // The MiG-29: blue-green paint that is easy on the eyes, a white line down the middle to push the stick against in a spin, round dials with thick needles
+  mig29(K, S) {
+    const TEAL = '#5a8482', T3 = 0x47706f, C = { wall: T3, dark: 0x34575a, plate: '#456c6d', seat: 0x4d4a3a, half: 0.362, strap: 0x6b6552,
+      side(Q, s) { const L = s < 0 ? [['HYDR 1'], ['HYDR 2'], ['PUMP L'], ['PUMP R'], ['START L', 'gen-switch', 'Generators'], ['START R'], ['FUEL', '', ''], ['X FEED'], ['OXYGEN'], ['TRIM'], ['DAMPER'], ['CHUTE']] : [['BATTERY', 'battery-switch', 'Battery'], ['GEN L', 'gen-switch', 'Generators'], ['GEN R'], ['NAV LT', 'nav-lights', 'Navigation lights'], ['BEACON', 'beacon', 'Beacon'], ['TAXI LT', 'taxi-light', 'Taxi lights'], ['LAND LT', 'landing-light', 'Landing lights'], ['STROBE', 'strobe', 'Strobe lights'], ['RADAR'], ['IRST'], ['HELMET'], ['JAMMER']]; L.forEach(([t, p, l], i) => Q.flick(-0.072 + (i % 3) * 0.072, 0.165 - Math.floor(i / 3) * 0.10, t, p, l)); } };
+    single(K, S, C); const Q = panel(K, S, { at: [0, -0.505, -0.70], tilt: -0.30, w: 0.775, h: 0.40, px: [0, 0], ppm: 2820, base: TEAL, id: 'a' });
+    // the white line: if the plane spins, push the stick to it
+    { const g = S.g, x = Q.X(0); g.fillStyle = 'rgba(238,240,232,.92)'; g.fillRect(x - 9, Q.Y(-0.135), 18, (0.0 + 0.065) * 2820); }
+    // left: speed, height, climb
+    Q.round({ x: -0.262, y: 0.128, r: 0.044, label: 'SPEED', unit: 'KNOTS', ch: 'ias', lo: 0, hi: 900, step: 100, num: 1, sub: 2, a0: -150, a1: 150, arcs: [[810, 900, R1]] }); Q.altimeter({ x: -0.262, y: 0.018, r: 0.044, per: 1 }); Q.round({ x: -0.262, y: -0.088, r: 0.038, label: 'CLIMB', unit: '1000 FT/MIN', ch: 'vs', lo: -6000, hi: 6000, step: 1000, num: 2, sub: 2, a0: -250, a1: 70, fmt: q => String(Math.abs(q / 1000)) });
+    Q.round({ x: -0.158, y: 0.142, r: 0.036, label: 'ANGLE / G', unit: 'DEG', ch: 'aoa', lo: -5, hi: 35, step: 5, num: 2, sub: 2, a0: -150, a1: 150, arcs: [[-5, 15, G1], [15, 26, Y1], [26, 35, R1]] }); Q.round({ x: -0.158, y: 0.052, r: 0.034, label: 'MACH', ch: 'mach', lo: 0, hi: 2.5, step: 0.5, num: 1, sub: 5, a0: -150, a1: 150, fmt: q => q.toFixed(1), arcs: [[2.25, 2.5, R1]] });
+    gearLever(K, Q, -0.344, -0.050); Q.frame(-0.344, 0.035, 0.058, 0.085, 'GEAR'); K.lampAt = [[-0.344, 0.058], [-0.357, 0.030], [-0.331, 0.030]].map(q => Q.on(...q, 0.003)); for (const q of [[-0.344, 0.058], [-0.357, 0.030], [-0.331, 0.030]]) Q.dot(...q, 0.0052, 0x2f9a55); Q.say('UP', -0.344, -0.010, 20); Q.say('DOWN', -0.344, -0.108, 20); Q.flick(-0.344, 0.130, 'BRAKE');
+    // the middle: a big sky-and-ground ball, the compass under it
+    Q.horizon({ x: 0, y: 0.090, r: 0.060, ph: [1300, 1190, 1024, 640] }); Q.compass({ x: 0, y: -0.052, r: 0.056, ph: [2350, 1190, 400] });
+    // right: the radar's screen, and one dial for each thing the engines do, two needles in each
+    Q.glass('map', 0.262, 0.112, 0.150, 0.130); Q.say('RADAR', 0.262, 0.186, 22); [['RPM', '% x 100', 'n1', 0, 110, 10, 2, [[0, 100, G1], [103, 110, R1]]], ['GAS TEMP', '°C x 100', 'egt', 0, 1000, 100, 2, [[300, 805, G1], [805, 860, Y1], [860, 1000, R1]]]].forEach(([t, u, ch, lo, hi, st, num, arcs], i) => { for (const s of [0, 1]) Q.round({ x: 0.118 + s * 0.0, y: 0.150 - (i * 2 + s) * 0.074, r: 0.031, label: t + (s ? ' R' : ' L'), unit: u, ch: ch + (s ? 'R' : 'L'), lo, hi, step: st, num, sub: 2, arcs, fmt: q => (ch === 'egt' ? String(q / 100) : String(q)) }); });
+    Q.round({ x: 0.216, y: -0.018, r: 0.034, label: 'FUEL', unit: 'LB x 1000', ch: 'fuel', lo: 0, hi: 8, step: 1, num: 1, sub: 2, arcs: [[0, 1.2, R1]] }); Q.round({ x: 0.306, y: -0.018, r: 0.034, label: 'NOZZLES', unit: '% OPEN', two: ['nozL', 'nozR'], lo: 0, hi: 100, step: 10, num: 2, sub: 2 });
+    Q.lamps(0.180, -0.080, 5, 4, 0.034, 0.0235, ['FIRE L', 'FIRE R', 'OIL L', 'OIL R', 'FUEL LOW', 'DOORS', 'SLOTS', 'HYD 1', 'HYD 2', 'DAMPER', 'CANOPY', 'CHUTE', 'GEN L', 'GEN R', 'LOCK', 'SHOOT', 'MISSILE', 'RADAR', 'ICE', 'O2']); Q.lamps(-0.158 - 0.045, -0.010, 3, 4, 0.031, 0.0235, ['AUTO', 'ALT', 'LEVEL', 'HOME', 'ILS', 'LAND', 'HDG', 'TEST', 'RESET', 'NAV', 'POINT', 'BASE']);
+    // the hood with the glass you aim through, and the frames of the canopy
+    const { box, soft, post, sheet3, tube } = K, F = 0x2c3335, IN = 0x426b6b; box('body0', 'matt', BLACK, 0.70, 0.018, 0.27, 0, -0.275, -0.865, [0.12, 0, 0]); soft('body0', 'cloth', 0x0e1011, 0.76, 0.030, 0.045, 0, -0.262, -0.735, null, 0.014); box('body0', 'matt', 0x0c0e0f, 0.62, 0.03, 0.44, 0, -0.33, -1.12);
+    box('body0', 'matt', 0x15181a, 0.19, 0.085, 0.26, 0, -0.238, -0.86); box('body0', 'matt', 0x0b0d0e, 0.15, 0.012, 0.16, 0, -0.192, -0.86); for (const s of [-1, 1]) { post(0x202527, [s * 0.082, -0.22, -0.90], [s * 0.082, -0.035, -0.80], 0.008, 0.016); } tube('body0', 'steel', GREY, 0.004, 0.004, 0.164, 0, -0.035, -0.80, [0, 0, Math.PI / 2]);
+    const HUD = { page: 'hud', c: [0, -0.115, -0.84], r: [1, 0, 0], u: [0, 0.88, 0.475], w: 0.160, h: 0.175 };
+    for (const s of [-1, 1]) {
+      const a = [s * 0.362, -0.275, -0.60], c = [s * 0.33, -0.22, 0.55]; post(F, a, [s * 0.378, -0.275, 0.55], 0.040, 0.045); post(F, [0, -0.29, -1.30], a, 0.040, 0.040);
+      sheet3(IN, [[s * 0.372, -0.29, 0.55], [s * 0.372, -0.29, 0.90], [s * 0.26, -0.05, 0.90], c]); tube('body0', 'steel', 0x8c9494, 0.007, 0.007, 0.16, s * 0.335, -0.20, -0.10, [1.571, 0, 0]);
+      // three mirrors along the bow, as every Russian fighter has them
+      tube('body0', 'matt', 0x15181a, 0.030, 0.030, 0.016, s * 0.165, 0.180, -0.665, [1.35, 0, 0], 20); K.add('body0', 'glass2', new THREE.CircleGeometry(0.026, 24), 0x203038, s * 0.165, 0.179, -0.655, [0.2, 0, 0]);
+    }
+    tube('body0', 'matt', 0x15181a, 0.030, 0.030, 0.016, 0, 0.222, -0.665, [1.35, 0, 0], 20); K.add('body0', 'glass2', new THREE.CircleGeometry(0.026, 24), 0x203038, 0, 0.221, -0.655, [0.2, 0, 0]);
+    box('body0', 'matt', IN, 0.70, 0.50, 0.05, 0, -0.34, 0.90);
+    return { screens: [...Q.screens, HUD], switches: [...Q.switches, ...K.extra] };
+  },
+  // the Su-27: the same family of dials in the same blue-green, in a wider office
+  su35(K, S) { const r = PLANS.mig29(K, S); for (const s of [-1, 1]) { K.sheet3(0x34393b, [[s * 0.375, -0.268, -0.70], [s * 0.56, -0.262, -0.62], [s * 0.56, -0.262, 0.90], [s * 0.375, -0.268, 0.90]]); K.sheet3(0x34393b, [[0, -0.285, -1.42], [s * 0.42, -0.280, -1.10], [s * 0.56, -0.262, -0.62], [s * 0.30, -0.285, -0.70]]); } return r; },
   // Concorde's flight deck: two pilots, four of every engine dial between them, and the engineer's wall behind the right-hand seat
   conc(K, S) {
     const { box, tube, soft, ball, add, post, sheet3, PT } = K, MATE = 1.04, CX = MATE / 2, W1 = 0xa9aea6, W2 = 0x5d666a, DK = 0x24292c, BLUE = '#4d5b5f', SEAT = 0x6b4b36, F = 0x2b3033;

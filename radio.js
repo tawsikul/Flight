@@ -2,7 +2,7 @@
 // The tower answers by itself. When a friend works in the tower, they answer instead, with ready calls or with their own voice.
 import { squeeze, open } from './adpcm.js';
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), pad = (n, w) => String(Math.round(n)).padStart(w, '0');
-export const SIGNS = { c172: 'Foxtrot Lima Yankee', b77w: 'Skyliner 21 heavy', a388: 'Skyliner 8 super', a359: 'Skyliner 35 heavy', f16: 'Falcon 1', f22: 'Raptor 1', f35: 'Lightning 1', b2: 'Spirit 1', sr71: 'Habu 7', conc: 'Skyliner 1' };
+export const SIGNS = { c172: 'Foxtrot Lima Yankee', b77w: 'Skyliner 21 heavy', a388: 'Skyliner 8 super', a359: 'Skyliner 35 heavy', f16: 'Falcon 1', f22: 'Raptor 1', f35: 'Lightning 1', b2: 'Spirit 1', sr71: 'Habu 7', conc: 'Skyliner 1', mig29: 'Bengal 1', su35: 'Cobra 1' };
 const VOICES = ['twr', 'gnd', 'pil', 'pal'], NEW = ['twr2', 'gnd2', 'pil2', 'pal2'],      // NEW: the names of the planes that came later, in the same four voices
   WHO = { twr: 'Tower', gnd: 'Ground' };
 

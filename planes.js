@@ -120,6 +120,34 @@ const RAW = {
     spoilers: true, mcrit: 0.92, kwave: 0.043, machMax: 1.6, fins: 2,
     eye: [0, 1.05, -6.337], wingY: 0, dihedral: 0,
   },
+  mig29: {
+    name: 'MiG-29', short: 'MiG-29', kind: 'fighter', note: 'Bangladesh Air Force blue. Small, very strong, climbs like a rocket. Shuts its front doors on the ground.',
+    span: 11.36, length: 17.32, S: 38, sweep: 42, mass: 14900, body: 1.7, cgFrac: 0.61,
+    thrust: 2 * 50e3, thrustAB: 2 * 81.4e3, engines: 2, spool: 0.45, idle: 0.06,
+    CLmaxClean: 1.65, CLmaxLand: 1.8, CL0: 0.05, oswald: 0.8, CD0: 0.021,          // lift and drag: estimates
+    fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 250,
+    Cmq: -11, margin: 0.1, Clp: -0.3, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
+    gyr: [0.23, 0.38, 0.52],
+    wheelbase: 3.54, track: 3.22, gearH: 1.80, noseShare: 0.1, tailStrike: 13, xwind: 25, crashVz: 5.5, steer: 32, steerV: 12,
+    autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
+    chute: { CdA: 17, vmax: 86, at: [0, 0.07, 4.7] },      // brake parachute, 17 square metres, from the tube between the engines
+    spoilers: true, mcrit: 0.92, kwave: 0.0284, machMax: 2.25, fins: 2, doors: true,
+    eye: [0, 1.21, -4.92], wingY: 0, dihedral: 0, cobra: 100,
+  },
+  su35: {
+    name: 'Su-27 Flanker', short: 'Su-27', kind: 'fighter', note: 'Big, strong and the king of the cobra: slow to 220 knots and press Cobra.',
+    span: 14.7, length: 21.94, S: 62.04, sweep: 42, mass: 23400, body: 2.2, cgFrac: 0.595,
+    thrust: 2 * 76.2e3, thrustAB: 2 * 122.6e3, engines: 2, spool: 0.45, idle: 0.06,
+    CLmaxClean: 1.8, CLmaxLand: 1.95, CL0: 0.05, oswald: 0.82, CD0: 0.020,          // lift and drag: estimates
+    fbw: true, protect: 0.97, turnComp: false, gmax: 9, gmin: -3, rollRate: 240,
+    Cmq: -11, margin: 0.08, Clp: -0.29, Clb: -0.06, Cnb: 0.12, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.8,
+    gyr: [0.23, 0.38, 0.52],
+    wheelbase: 5.83, track: 4.38, gearH: 2.50, noseShare: 0.1, tailStrike: 13, xwind: 25, crashVz: 5.5, steer: 32, steerV: 12,
+    autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.03, CDgear: 0.02,
+    chute: { CdA: 34, vmax: 84, at: [0, 0.12, 8.6] },      // two parachutes of 25 square metres from the spike between the engines, drawn as one
+    spoilers: true, mcrit: 0.92, kwave: 0.022, machMax: 2.35, fins: 2,
+    eye: [0, 1.50, -7.68], wingY: 0, dihedral: 0, cobra: 115,
+  },
   // SR-71A: US Air Force and NASA fact sheets: span 55 ft 7 in, length 107 ft 5 in, wing 1,800 sq ft, 67,500 lb empty, 2 x J58 at 34,000 lb with afterburner,
   // Mach 3.2 at 85,000 ft. It took off with about a third of its fuel, so that is its weight here. Estimates: maximum lift, drag, roll rate
   sr71: {
@@ -179,7 +207,7 @@ const LEGS = {
   c172: { main: 0.30, nose: 0.16, rest: 0.42, pre: 0.15, tyre: 0.03, steel: true },
   b77w: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 }, a388: { main: 0.50, nose: 0.45, rest: 0.72, pre: 0.15, tyre: 0.08 }, a359: { main: 0.46, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 },
   b2: { main: 0.46, nose: 0.40, rest: 0.70, pre: 0.15, tyre: 0.07 },
-  f16: { main: 0.27, nose: 0.25, rest: 0.60, pre: 0.15, tyre: 0.04 }, f22: { main: 0.32, nose: 0.30, rest: 0.60, pre: 0.15, tyre: 0.045 }, f35: { main: 0.33, nose: 0.30, rest: 0.60, pre: 0.15, tyre: 0.045 },
+  f16: { main: 0.27, nose: 0.25, rest: 0.60, pre: 0.15, tyre: 0.04 }, f22: { main: 0.32, nose: 0.30, rest: 0.60, pre: 0.15, tyre: 0.045 }, f35: { main: 0.33, nose: 0.30, rest: 0.60, pre: 0.15, tyre: 0.045 }, mig29: { main: 0.28, nose: 0.26, rest: 0.60, pre: 0.15, tyre: 0.045 }, su35: { main: 0.34, nose: 0.31, rest: 0.60, pre: 0.15, tyre: 0.05 },
 };
 function derive(id, r) {
   const P = { id, ...r }, m = r.mass, b = r.span, L = r.length;

@@ -7,12 +7,12 @@ import { G, HEIGHT_GLSL, pic } from './terrain.js';
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 // where each engine blows out: right, up, back, radius (metres from the plane's centre)
 // how much smoke each one coughs when it lights up cold
-const SMOKY = { b77w: 1, a388: 0.85, a359: 0.35, c172: 0.8, f16: 1, f22: 0.45, f35: 0.55, b2: 0.7, sr71: 0.5, conc: 1 };
+const SMOKY = { b77w: 1, a388: 0.85, a359: 0.35, c172: 0.8, f16: 1, f22: 0.45, f35: 0.55, mig29: 1.25, su35: 0.8, b2: 0.7, sr71: 0.5, conc: 1 };
 export const JETS = {
   b2: [[-5.35, 0.75, 4.6, 0.8], [5.35, 0.75, 4.6, 0.8]],
   conc: [[-6.1, -0.60, 12.2, 0.50], [-4.79, -0.55, 12.2, 0.50], [4.77, -0.55, 12.2, 0.50], [6.09, -0.60, 12.2, 0.50]],
   sr71: [[-4.13, -0.05, 7.3, 0.6], [4.13, -0.05, 7.3, 0.6]],
-  f35: [[0, 0.19, 3.95, 0.62]], f16: [[0, 0.19, 5.3, 0.42]], f22: [[-0.64, 0.03, 5.6, 0.36], [0.64, 0.03, 5.6, 0.36]],
+  f35: [[0, 0.19, 3.95, 0.62]], f16: [[0, 0.19, 5.3, 0.42]], f22: [[-0.64, 0.03, 5.6, 0.36], [0.64, 0.03, 5.6, 0.36]], mig29: [[-0.957, -0.105, 5.0, 0.38], [0.957, -0.105, 5.0, 0.38]], su35: [[-1.266, -0.02, 6.15, 0.46], [1.266, -0.02, 6.15, 0.46]],
   b77w: [[-9.89, -2.57, 0, 1.0], [9.89, -2.57, 0, 1.0]], a359: [[-10.37, -2.2, -1.1, 0.95], [10.37, -2.2, -1.1, 0.95]], a388: [[-14.87, -2.95, -1.1, 0.95], [14.87, -2.95, -1.1, 0.95], [-25.43, -1.97, 6.2, 0.95], [25.43, -1.97, 6.2, 0.95]],
 };
 
@@ -72,6 +72,8 @@ const WINGS = {
   f22: [[1.9, -2.6, 4.7, 0.24], [2.54, -2.1, 4.7, 0.23], [3.16, -1.6, 4.45, 0.22], [4.41, -0.45, 3.86, 0.14], [5.65, 0.7, 3.44, 0.07], [6.2, 1.2, 3.12, 0.02]],
   conc: Object.assign([[1.5, -14.3, 12.6, 0.22], [2.5, -12.0, 12.6, 0.16], [4, -6.5, 12.4, 0.08], [6.5, -0.3, 12.1, -0.02], [9, 3.1, 12.0, -0.14], [12, 8.2, 11.6, -0.42]], { thin: 0.42 }),
   sr71: Object.assign([[1.2, -12.0, 8.0, 0.10], [2.2, -3.0, 8.0, 0.06], [5.6, 2.6, 8.0, 0.0], [6.6, 4.9, 8.4, -0.04], [8.1, 7.5, 8.4, -0.06]], { thin: 0.5 }),
+  su35: [[1.3, -6.0, 2.6, 0.66], [2.2, -2.4, 2.6, 0.62], [3.4, -1.5, 2.98, 0.60], [4.5, -0.5, 3.2, 0.58], [5.6, 0.44, 3.5, 0.57], [7.1, 1.8, 3.9, 0.56]],
+  mig29: [[1.0, -4.6, 2.4, 0.46], [1.75, -1.9, 2.45, 0.41], [2.8, -0.86, 2.59, 0.37], [3.9, 0.1, 2.79, 0.32], [5.0, 1.08, 3.0, 0.27], [5.6, 1.71, 3.08, 0.23]],
   f35: [[1.75, -2.1, 3.0, 0.4], [2.11, -1.75, 2.9, 0.39], [2.63, -1.4, 2.75, 0.37], [3.66, -0.7, 2.63, 0.37], [4.7, 0.0, 2.2, 0.36], [5.15, 0.3, 2.05, 0.35]],
 };
 function wingSheet(T) {
@@ -113,7 +115,7 @@ export async function makeFx(gfx) {
 
   // one set of flames and vapour that rides on a plane
   function rig(plane, id, span, length) {
-    const jets = (JETS[id] || []).slice(), fl = [], grp = new THREE.Group(); plane.group.add(grp); const fighter = id[0] === 'f', fire = fighter || id === 'sr71' || id === 'conc';
+    const jets = (JETS[id] || []).slice(), fl = [], grp = new THREE.Group(); plane.group.add(grp); const fighter = id[0] === 'f' || id === 'mig29' || id === 'su35', fire = fighter || id === 'sr71' || id === 'conc';
     if (fire) for (const j of jets) { const f = new THREE.Mesh(flameGeo, flameMat()); f.position.set(j[0], j[1], j[2] - 0.35); f.scale.set(j[3], j[3], 6); f.renderOrder = 11; f.visible = false; grp.add(f); const glow = new THREE.Mesh(new THREE.CircleGeometry(j[3] * 0.92, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide })); glow.position.set(j[0], j[1], j[2] - 0.75); glow.renderOrder = 10.5; grp.add(glow); fl.push({ f, glow, j }); }
     let wing = null, cone = null;
     if (fire) {
@@ -185,10 +187,10 @@ export async function makeFx(gfx) {
     // it comes and goes as the plane flies through damper and drier air
     if (PL.delta && PL.kind === 'airliner' && !s.wheelsDown) { v.set(0, 1, 0).applyQuaternion(q); const u = -(v.x * s.v[0] + v.y * s.v[1] + v.z * s.v[2]), al = Math.asin(clamp(u / Math.max(20, sp), -1, 1)) * 57.3; R.high = smooth(8.5, 14, al) * smooth(48, 68, sp) * damp * 0.62; } else R.high = 0;      // a slender wing held nose-high tears a sheet of white vapour off its long front edge
     const cone = near * damp * (0.62 + 0.38 * Math.sin(R.breath * 1.9) * Math.sin(R.breath * 0.73 + 1) + 0.15 * Math.sin(R.breath * 7.1));
-    R.vap = (R.vap || 0) + (Math.max(lift * 0.85, cone * 0.35, R.high || 0) - (R.vap || 0)) * Math.min(1, dt * 7); R.con = (R.con || 0) + (Math.max(0, cone) - (R.con || 0)) * Math.min(1, dt * 9);
+    R.vap = (R.vap || 0) + (Math.max(lift * 0.85, cone * 0.35, R.high || 0, s.cobra > 0 ? 0.95 * Math.min(1, Math.max(0, s.alpha - 0.3) * 1.6) * smooth(45, 85, Math.hypot(s.v[0], s.v[1], s.v[2])) : 0) - (R.vap || 0)) * Math.min(1, dt * 7); R.con = (R.con || 0) + (Math.max(0, cone) - (R.con || 0)) * Math.min(1, dt * 9);
     const tipK = clamp((s.g - (PL.kind === 'fighter' ? 2.6 : 1.5)) / 2.2, 0, 1) * smooth(45, 95, sp) * air * (PL.kind === 'prop' ? 0 : 1), tx = PL.tipY !== undefined ? PL.tipY : 0, tz = (PL.kind === 'fighter' ? 0.16 : 0.13) * PL.length * (PL.id === 'f35' ? 0.75 : 1);
     // the sharp edges in front of a fighter's wing roll the air up into two thick ropes over the back
-    { const F = { f16: [0.95, 0.42, -2.6], f22: [1.35, 0.55, -4.2], f35: [1.35, 0.62, -3.6] }[PL.id], k = F ? clamp((s.g - 4.2) / 3, 0, 1) * smooth(60, 110, sp) * air : 0; [-1, 1].forEach((sd, i) => { const a = F ? toW(q, p, [sd * F[0], F[1], F[2]]) : [p.x, p.y, p.z]; strakes[i].push(a[0], a[1], a[2], visible ? k * 0.8 : 0, dt); }); }
+    { const F = { f16: [0.95, 0.42, -2.6], f22: [1.35, 0.55, -4.2], f35: [1.35, 0.62, -3.6], mig29: [1.05, 0.48, -4.0], su35: [1.35, 0.65, -5.4] }[PL.id], k = F ? clamp((s.g - 4.2) / 3, 0, 1) * smooth(60, 110, sp) * air : 0; [-1, 1].forEach((sd, i) => { const a = F ? toW(q, p, [sd * F[0], F[1], F[2]]) : [p.x, p.y, p.z]; strakes[i].push(a[0], a[1], a[2], visible ? k * 0.8 : 0, dt); }); }
     [-1, 1].forEach((sd, i) => { const tp = me.tip, a = toW(q, p, tp ? [sd * tp[0], tp[1], tp[2]] : [sd * PL.span / 2, tx, tz]); tips[i].push(a[0], a[1], a[2], visible ? tipK : 0, dt); const c = toW(q, p, R.jets.length ? [sd * (Math.abs(R.jets[R.jets.length - 1][0]) || 0.15), R.jets[R.jets.length - 1][1], R.jets[R.jets.length - 1][2] + (PL.kind === 'airliner' ? 9 : 4)] : [0, 0, PL.length * 0.5]); trails[i].push(c[0], c[1], c[2], PL.kind !== 'prop' ? smooth(7400, 8600, p.y) * clamp(s.thr * 2, 0, 1) : 0, dt); });
     // crash: fire and black smoke
     if (s.again) { s.again = false; boom = false; }

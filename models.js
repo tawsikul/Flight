@@ -7,7 +7,7 @@ import { G } from './terrain.js';
 import { hasRev, cutRev, cascade } from './revopen.js';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-export const HAVE = new Set(['c172', 'f35', 'f16', 'f22', 'a388', 'a359', 'b77w', 'b2', 'sr71', 'conc']);
+export const HAVE = new Set(['c172', 'f35', 'f16', 'f22', 'a388', 'a359', 'b77w', 'b2', 'sr71', 'conc', 'mig29', 'su35']);
 const cache = {}, tl = new THREE.TextureLoader(); let aniso = 8;
 export const DIRT = { uDirt: { value: 0 } };
 export const setAniso = n => { aniso = n; };
@@ -21,7 +21,7 @@ const AO = f => f.replace('#include <color_fragment>', 'diffuseColor.rgb *= vCol
 // Real skin is not one smooth sheet. It is plates with thin gaps, rivets that catch the light, and metal that is never quite flat, so
 // what it mirrors wavers a little; every plate took the paint slightly differently. All worked out per dot, so it stays sharp close up.
 // sizes in metres: how long and how wide a plate is
-const PANEL = { a388: [3.4, 1.5], a359: [3.4, 1.5], b77w: [3.4, 1.5], f22: [1.3, 0.72], f16: [0.92, 0.56], f35: [1.2, 0.7], c172: [1.1, 0.62], sr71: [1.25, 0.8], conc: [2.4, 1.2] };
+const PANEL = { a388: [3.4, 1.5], a359: [3.4, 1.5], b77w: [3.4, 1.5], f22: [1.3, 0.72], f16: [0.92, 0.56], f35: [1.2, 0.7], c172: [1.1, 0.62], sr71: [1.25, 0.8], conc: [2.4, 1.2], mig29: [1.1, 0.7], su35: [1.3, 0.8] };
 // where the rows of cabin windows are (metres up from the plane's middle): dark glass by day, lit from inside at night
 const PANE = { a388: [[-0.2, 0.75, 20.3], [2.6, 3.6, 21]], a359: [[1.0, 1.75, 40]], b77w: [[0.42, 1.1, 40]] };       // third number: how far back they go
 export const CABIN = { uCabin: { value: 1 } };
@@ -39,7 +39,7 @@ function panes(sh, B) {
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif(pane>.01){ float id=floor(wO.y/.533),h=fract(sin(id*12.9898+step(1.9,wO.x)*7.)*43758.5453); totalEmissiveRadiance+=vec3(1.,.70,.40)*pane*uNight*uCabin*(.10+.16*h)*(h>.12?1.:.12); }`);
 }
 // how the paint looks: uneven plates (tone, shine), how wavy the metal is, how much bare metal shines through, how deep lines are
-const COAT = { a388: [.022, .05, .0045, 0, 1], a359: [.022, .05, .0045, 0, 1], b77w: [.022, .05, .0050, 0, 1], c172: [.020, .06, .0085, 0, 1], f16: [.050, .10, .0060, .30, 1], f22: [.040, .10, .0040, .42, .5], f35: [.030, .08, .0035, .38, .35], sr71: [.060, .12, .0075, .28, .9], conc: [.022, .05, .0040, 0, 1] };
+const COAT = { a388: [.022, .05, .0045, 0, 1], a359: [.022, .05, .0045, 0, 1], b77w: [.022, .05, .0050, 0, 1], c172: [.020, .06, .0085, 0, 1], f16: [.050, .10, .0060, .30, 1], f22: [.040, .10, .0040, .42, .5], f35: [.030, .08, .0035, .38, .35], sr71: [.060, .12, .0075, .28, .9], mig29: [.045, .10, .0060, .18, .8], su35: [.035, .10, .0060, .18, .4], conc: [.022, .05, .0040, 0, 1] };
 function panels(sh, P, K) {
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 pO,pN;').replace('#include <begin_vertex>', '#include <begin_vertex>\npO=position*length(modelMatrix[0].xyz);pN=objectNormal;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -92,17 +92,17 @@ async function material(m, bands, id) {
   const [map, nrm, orm] = await Promise.all([m.map && pic(m.map, true), m.nrm && pic(m.nrm), m.orm && pic(m.orm)]);
   const s = new THREE.MeshStandardMaterial({ map: map || null, normalMap: nrm || null, roughnessMap: orm || null, metalnessMap: orm || null, roughness: m.rough ?? 0.6, metalness: m.metal ?? 0, vertexColors: true, side: THREE.DoubleSide, alphaTest: m.cut || 0 });
   if (m.color) s.color.setRGB(...m.color); if (m.emit) { s.emissive.setRGB(...m.emit); }
-  if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc)-/.test(m.map || '') && !/-in\./.test(m.map || '')) s.envMapIntensity = 1.22; s.shadowSide = THREE.DoubleSide; const letters = !!m.cut && /-in\./.test(m.map || ''); if (letters) { s.transparent = true; s.depthWrite = false; s.alphaTest = 0; }      // print on a panel is laid over it softly; cutting it out hard broke the thin strokes
+  if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc|mig29|su35)-/.test(m.map || '') && !/-in\./.test(m.map || '')) s.envMapIntensity = 1.22; s.shadowSide = THREE.DoubleSide; const letters = !!m.cut && /-in\./.test(m.map || ''); if (letters) { s.transparent = true; s.depthWrite = false; s.alphaTest = 0; }      // print on a panel is laid over it softly; cutting it out hard broke the thin strokes
   const pan = PANEL[(m.map || '').split('-')[0]], coat = COAT[(m.map || '').split('-')[0]], part1 = /-(noz|eng|vectorin|bays|gearbay|pilot|seat|seat2|int|int2|bits)/.test(m.map || '');
   // factory-fresh paint: airliners and the Cessna are polished, fighters have an even satin coat
   const who = m.map || '', gloss = /^(a388|a359|b77w|c172|conc)-(hull|tail|extra|fus)/.test(who) ? 'roughnessFactor=.17;' : /^(a388|a359|b77w|c172|conc)-wing/.test(who) ? 'roughnessFactor=.27;' : /^f(16|22|35)-(?!noz|eng|vectorin|bays|gearbay|pilot|seat)/.test(who) ? 'roughnessFactor=mix(roughnessFactor,.36,.8);' : '';
   const liner = m.map ? /^(a388|a359|b77w|conc)-/.test(m.map) && !/-in\./.test(m.map) : /^(a388|a359|b77w|conc)$/.test(id); const own = !m.map || !/^(kit|tree)|-in\./.test(m.map); return mod(s, 'paint' + (/-in\./.test(m.map || '') ? 'in' : '') + (letters ? 'l' + m.cut : '') + (own && m.map ? 'd' + (pan && !part1 ? (m.map || '').split('-')[0] : '') + gloss : '') + (bands ? 'w' + id : '') + (liner ? 'h' : ''), sh => { if (liner) doorway(sh); sh.fragmentShader = AO(sh.fragmentShader); if (letters) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `diffuseColor.a=smoothstep(.06,.62,texture2D(map,vMapUv,-.7).a);if(diffuseColor.a<.015)discard;`); if (/-in\./.test(m.map || '')) { touch(sh); if (!letters) inks(sh); } if (bands) panes(sh, bands); if (own && m.map && pan && !part1) panels(sh, pan, coat); if (own && m.map) { Object.assign(sh.uniforms, DIRT, G); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDirt;uniform sampler2D uDetail;float muck;float vh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(vh(i),vh(i+vec2(1.,0.)),f.x),mix(vh(i+vec2(0.,1.)),vh(i+1.),f.x),f.y);}').replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${gloss}`+'muck=0.;if(uDirt>.01){float a=vn(vMapUv*7.)*.5+vn(vMapUv*17.)*.3+vn(vMapUv*vec2(90.,31.))*.2,b=vn(vMapUv*150.);float belly=dot(normalize(vNormal)*mat3(viewMatrix),vec3(0.,1.,0.));muck=uDirt*smoothstep(.70-.45*uDirt,1.02-.35*uDirt,a+.22*b)*mix(1.,.12,smoothstep(-.35,.25,belly));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.19,.135)*(.75+.5*b),muck*.55);roughnessFactor=mix(roughnessFactor,.95,muck);}').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-muck;'); } });
 }
 // how each jet's nozzle moves: which piece, its middle, and how far the lips close in
-const NOZ = { f16: { mat: 'noz', y: 0.19, in: 0.27 }, f35: { mat: 'eng', y: 0.19, in: 0.22 }, f22: { mat: 't_vectorin', y: 0.03, in: 0.42, flat: 1 } };
+const NOZ = { f16: { mat: 'noz', y: 0.19, in: 0.27 }, f35: { mat: 'eng', y: 0.19, in: 0.22 }, f22: { mat: 't_vectorin', y: 0.03, in: 0.42, flat: 1 }, mig29: { mat: 'noz', x: 0.957, y: -0.105, in: 0.26 } };
 function squeeze(m, Z) {
   const a = m.g.attributes.position, n = a.count, A = new Float32Array(n * 3), B = new Float32Array(n * 3); let z0 = 1e9, z1 = -1e9; for (let i = 0; i < n; i++) { const z = a.getZ(i) * m.s + m.mn[2]; z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  for (let i = 0; i < n; i++) { const x = a.getX(i) * m.s + m.mn[0], y = a.getY(i) * m.s + m.mn[1], u = clamp(((a.getZ(i) * m.s + m.mn[2] - z0) / (z1 - z0) - 0.38) / 0.62, 0, 1); if (!Z.flat) A[i * 3] = -x * Z.in * u / m.s; A[i * 3 + 1] = -(y - Z.y) * Z.in * u / m.s; B[i * 3 + 1] = (z1 - z0) * 0.62 * 0.36 * u / m.s; }
+  for (let i = 0; i < n; i++) { const x = a.getX(i) * m.s + m.mn[0], y = a.getY(i) * m.s + m.mn[1], u = clamp(((a.getZ(i) * m.s + m.mn[2] - z0) / (z1 - z0) - 0.38) / 0.62, 0, 1); if (!Z.flat) A[i * 3] = -(x - (Z.x ? Math.sign(x) * Z.x : 0)) * Z.in * u / m.s; A[i * 3 + 1] = -(y - Z.y) * Z.in * u / m.s; B[i * 3 + 1] = (z1 - z0) * 0.62 * 0.36 * u / m.s; }
   m.g.morphAttributes.position = [new THREE.BufferAttribute(A, 3), new THREE.BufferAttribute(B, 3)]; m.g.morphTargetsRelative = true;
 }
 // the files hold only the steps between neighbouring numbers, squeezed; put them back together
@@ -145,7 +145,7 @@ export function loadModel(id) {
       const g = new THREE.BufferGeometry(), uv = new Uint16Array(b, m.uv, m.n * 2), f = new Float32Array(m.n * 2);
       for (let i = 0; i < m.n; i++) { f[i * 2] = m.u[0] + uv[i * 2] / 65535 * m.u[1]; f[i * 2 + 1] = m.u[2] + uv[i * 2 + 1] / 65535 * m.u[3]; }
       g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(b, m.p, m.n * 4), 4, true)); if (m.part === 'sw') { const ib = new THREE.InterleavedBuffer(new Uint16Array(b, m.p, m.n * 4), 4); g.setAttribute('sw', new THREE.InterleavedBufferAttribute(ib, 1, 3, false)); } else if (/-in$/.test(id)) { const ib = new THREE.InterleavedBuffer(new Uint16Array(b, m.p, m.n * 4), 4); g.setAttribute('stuff', new THREE.InterleavedBufferAttribute(ib, 1, 3, false)); } g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b, m.nn, m.n * 4), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(f, 2)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(b, m.c, m.n * 4), 4, true));
-      g.setIndex(new THREE.BufferAttribute(m.n < 65536 ? new Uint16Array(b, m.ix, m.i) : new Uint32Array(b, m.ix, m.i), 1)); if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc)(-in)?$/.test(id)) wind(g); if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc)$/.test(id)) polish(g); if (PANE[id]) { const a = g.attributes.position, w = new Float32Array(m.n * 2); for (let i = 0; i < m.n; i++) { w[i * 2] = m.mn[1] + a.getY(i) * m.s; w[i * 2 + 1] = m.mn[2] + a.getZ(i) * m.s; } g.setAttribute('wy', new THREE.BufferAttribute(w, 2)); } g.computeBoundingSphere(); return { g, part: m.part, mat: m.mat, mn: m.mn, s: m.s, glass: !!H.mats[m.mat].glass };
+      g.setIndex(new THREE.BufferAttribute(m.n < 65536 ? new Uint16Array(b, m.ix, m.i) : new Uint32Array(b, m.ix, m.i), 1)); if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc|mig29|su35)(-in)?$/.test(id)) wind(g); if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc|mig29|su35)$/.test(id)) polish(g); if (PANE[id]) { const a = g.attributes.position, w = new Float32Array(m.n * 2); for (let i = 0; i < m.n; i++) { w[i * 2] = m.mn[1] + a.getY(i) * m.s; w[i * 2 + 1] = m.mn[2] + a.getZ(i) * m.s; } g.setAttribute('wy', new THREE.BufferAttribute(w, 2)); } g.computeBoundingSphere(); return { g, part: m.part, mat: m.mat, mn: m.mn, s: m.s, glass: !!H.mats[m.mat].glass };
     });
     return { meshes, mats, parts: H.parts, rigs: H.rigs || [], wheels: H.wheels || [], screens: H.mats.sheet && H.mats.sheet.screens, switches: H.mats.sheet && H.mats.sheet.switches, movers: H.mats.sheet && H.mats.sheet.movers };
   })());
@@ -159,12 +159,14 @@ const FOLD = {
   f16: { gearN: [[0, -112], [1, 0]], gearL: [[0, 95], [1, 0]], steerFold: 90 },
   f22: { gearN: [[0, 100], [0.2, 100], [1, 0]], gearL: [[0, -86], [1, 0]], gearR: [[0, 86], [1, 0]] },
   conc: { gearN: [[0, 97], [0.17, 97], [0.83, 0], [1, 0]], gearL: [[0, 87], [0.17, 87], [0.83, 0], [1, 0]], gearR: [[0, -87], [0.17, -87], [0.83, 0], [1, 0]], gearT: [[0, -50], [0.17, -50], [0.83, 0], [1, 0]], ramN: [[0, -28], [0.17, -28], [0.83, 0], [1, 0]] },
+  su35: { gearN: [[0, 95], [0.15, 95], [1, 0]], gearL: [[0, 92], [0.15, 92], [1, 0]], twist: 88 },
+  mig29: { gearN: [[0, -80], [0.15, -80], [1, 0]], gearL: [[0, 115], [0.15, 115], [1, 0]], gearR: [[0, -115], [0.15, -115], [1, 0]] },
   sr71: { gearN: [[0, 90], [0.2, 90], [0.75, 70], [1, 0]], gearL: [[0, 90], [0.2, 90], [0.8, 0], [1, 0]], gearR: [[0, -90], [0.2, -90], [0.8, 0], [1, 0]] },
   b2: { gearN: [[0, -98], [0.12, -98], [0.9, 0], [1, 0]], gearL: [[0, 84], [0.12, 84], [0.9, 0], [1, 0]], gearR: [[0, -84], [0.12, -84], [0.9, 0], [1, 0]] },
   airliner: { gearN: [[0, 105], [0.12, 105], [0.9, 0], [1, 0]], gearL: [[0, 82], [0.12, 82], [0.9, 0], [1, 0]], gearR: [[0, -82], [0.12, -82], [0.9, 0], [1, 0]], bg: [[0, -92], [0.12, -92], [0.9, 0], [1, 0]] },
 };
-const WR = { c172: [0.179, 0.179], f35: [0.254, 0.375], f16: [0.23, 0.303], f22: [0.289, 0.417], sr71: [0.335, 0.398], conc: [0.41, 0.61] };      // tyre sizes, nose and main
-const FLAP = { c172: 30, f35: 24, f16: 20, f22: 28, a388: 32, a359: 34, b77w: 30 }, SLAT = { f35: 16, f16: 20, a388: 16, a359: 18, b77w: 18 };
+const WR = { c172: [0.179, 0.179], f35: [0.254, 0.375], f16: [0.23, 0.303], f22: [0.289, 0.417], sr71: [0.335, 0.398], conc: [0.41, 0.61], mig29: [0.317, 0.439], su35: [0.321, 0.528] };      // tyre sizes, nose and main
+const FLAP = { c172: 30, f35: 24, f16: 20, f22: 28, mig29: 25, su35: 26, a388: 32, a359: 34, b77w: 30 }, SLAT = { mig29: 20, f35: 16, f16: 20, a388: 16, a359: 18, b77w: 18 };
 
 // ---------- things that slide, fold and bend ----------
 // Cylinders, rods, links and hoses are the same few shapes drawn many times, and put in place from where their two ends are right now.
@@ -230,7 +232,7 @@ function flexify(M, P) {
 export function makePlane(P, accent) {
   const group = new THREE.Group(); let nose = 0, simple = null, N = null, spin = 0, propA = 0, noz = 0, bay = 0, gearK = 1; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null, tub: [] };
   const bends = [], wing = { q: 0, v: 0, soft: 0, on: false }; let hung = [];
-  const sleeves = []; let slid = 0; let rigs = null, whl = null, n1 = 0; const uFlat = { value: -1e5 };      // height of the ground: rubber below it is pressed flat and pushed out to the sides
+  const sleeves = []; let slid = 0, shutD = 0; let rigs = null, whl = null, n1 = 0; const uFlat = { value: -1e5 };      // height of the ground: rubber below it is pressed flat and pushed out to the sides
   const old = () => { simple = buildPlane(P, accent); group.add(simple.group); };
   const ready = HAVE.has(P.id) ? loadModel(P.id).then(M => {
     if (simple) group.remove(simple.group); simple = null; N = nodes; cutRev(M, P.id); flexify(M, P);
@@ -294,7 +296,9 @@ export function makePlane(P, accent) {
     } else {
       const ft = P.kind === 'fighter', br = ft ? sp * 25 : 0, own = !!nodes.ailL, mix = ft && !own ? ail * 0.8 : 0; turn('flapL', fl + mix - br); turn('flapR', fl - mix - br); turn('ailL', ail + (ft ? 0 : fl * 0.25)); turn('ailR', -ail + (ft ? 0 : fl * 0.25));
       const sl = -(c.flap || 0) * (SLAT[P.id] || 0) - (ft ? clamp((c.alpha || 0) * 57 - 4, 0, 18) * 0.8 : 0); turn('slatL', sl); turn('slatR', sl);
-      const em = ft ? ail * 0.35 : 0; turn('elevL', el * 0.9 + em); turn('elevR', el * 0.9 - em); turn('rudL', rud - br); turn('rudR', rud + br); turn('rud', rud); turn('elev', el);
+      const em = ft ? ail * 0.35 : 0; turn('elevL', el * 0.9 + em); turn('elevR', el * 0.9 - em); if (nodes.brkU) { turn('brkU', -56 * sp); turn('brkB', 60 * sp); }
+      if (nodes.scrL) {      // the MiG shuts the doors in front of its engines while its weight is on the wheels, and breathes through slots on top
+        shutD += ((c.down && (c.run ?? 1) > 0.02 ? 1 : 0) - shutD) * (1 - Math.exp(-dt * 3.2)); for (const q of ['L', 'R']) { turn('scr' + q, -47 * (1 - shutD)); for (let i = 1; i < 6; i++) turn('lv' + q + i, (q === 'L' ? 60 : -60) * shutD); } } turn('rudL', rud - br); turn('rudR', rud + br); turn('rud', rud); turn('elev', el);
       if (nodes.flOL) {                                        // the 777: outer flap, the small one between them, fairings, spoilers
         const f = c.flap || 0;
         for (const q of ['L', 'R']) {

@@ -70,7 +70,7 @@ export function makeHands() {
 
 // ---------- fuel ----------
 // full: kilograms in its own tanks. dry and wet: kilograms an hour for each newton of push, without and with afterburner
-export const FUEL = { c172: { full: 144 }, b77w: { full: 145500, dry: 0.033 }, a388: { full: 254000, dry: 0.034 }, a359: { full: 111000, dry: 0.029 }, f16: { full: 3200, dry: 0.075, wet: 0.21 }, f22: { full: 8200, dry: 0.072, wet: 0.2 }, f35: { full: 8390, dry: 0.082, wet: 0.21 }, b2: { full: 75750, dry: 0.038 }, conc: { full: 95680, dry: 0.071, wet: 0.121 }, sr71: { full: 36700, dry: 0.082, wet: 0.194 } };
+export const FUEL = { c172: { full: 144 }, b77w: { full: 145500, dry: 0.033 }, a388: { full: 254000, dry: 0.034 }, a359: { full: 111000, dry: 0.029 }, f16: { full: 3200, dry: 0.075, wet: 0.21 }, f22: { full: 8200, dry: 0.072, wet: 0.2 }, f35: { full: 8390, dry: 0.082, wet: 0.21 }, mig29: { full: 3500, dry: 0.077, wet: 0.21 }, su35: { full: 9400, dry: 0.079, wet: 0.196 }, b2: { full: 75750, dry: 0.038 }, conc: { full: 95680, dry: 0.071, wet: 0.121 }, sr71: { full: 36700, dry: 0.082, wet: 0.194 } };
 // kilograms a second right now
 export function burn(P, s) {
   const F = FUEL[P.id], run = s.run ?? 1; if (run < 0.05) return 0; if (P.kind === 'prop') return (4 + 26 * s.thr) / 3600 * run;
