@@ -22,7 +22,7 @@ export async function openGPU(canvas, naga, opt = {}) {
   try { dev = await ad.requestDevice({ requiredFeatures: feats, requiredLimits: want }); } catch { dev = await ad.requestDevice(); }
   const ctx = canvas.getContext('webgpu'); if (!ctx) throw Error('the canvas gives no WebGPU');
   const cfmt = navigator.gpu.getPreferredCanvasFormat(); ctx.configure({ device: dev, format: cfmt, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-  return new GL(canvas, dev, ctx, cfmt, naga, opt);
+  const gl = new GL(canvas, dev, ctx, cfmt, naga, opt); gl.info = ad.info || {}; return gl;
 }
 
 class Program { constructor() { this.id = ids++; this.sh = []; this.ok = false; this.log = ''; this.pipes = new Map(); this.groups = new Map(); this.mods = new Map(); this.last = null; this.lastG = null; } }
@@ -34,18 +34,18 @@ class Fbo { constructor() { this.id = ids++; this.c = []; this.d = null; this.ke
 
 class GL {
   constructor(canvas, dev, ctx, cfmt, naga, opt) {
-    const lim = dev.limits; Object.defineProperty(this, 'canvas', { value: canvas }); this.dev = dev; this.q = dev.queue; this.ctx = ctx; this.cfmt = cfmt; this.naga = naga; this.opt = opt; this.isGPU = true; this.lost = false; this.errs = [];
-    dev.addEventListener('uncapturederror', e => { const m = e.error.message; if (this.errs.length < 60) this.errs.push(m); if (this.errs.length < 8) console.error('WebGPU: ' + m); });
+    const lim = dev.limits; Object.defineProperty(this, 'canvas', { value: canvas }); this.dev = dev; this.q = dev.queue; this.ctx = ctx; this.cfmt = cfmt; this.naga = naga; this.opt = opt; this.isGPU = true; this.lost = false; this.errs = []; this.count = 0; 
+    dev.addEventListener('uncapturederror', e => this.note(e.error.message));
     dev.lost.then(i => { this.lost = true; this.lostWhy = i.message; if (i.reason !== 'destroyed') { console.error('WebGPU lost: ' + i.message); canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true })); } });
     this.max2 = lim.maxTextureDimension2D; this.align = Math.max(32, lim.minUniformBufferOffsetAlignment || 256);
     // uniforms go into one long buffer, written once a frame
     this.RING = 1 << 22; this.ring = new Float32Array(this.RING / 4); this.ringAt = 0; this.ringG = dev.createBuffer({ size: this.RING, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); this.g0L = new Map(); this.g0 = new Map();
     this.zero = dev.createBuffer({ size: 64, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); this.q.writeBuffer(this.zero, 0, new Float32Array([0, 0, 0, 1]));
-    this.busy = 0; this.sentAt = 0; this.batch = 1; this.pre = []; this.todo = []; this.pass = null; this.bin = []; this.recs = []; this.recN = 0; this.sched = false; this.samplers = new Map(); this.layouts = new Map(); this.interns = new Map(); this.stat = { flush: 0, mid: 0, pass: 0, draws: 0, pipes: 0, pipeMs: 0, wgslMs: 0, blocks: 0, bytes: 0 };
+    this.busy = 0; this.sentN = 0; this.doneN = 0; this.sentAt = 0; this.batch = 1; this.pre = []; this.todo = []; this.pass = null; this.bin = []; this.recs = []; this.recN = 0; this.sched = false; this.samplers = new Map(); this.layouts = new Map(); this.interns = new Map(); this.stat = { flush: 0, mid: 0, pass: 0, draws: 0, pipes: 0, pipeMs: 0, wgslMs: 0, blocks: 0, bytes: 0 };
     this.units = Array.from({ length: 32 }, () => ({ [T2D]: null, [TCUBE]: null, [TARR]: null, [T3D]: null })); this.au = 0; this.vao0 = new Vao(); this.vao = this.vao0; this.ab = null; this.rb = null; this.fbD = null; this.fbR = null; this.fb0 = new Fbo(); this.prog = null;
     this.vp = [0, 0, canvas.width, canvas.height]; this.dr = [0, 1]; this.sc = [0, 0, canvas.width, canvas.height]; this.scOn = false; this.vpO = null; this.scO = null; this.cc = [0, 0, 0, 0]; this.cd = 1;
     this.S = { bl: false, er: 0x8006, ea: 0x8006, sr: 1, dr: 0, sa: 1, da: 0, dt: false, dm: true, df: 0x201, cu: false, cf: 0x405, ff: 0x901, cm: 15, po: false, pf: 0, pu: 0, a2c: false }; this.sId = 0; this.sObj = null; this.sDirty = true; this.sMap = new Map();
-    this.flipY = false; this.premul = false; this.alignU = 4; this.black = {}; this.canvasPass = 0; this.V = new Float32Array(4);
+    this.flipY = false; this.premul = false; this.alignU = 4; this.black = {}; this.canvasPass = 0; this.mods = new Map(); this.g1L = new Map(); this.ready = new Map(); this.dead = new WeakSet(); this.late = []; this.newWords = new Set(); this.uses = globalThis.__gpuUses; this.V = new Float32Array(4);
     this.fullV = dev.createShaderModule({ code: `struct O { @builtin(position) p: vec4f, @location(0) u: vec2f }
 @vertex fn v(@builtin(vertex_index) i: u32) -> O { var o: O; let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); o.p = vec4f(q * 2.0 - 1.0, 0.0, 1.0); o.u = vec2f(q.x, 1.0 - q.y); return o; }
 @group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var s: sampler;
@@ -57,7 +57,7 @@ class GL {
   get drawingBufferWidth() { return this.canvas.width; } get drawingBufferHeight() { return this.canvas.height; } get drawingBufferColorSpace() { return 'srgb'; } set drawingBufferColorSpace(v) {} get unpackColorSpace() { return 'srgb'; } set unpackColorSpace(v) {}
   getContextAttributes() { return { alpha: true, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false }; }
   // is the graphics chip still working on the last two pictures? Then there is no point in handing it another one
-  full() { return this.busy > 1 && performance.now() - this.sentAt < 1500; }
+  full() { return this.busy > 1 && performance.now() - this.sentAt < 400; }
   isContextLost() { return this.lost; } getError() { return 0; } getSupportedExtensions() { return []; }
   getExtension(n) { if (n === 'EXT_texture_filter_anisotropic') return { TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF }; if (n === 'EXT_color_buffer_float' || n === 'EXT_color_buffer_half_float' || n === 'OES_texture_float_linear') return {}; return null; }
   getShaderPrecisionFormat() { return { rangeMin: 127, rangeMax: 127, precision: 23 }; }
@@ -67,13 +67,14 @@ class GL {
   // ---- buffers
   createBuffer() { return new Buf(); }
   // a buffer that a mesh still points at stays alive after it is deleted, as in WebGL: meshes may share it
-  deleteBuffer(b) { if (b) { b.dead = true; this.free(b); } } free(b) { if (b && b.dead && b.refs <= 0 && b.gpu) { this.bin.push(b.gpu); b.gpu = null; } }
+  deleteBuffer(b) { if (b) { b.dead = true; this.free(b); } } free(b) { if (b && b.dead && b.refs <= 0 && b.gpu) { this.scrap(b.gpu, b.used); b.gpu = null; } }
+  scrap(g, used) { if (used === this.batch) this.bin.push(g); else g.destroy(); }      // what earlier frames still need of it stays until they are drawn
   swap(o, n) { if (o === n) return n; if (n) n.refs++; if (o) { o.refs--; this.free(o); } return n; }
   bindBuffer(t, b) { if (t === 0x8893) this.vao.eb = this.swap(this.vao.eb, b); else if (t === 0x8892) this.ab = b; else this.other = b; }
   buf(t) { return t === 0x8893 ? this.vao.eb : t === 0x8892 ? this.ab : this.other; }
   bufferData(t, d) {
     const b = this.buf(t), n = typeof d === 'number' ? d : d.byteLength, size = Math.max(4, (n + 3) & ~3); if (!b) return;
-    if (b.gpu && (b.gpu.size !== size || b.used === this.batch)) { this.bin.push(b.gpu); b.gpu = null; } b.size = n; b.ver = (b.ver || 0) + 1;
+    if (b.gpu && (b.gpu.size !== size || b.used === this.batch)) { this.scrap(b.gpu, b.used); b.gpu = null; } b.size = n; b.ver = (b.ver || 0) + 1;
     if (!b.gpu) { b.id = ids++; b.gpu = this.dev.createBuffer({ size, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC }); b.used = 0; }
     if (typeof d !== 'number') this.put(b.gpu, 0, d, d.byteOffset, n);
   }
@@ -106,12 +107,13 @@ class GL {
   // ---- textures
   createTexture() { return new Tex(); }
   deleteTexture(t) { if (!t) return; for (const u of this.units) for (const k of [T2D, TCUBE, TARR, T3D]) if (u[k] === t) u[k] = null; this.drop(t); }
-  drop(t) { if (t.gpu) this.bin.push(t.gpu); t.gpu = null; t.views.clear(); t.rv.clear(); for (const [m, k] of t.in) m.delete(k); t.in.clear(); t.id = ids++; }
+  drop(t) { if (t.gpu) this.scrap(t.gpu, t.used); t.gpu = null; t.views.clear(); t.rv.clear(); for (const [m, k] of t.in) m.delete(k); t.in.clear(); t.id = ids++; }
   activeTexture(u) { this.au = u - 0x84C0; } bindTexture(t, x) { this.units[this.au][t] = x; if (x) x.target = t; }
   cur(t) { return this.units[this.au][t >= 0x8515 && t <= 0x851A ? TCUBE : t]; }
   texParameteri(t, k, v) { const x = this.cur(t); if (!x) return; switch (k) { case 0x2800: x.mag = v; break; case 0x2801: x.min = v; break; case 0x2802: x.ws = v; break; case 0x2803: x.wt = v; break; case 0x8072: x.wr = v; break; case 0x84FE: x.an = v; break; case 0x884C: x.cmp = v; break; } x.smp = null; } texParameterf(t, k, v) { this.texParameteri(t, k, v); }
   pixelStorei(k, v) { if (k === 0x9240) this.flipY = !!v; else if (k === 0x9241) this.premul = !!v; else if (k === 0x0CF5) this.alignU = v; }
   make(x, target, levels, ifmt, w, h, d) {
+    if (FMT[ifmt] && FMT[ifmt][3]) ifmt = 0x822E;
     if (x.gpu) { if (x.gpu.width === w && x.gpu.height === h && x.gpu.depthOrArrayLayers === d && x.f === FMT[ifmt] && x.levels >= levels) return; this.drop(x); }
     const f = FMT[ifmt]; if (!f) throw Error('texture format 0x' + ifmt.toString(16)); x.f = f; x.w = w; x.h = h; x.d = d; x.levels = levels; x.target = target; const three = target === T3D;
     x.gpu = this.dev.createTexture({ size: [w, h, d], format: f[0], mipLevelCount: levels, dimension: three ? '3d' : '2d', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | (three || f[0] === 'rgb9e5ufloat' ? 0 : GPUTextureUsage.RENDER_ATTACHMENT) }); x.used = 0; x.smp = null; x.gone = !!f[3];      // WebGL starts a fresh depth sheet at "far away", WebGPU at "touching the eye"
@@ -169,10 +171,34 @@ class GL {
   uniformMatrix4fv(l, tr, v) { if (!l) return; const F = l.p.F, o = l.off, n = Math.min(v.length, l.u.size * 16); if (n === 16) for (let i = 0; i < 16; i++) F[o + i] = v[i]; else for (let i = 0; i < n; i++) F[o + i] = v[i]; l.p.dirty = true; }
   uniformMatrix3fv(l, tr, v) { if (!l) return; const F = l.p.F, n = Math.min(v.length / 9 | 0, l.u.size); for (let m = 0; m < n; m++) for (let c = 0; c < 3; c++) { const o = l.off + m * 12 + c * 4, s = m * 9 + c * 3; F[o] = v[s]; F[o + 1] = v[s + 1]; F[o + 2] = v[s + 2]; } l.p.dirty = true; }
   uniformMatrix2fv(l, tr, v) { if (!l) return; const F = l.p.F, o = l.off; F[o] = v[0]; F[o + 1] = v[1]; F[o + 4] = v[2]; F[o + 5] = v[3]; l.p.dirty = true; }
-  module(p, ints, points) {
-    const k = (ints ? JSON.stringify(ints) : '') + (points ? 'P' : ''); let m = p.mods.get(k); if (m) return m; const t = performance.now(), c = p.c, tr = (src, st) => { const key = st[0] + hash(src); let w = this.opt.cache && this.opt.cache.get(key); if (!w) { try { w = this.naga(src, st); } catch (e) { const s = String(e.formatted || e.message || e); this.errs.push(p.name + ' ' + st + ': ' + s); console.error('shader ' + p.name + ' ' + s.slice(0, 500)); throw e; } if (this.opt.cache) this.opt.cache.set(key, w); } return this.dev.createShaderModule({ label: p.name + ' ' + st, code: 'diagnostic(off, derivative_uniformity);\n' + w }); };
-    m = { v: tr(c.vert({ ints, points }), 'vertex'), f: tr(c.frag({ points }), 'fragment') }; p.mods.set(k, m); this.stat.wgslMs += performance.now() - t; return m;
+  // a shader in the language of WebGPU: from the store, or translated now. Gives its key
+  words(src, st, name) {
+    const key = st[0] + hash(src), C = this.opt.cache; if (C.has(key)) return key; let w; try { w = this.naga(src, st); } catch (e) { const t = String(e.formatted || e.message || e); this.note(name + ' ' + st + ': ' + t); throw e; }
+    // the same point must land on the same spot in every pass, or the edges of things flicker
+    if (st === 'vertex') w = w.replace(/@builtin\(position\)/g, '@invariant @builtin(position)'); C.set(key, w); this.newWords.add(key); return key;
   }
+  mod(key, name) { let m = this.mods.get(key); if (!m) this.mods.set(key, m = this.dev.createShaderModule({ label: name, code: 'diagnostic(off, derivative_uniformity);\n' + this.opt.cache.get(key) })); return m; }
+  module(p, ints, points) {
+    const k = (ints ? JSON.stringify(ints) : '') + (points ? 'P' : ''); let m = p.mods.get(k); if (m) return m; const t = performance.now(), c = p.c;
+    m = { v: this.words(c.vert({ ints, points }), 'vertex', p.name), f: this.words(c.frag({ points }), 'fragment', p.name) }; p.mods.set(k, m); this.stat.wgslMs += performance.now() - t; return m;
+  }
+  // which pictures a program looks at, as a layout. The same kinds always give the same object
+  lay1(kinds) { let l = this.g1L.get(kinds); if (!l) this.g1L.set(kinds, l = this.dev.createBindGroupLayout({ entries: kinds.split(' ').flatMap((q, i) => { const [f, vis, dim] = q.split(':'); return [{ binding: i * 2, visibility: +vis, texture: { sampleType: f === 'f' ? 'float' : 'unfilterable-float', viewDimension: dim } }, { binding: i * 2 + 1, visibility: +vis, sampler: { type: f === 'f' ? 'filtering' : 'non-filtering' } }]; }) })); return l; }
+  // A recipe holds all a pipeline is made of, in plain words. It can be kept, sent along with the game and used again next time
+  cook(R, later) {
+    const G = [this.lay0(R.u)]; if (R.k) G.push(this.lay1(R.k)); const d = { label: R.n, layout: this.dev.createPipelineLayout({ bindGroupLayouts: G }), vertex: { module: this.mod(R.v, R.n), entryPoint: 'main', buffers: R.b }, fragment: { module: this.mod(R.f, R.n), entryPoint: 'main', targets: R.c.map(t => ({ ...t, format: t.format === 'canvas' ? this.cfmt : t.format })) }, primitive: R.p, depthStencil: R.d || undefined, multisample: R.m };
+    return later ? this.dev.createRenderPipelineAsync(d) : this.dev.createRenderPipeline(d);
+  }
+  // builds the pipelines of a list in the background. If something in the store is wrong, that one is forgotten and made afresh when it is needed. Each one that is ready is found by draw() later on
+  async warm(list, wide = 6, step) {
+    let at = 0, ok = 0; const one = async () => { while (at < list.length && !this.lost) { const s = list[at++]; if (this.ready.has(s)) { ok++; continue; } let R; try { R = JSON.parse(s); if (!this.opt.cache.has(R.v) || !this.opt.cache.has(R.f)) continue; this.dev.pushErrorScope('validation'); const P0 = this.cook(R, true), no = this.dev.popErrorScope(); const P = await P0; if (await no) throw Error('shader'); if (!this.ready.has(s)) this.ready.set(s, P); ok++; } catch (e) { this.cold = (this.cold || 0) + 1; this.coldWhy = (R && R.n || '?') + ': ' + (e.message || e); if (R) for (const k of [R.v, R.f]) { this.opt.cache.delete(k); this.mods.delete(k); } } if (step) step(ok, list.length); if (wide === 1) await new Promise(r => setTimeout(r, 60)); } };
+    await Promise.all(Array.from({ length: wide }, one)); return ok;
+  }
+  // built on the spot: the browser says a moment later whether it was good. A bad one is never used again, so it cannot spoil a whole picture
+  now(R, s) {
+    const D = this.dev; D.pushErrorScope('internal'); D.pushErrorScope('validation'); const P = this.cook(R), bad = e => { if (e) { this.dead.add(P); this.note(R.n + ': ' + e.message); } }; D.popErrorScope().then(bad, () => {}); D.popErrorScope().then(bad, () => {}); this.ready.set(s, P); this.late.push(s); return P;
+  }
+  note(m) { this.count = (this.count || 0) + 1; if (this.errs.length < 60) this.errs.push(m); if (this.errs.length < 8) console.error('WebGPU: ' + m); if (this.onNote) this.onNote(m); }
   // ---- where to draw
   createFramebuffer() { return new Fbo(); } deleteFramebuffer(f) { if (this.fbD === f) this.bindFramebuffer(0x8D40, null); } createRenderbuffer() { const t = new Tex(); t.rb = true; return t; } deleteRenderbuffer(t) { if (t) this.drop(t); } bindRenderbuffer(t, r) { this.rb = r; }
   bindFramebuffer(t, f) { if (t !== 0x8CA8 && this.fbD !== f) { this.fbD = f; this.endPass(); this.vpO = this.scO = null; } if (t !== 0x8CA9) this.fbR = f; }
@@ -187,7 +213,7 @@ class GL {
     const c0 = f.c[0], x0 = c0 && c0.x || f.d && f.d.x, k = (c0 ? c0.x.id : 0) + ',' + (c0 ? c0.l : 0) + ',' + (f.d ? f.d.x.id : 0) + ',' + (x0 ? x0.w + 'x' + x0.h : ''); if (f.key === k) return f.T; f.key = k; const c = f.c.filter(Boolean).map(a => a.x.f[0]), d = f.d ? f.d.x.f[0] : null, ms = x0.ms || 1, l = c0 ? c0.l : 0; return f.T = { c, d, ms, w: Math.max(1, x0.w >> l), h: Math.max(1, x0.h >> l), id: this.intern('T' + c + '|' + d + '|' + ms) };
   }
   intern(k) { let v = this.interns.get(k); if (!v) this.interns.set(k, v = ids++); return v; }
-  begin() { if (this.pass) return this.pass; const f = this.fbD, T = this.target(f), p = this.pass = { tag: this.tag, f, T, c: f ? f.c.filter(Boolean) : null, d: f ? f.d : null, from: this.recN, to: 0, clr: null, clrD: null, keepC: true, keepD: true, res: null, pass: 1 }; if (f) this.hold(p); this.todo.push(p); this.soon(); return p; }
+  begin() { if (this.pass) return this.pass; const f = this.fbD, T = this.target(f), p = this.pass = { tag: this.tag, f, T, c: f ? f.c.filter(Boolean) : null, d: f ? f.d : null, from: this.recN, to: 0, clr: null, clrD: null, keepC: true, keepD: true, res: null, pass: 1 }; if (f) this.hold(p); this.vpO = this.scO = null; this.todo.push(p); this.soon(); return p; }
   hold(p) { p.cv = p.c.map(a => { a.x.used = this.batch; return this.rview(a.x, a.l, a.z); }); if (p.d) { p.d.x.used = this.batch; p.dv = this.rview(p.d.x, p.d.l, p.d.z); } }      // the sheet itself may be thrown away before the frame is sent off
   endPass() { const p = this.pass; if (p) { p.to = this.recN; this.pass = null; } }
   viewport(x, y, w, h) { this.vp = [x, y, w, h]; this.vpO = null; } depthRange(a, b) { this.dr = [a, b]; this.vpO = null; } scissor(x, y, w, h) { this.sc = [x, y, w, h]; this.scO = null; }
@@ -216,8 +242,8 @@ class GL {
     const c = p.c.tex, n = c.length, gt = p.gt, gs = p.gs; let same = p.lastG !== null;
     for (let i = 0; i < n; i++) { const t = c[i]; let x = this.units[p.unit[i]][t.dim === '2d' ? T2D : t.dim === 'cube' ? TCUBE : t.dim === '3d' ? T3D : TARR]; if (!x || !x.gpu) x = this.blank(t.dim); const s = x.smp || this.sampler(x); x.used = this.batch; if (gt[i] !== x.id) { gt[i] = x.id; same = false; } if (gs[i] !== s.key) { gs[i] = s.key; same = false; } }
     if (same) return p.lastG; const k = gt.join() + '|' + gs.join(); let g = p.groups.get(k); if (g) return p.lastG = g;
-    const E = [], LE = []; let kind = ''; const xs = []; c.forEach((t, i) => { const T = t.dim === '2d' ? T2D : t.dim === 'cube' ? TCUBE : t.dim === '3d' ? T3D : TARR; let x = this.units[p.unit[i]][T]; if (!x || !x.gpu) x = this.blank(t.dim); xs.push(x); const f = x.f[2] ? 'float' : 'unfilterable-float', vis = (t.v ? U.V : 0) | (t.f ? U.F : 0); kind += f[0]; LE.push({ binding: i * 2, visibility: vis, texture: { sampleType: f, viewDimension: t.dim } }, { binding: i * 2 + 1, visibility: vis, sampler: { type: x.f[2] ? 'filtering' : 'non-filtering' } }); E.push({ binding: i * 2, resource: this.view(x, t.dim) }, { binding: i * 2 + 1, resource: this.sampler(x) }); });
-    p.lays = p.lays || new Map(); let lay = p.lays.get(kind); if (!lay) p.lays.set(kind, lay = { id: this.intern('K' + p.id + kind), l: this.dev.createBindGroupLayout({ entries: LE }) }); g = { g: this.dev.createBindGroup({ layout: lay.l, entries: E }), lay }; p.groups.set(k, g); for (const x of xs) x.in.add([p.groups, k]); return p.lastG = g;
+    const E = [], kinds = [], xs = []; c.forEach((t, i) => { const T = t.dim === '2d' ? T2D : t.dim === 'cube' ? TCUBE : t.dim === '3d' ? T3D : TARR; let x = this.units[p.unit[i]][T]; if (!x || !x.gpu) x = this.blank(t.dim); xs.push(x); const f = x.f[2] ? 'float' : 'unfilterable-float', vis = (t.v ? U.V : 0) | (t.f ? U.F : 0); kinds.push(f[0] + ':' + vis + ':' + t.dim); E.push({ binding: i * 2, resource: this.view(x, t.dim) }, { binding: i * 2 + 1, resource: this.sampler(x) }); });
+    const kind = kinds.join(' '); p.lays = p.lays || new Map(); let lay = p.lays.get(kind); if (!lay) p.lays.set(kind, lay = { id: this.intern('K' + kind), kind, l: this.lay1(kind) }); g = { g: this.dev.createBindGroup({ layout: lay.l, entries: E }), lay }; p.groups.set(k, g); for (const x of xs) x.in.add([p.groups, k]); return p.lastG = g;
   }
   blank(dim) { let b = this.black[dim]; if (!b) { b = this.black[dim] = new Tex(); const d = dim === 'cube' ? 6 : 1; b.f = FMT[0x8058]; b.w = b.h = 1; b.d = d; b.gpu = this.dev.createTexture({ size: [1, 1, d], format: 'rgba8unorm', dimension: dim === '3d' ? '3d' : '2d', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST }); this.q.writeTexture({ texture: b.gpu }, new Uint8Array(4 * d).fill(0).map((v, i) => i % 4 === 3 ? 255 : 0), { bytesPerRow: 4, rowsPerImage: 1 }, [1, 1, d]); } return b; }
   pipeline(p, lay, st, T, mode, tg) {
@@ -226,13 +252,12 @@ class GL {
     if (!P) {
       const t0 = performance.now(), points = mode === 0, m = this.module(p, lay.ints, points), line = mode === 1 || mode === 3, flip = !T.canvas, S = st; let vb = lay.desc; if (points) vb = vb.map(b => ({ ...b, stepMode: 'instance' })); const ccw = S.ff === 0x901;
       const blend = S.bl ? { color: { operation: BE[S.er], srcFactor: BF[S.sr], dstFactor: BF[S.dr] }, alpha: { operation: BE[S.ea], srcFactor: BF[S.sa] , dstFactor: BF[S.da] } } : undefined; if (blend) for (const b of [blend.color, blend.alpha]) if (b.operation === 'min' || b.operation === 'max') b.srcFactor = b.dstFactor = 'one';
-      const off = T.c.length && T.c[0].startsWith('r32') || T.c.length && T.c[0].endsWith('32float');
-      P = this.dev.createRenderPipeline({
-        label: p.name, layout: this.dev.createPipelineLayout({ bindGroupLayouts: tg ? [this.lay0(p.c.bytes), tg.lay.l] : [this.lay0(p.c.bytes)] }), vertex: { module: m.v, entryPoint: 'main', buffers: vb },
-        fragment: { module: m.f, entryPoint: 'main', targets: T.c.map((f, i) => ({ format: f, writeMask: i < p.c.outs ? S.cm : 0, blend: off ? undefined : blend })) },
-        primitive: { topology: TOPO[mode], cullMode: S.cu && !points && !line ? (S.cf === 0x404 ? 'front' : 'back') : 'none', frontFace: (T !== this.fb0.T) === ccw ? 'cw' : 'ccw', stripIndexFormat: undefined },
-        depthStencil: T.d ? { format: T.d, depthWriteEnabled: S.dt && S.dm, depthCompare: S.dt ? CF[S.df] : 'always', depthBias: S.po && !line && !points ? Math.round(S.pu) : 0, depthBiasSlopeScale: S.po && !line && !points ? S.pf : 0 } : undefined,
-        multisample: { count: T.ms, alphaToCoverageEnabled: S.a2c && T.ms > 1 } });
+      const off = T.c.length && T.c[0].startsWith('r32') || T.c.length && T.c[0].endsWith('32float'), can = T === this.fb0.T;
+      const R = { n: p.name, v: m.v, f: m.f, u: p.c.bytes, k: tg ? tg.lay.kind : '', b: vb, c: T.c.map((f, i) => ({ format: can ? 'canvas' : f, writeMask: i < p.c.outs ? S.cm : 0, ...(off || !blend ? {} : { blend }) })),
+        p: { topology: TOPO[mode], cullMode: S.cu && !points && !line ? (S.cf === 0x404 ? 'front' : 'back') : 'none', frontFace: !can === ccw ? 'cw' : 'ccw' },
+        d: T.d ? { format: T.d, depthWriteEnabled: S.dt && S.dm, depthCompare: S.dt ? CF[S.df] : 'always', depthBias: S.po && !line && !points ? Math.round(S.pu) : 0, depthBiasSlopeScale: S.po && !line && !points ? S.pf : 0 } : 0,
+        m: { count: T.ms, alphaToCoverageEnabled: S.a2c && T.ms > 1 } }, text = JSON.stringify(R);
+      P = this.ready.get(text); if (P) this.stat.warm = (this.stat.warm || 0) + 1; else P = this.now(R, text); if (this.uses) this.uses(text, this.opt.cache);
       p.pipes.set(k, P); this.stat.pipes++; this.stat.pipeMs += performance.now() - t0;
     }
     p.last = { l: lay.id, s: st.id, T: T.id, m: mode, g: tg ? tg.lay.id : 0, P }; return P;
@@ -240,7 +265,8 @@ class GL {
   drawArrays(m, first, n) { this.draw(m, first, n, 0, 0, 1); } drawArraysInstanced(m, first, n, i) { this.draw(m, first, n, 0, 0, i); } drawElements(m, n, t, o) { this.draw(m, 0, n, t, o, 1); } drawElementsInstanced(m, n, t, o, i) { this.draw(m, 0, n, t, o, i); } drawRangeElements(m, a, b, n, t, o) { this.draw(m, 0, n, t, o, 1); }
   draw(mode, first, n, it, io, inst) {
     const p = this.prog; if (n <= 0 || inst <= 0 || !p || !p.ok || p.bad) return; let q = this.begin(); const T = q.T, cv = !q.f; let lay, tg, P;
-    try { lay = this.layout(p); tg = p.c.tex.length ? this.textures(p) : null; P = this.pipeline(p, lay, this.sDirty ? this.state() : this.sObj, T, mode, tg); } catch (e) { p.bad = true; console.error('WebGPU ' + p.name + ': ' + (e.message || e)); this.errs.push(p.name + ': ' + (e.message || e)); return; }
+    if (this.ringAt + p.span > this.RING) { this.flush(true); q = this.begin(); }
+    try { lay = this.layout(p); tg = p.c.tex.length ? this.textures(p) : null; P = this.pipeline(p, lay, this.sDirty ? this.state() : this.sObj, T, mode, tg); } catch (e) { p.bad = true; this.note(p.name + ': ' + (e.message || e)); return; }
     // the first four numbers of the block: which way up, how high, and the size of a dot
     const F = p.F, fx = cv ? -1 : 1, vw = 1 / this.vp[2], vh = 1 / this.vp[3]; if (F[0] !== fx || F[1] !== T.h || Math.abs(F[2] - vw) > 1e-9 || Math.abs(F[3] - vh) > 1e-9) { F[0] = fx; F[1] = T.h; F[2] = vw; F[3] = vh; p.dirty = true; }
     if (p.dirty || p.ub !== this.batch) { const o = this.room(p.c.bytes); this.ring.set(F, o / 4); p.uoff = o; p.ub = this.batch; p.dirty = false; this.stat.blocks++; this.stat.bytes += p.c.bytes; }
@@ -277,20 +303,20 @@ class GL {
     this.pre = []; this.todo = []; this.bin = []; this.recN = 0; this.ringAt = 0; this.batch++; if (used) this.q.writeBuffer(this.ringG, 0, this.ring, 0, used / 4);
     if (pre.length) { const e = this.dev.createCommandEncoder(); for (const j of pre) this.mips(e, j.mip); cmds.push(e.finish()); }
     if (L.length) { if (this.clock) this.clock.i = 0; const e = this.dev.createCommandEncoder(); for (let i = 0; i < L.length; i++) { const j = L[i]; if (j.pass) this.encode(e, j, L, i, mid); else if (j.mip) this.mips(e, j.mip); else if (j.copy) e.copyTextureToTexture({ texture: j.copy }, { texture: j.to }, j.s); else if (j.dep) this.depth(e, j); } const c = this.clock, tm = c && c.i && !c.wait ? c : null; if (tm) { e.resolveQuerySet(c.set, 0, c.i * 2, c.a, 0); e.copyBufferToBuffer(c.a, 0, c.b, 0, c.i * 16); c.wait = true; } cmds.push(e.finish()); if (tm) queueMicrotask(() => this.readClock(c.i, c.tags.slice(0, c.i))); }
-    this.q.submit(cmds); for (const b of bin) b.destroy(); if (!mid) { if (this.canvasPass) { this.busy++; this.sentAt = performance.now(); const done = () => { this.busy = Math.max(0, this.busy - 1); }; this.q.onSubmittedWorkDone().then(done, done); } this.canvasPass = 0; }
+    this.q.submit(cmds); for (const b of bin) b.destroy(); if (!mid) { if (this.canvasPass) { const n = ++this.sentN; this.busy = n - this.doneN; this.sentAt = performance.now(); const done = () => { this.doneN = Math.max(this.doneN, n); this.busy = this.sentN - this.doneN; }; this.q.onSubmittedWorkDone().then(done, done); } this.canvasPass = 0; }
   }
   encode(e, p, L, i, mid) {
     const n = p.to - p.from; if (!n && !p.clr && p.clrD === null && !p.res) return; this.stat.pass++; let cv, depth, color;
-    if (!p.f) { cv = this.ctx.getCurrentTexture().createView(); color = [{ view: cv, loadOp: p.clr || !this.canvasPass++ ? 'clear' : 'load', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 1 }, storeOp: 'store' }]; }
+    if (!p.f) { cv = this.ctx.getCurrentTexture().createView(); const first = !this.canvasPass++; color = [{ view: cv, loadOp: p.clr || first ? 'clear' : 'load', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 1 }, storeOp: 'store' }]; }
     else {
       // is what was drawn needed again? A later pass on the same sheet that does not wipe it first needs it
       let keepD = p.keepD, seen = false; if (p.d && p.d.x.rb) { for (let k = i + 1; k < L.length; k++) { const q = L[k]; if (q.dep === p.d.x) { seen = keepD = true; break; } if (q.pass && q.d && q.d.x === p.d.x) { seen = true; if (q.clrD !== null) keepD = false; break; } } if (!seen && !mid) keepD = false; }
-      color = p.c.map((a, k) => ({ view: p.cv[k], loadOp: p.clr ? 'clear' : a.x.gone ? 'clear' : 'load', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 0 }, storeOp: p.keepC ? 'store' : 'discard', resolveTarget: p.res && !k ? p.res : undefined })); for (const a of p.c) a.x.gone = !p.keepC;
-      if (p.d) { depth = { view: p.dv, depthLoadOp: p.clrD !== null ? 'clear' : p.d.x.gone ? 'clear' : 'load', depthClearValue: p.clrD !== null ? p.clrD : 1, depthStoreOp: keepD ? 'store' : 'discard' }; p.d.x.gone = !keepD; }
+      color = p.c.map((a, k) => { const on = !p.clr && !a.x.gone; return { view: p.cv[k], loadOp: on ? 'load' : 'clear', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 0 }, storeOp: p.keepC || on ? 'store' : 'discard', resolveTarget: p.res && !k ? p.res : undefined }; }); for (const a of p.c) a.x.gone = !p.keepC;
+      if (p.d) { const on = p.clrD === null && !p.d.x.gone; depth = { view: p.dv, depthLoadOp: on ? 'load' : 'clear', depthClearValue: p.clrD !== null ? p.clrD : 1, depthStoreOp: keepD || on ? 'store' : 'discard' }; p.d.x.gone = !keepD; }
     }
     const r = e.beginRenderPass({ colorAttachments: color, depthStencilAttachment: depth, timestampWrites: this.clock ? this.stamp(p.tag) : undefined }); let P = null, g0 = null, uo = -1, g1 = null, ib = null, ibf = '', vp = null, sc = null; const vb = [], vo = [], off = this.off || (this.off = new Uint32Array(1));
     for (let k = p.from; k < p.to; k++) {
-      const c = this.recs[k]; if (!c.sc[2] || !c.sc[3]) continue; if (c.P !== P) r.setPipeline(P = c.P); if (c.g0 !== g0 || c.uo !== uo) { off[0] = uo = c.uo; r.setBindGroup(0, g0 = c.g0, off, 0, 1); } if (c.g1 && c.g1 !== g1) r.setBindGroup(1, g1 = c.g1);
+      const c = this.recs[k]; if (!c.sc[2] || !c.sc[3] || this.dead.has(c.P)) continue; if (c.P !== P) r.setPipeline(P = c.P); if (c.g0 !== g0 || c.uo !== uo) { off[0] = uo = c.uo; r.setBindGroup(0, g0 = c.g0, off, 0, 1); } if (c.g1 && c.g1 !== g1) r.setBindGroup(1, g1 = c.g1);
       for (let j = 0; j < c.nv; j++) if (vb[j] !== c.vb[j] || vo[j] !== c.vo[j]) r.setVertexBuffer(j, vb[j] = c.vb[j], vo[j] = c.vo[j]);
       if (c.vp !== vp) { vp = c.vp; r.setViewport(vp[0], vp[1], vp[2], vp[3], vp[4], vp[5]); } if (c.sc !== sc) { sc = c.sc; r.setScissorRect(sc[0], sc[1], sc[2], sc[3]); }
       if (c.ib) { if (c.ib !== ib || c.ibf !== ibf) r.setIndexBuffer(ib = c.ib, ibf = c.ibf); r.drawIndexed(c.n, c.inst, c.first, 0, c.fi); } else r.draw(c.n, c.inst, c.first, c.fi);
@@ -306,8 +332,8 @@ class GL {
     for (let z = 0; z < x.d; z++) for (let l = 1; l < x.levels; l++) { const g = this.dev.createBindGroup({ layout: P.getBindGroupLayout(0), entries: [{ binding: 0, resource: this.rview(x, l - 1, z) }, { binding: 1, resource: this.lin }] }), r = e.beginRenderPass({ colorAttachments: [{ view: this.rview(x, l, z), loadOp: 'clear', storeOp: 'store' }] }); r.setPipeline(P); r.setBindGroup(0, g); r.draw(3); r.end(); }
   }
   depth(e, j) {      // depth of a picture with several samples a dot: the first sample is taken
-    const k = j.f; let P = this.depP.get(k); if (!P) { const m = this.dev.createShaderModule({ code: `@group(0) @binding(0) var t: texture_depth_multisampled_2d; @vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0); } @fragment fn f(@builtin(position) p: vec4f) -> @builtin(frag_depth) f32 { return textureLoad(t, vec2i(p.xy), 0); }` }); this.depP.set(k, P = this.dev.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'v' }, fragment: { module: m, entryPoint: 'f', targets: [] }, depthStencil: { format: k, depthWriteEnabled: true, depthCompare: 'always' } })); }
-    const g = this.dev.createBindGroup({ layout: P.getBindGroupLayout(0), entries: [{ binding: 0, resource: j.from }] }), r = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: j.to, depthLoadOp: 'clear', depthClearValue: 1, depthStoreOp: 'store' } }); r.setPipeline(P); r.setBindGroup(0, g); r.draw(3); r.end();
+    const k = j.f; let P = this.depP.get(k); if (!P) { const m = this.dev.createShaderModule({ code: `@group(0) @binding(0) var t: texture_depth_multisampled_2d; @vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0); } @fragment fn f(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(textureLoad(t, vec2i(p.xy), 0), 0.0, 0.0, 1.0); }` }); this.depP.set(k, P = this.dev.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'v' }, fragment: { module: m, entryPoint: 'f', targets: [{ format: k }] } })); }
+    const g = this.dev.createBindGroup({ layout: P.getBindGroupLayout(0), entries: [{ binding: 0, resource: j.from }] }), r = e.beginRenderPass({ colorAttachments: [{ view: j.to, loadOp: 'clear', clearValue: { r: 1, g: 0, b: 0, a: 1 }, storeOp: 'store' }] }); r.setPipeline(P); r.setBindGroup(0, g); r.draw(3); r.end();
   }
 }
 const W = globalThis.WebGL2RenderingContext; if (W) Object.setPrototypeOf(GL.prototype, W.prototype); Object.defineProperty(GL, 'name', { value: 'WebGL2RenderingContext' });

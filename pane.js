@@ -4,7 +4,7 @@
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { WATER } from './water.js';
 import { G } from './terrain.js';
-const SHAPE = { c172: [0.21, 0, 0.2, 1.35, 1.0, 1.7], f16: [0, 0.05, 0.1, 0.75, 0.75, 1.9], f22: [0, 0.05, 0.1, 0.85, 0.8, 2.1], f35: [0, 0.05, 0.1, 0.85, 0.8, 2.0], b77w: [0.57, 0, 0.5, 2.7, 1.9, 2.9], a388: [0.56, 0, 0.5, 2.9, 1.9, 3.0] };
+const SHAPE = { c172: [0.21, 0, 0.2, 1.35, 1.0, 1.7], f16: [0, 0.05, 0.1, 0.75, 0.75, 1.9], f22: [0, 0.05, 0.1, 0.85, 0.8, 2.1], f35: [0, 0.05, 0.1, 0.85, 0.8, 2.0], b77w: [0.57, 0, 0.5, 2.7, 1.9, 2.9], a388: [0.56, 0, 0.5, 2.9, 1.9, 3.0], sr71: [0, 0.05, 0.1, 0.80, 0.75, 2.0], conc: [0.52, 0, 0.5, 2.3, 1.6, 3.0] };
 export function makePane(id) {
   const S = SHAPE[id] || SHAPE.b77w, u = { sun: { value: new THREE.Vector3(0, 1, 0) }, sunC: { value: new THREE.Color() }, sky: { value: new THREE.Color() }, room: { value: new THREE.Color() }, drop: { value: 0 }, blow: { value: new THREE.Vector4(1, 0, 0, 0) }, t: { value: 0 }, eye: { value: new THREE.Vector3() }, uDetail: G.uDetail };
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: u,

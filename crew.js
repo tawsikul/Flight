@@ -8,13 +8,16 @@ export { SEATS };
 
 // A plan of what stands in the way, drawn from the real shapes: every spot where something is between knee and head height.
 function plan(meshes, cx, cz, R, cell, env) {
-  const n = Math.ceil(2 * R / cell), hit = new Uint8Array(n * n), low = new Float32Array(n * n).fill(NaN), m = new THREE.Matrix4(), im = new THREE.Matrix4(); let P = new Float32Array(3e4);
+  const n = Math.ceil(2 * R / cell), hit = new Uint8Array(n * n), low = new Float32Array(n * n).fill(NaN), m = new THREE.Matrix4(), im = new THREE.Matrix4(), ball = new THREE.Vector3(); let P = new Float32Array(3e4), done = null, near = false;
   const mark = (x, y, z) => { const i = Math.floor((x - cx + R) / cell), k = Math.floor((z - cz + R) / cell); if (i < 0 || k < 0 || i >= n || k >= n) return; const c = k * n + i; if (hit[c]) return; if (low[c] !== low[c]) low[c] = env.height(x, z); const h = y - low[c]; if (h > 0.32 && h < 1.64) hit[c] = 1; };
   const one = (g, mat) => {
-    const a = g.attributes.position, ix = g.index && g.index.array, e = mat.elements; if (P.length < a.count * 3) P = new Float32Array(a.count * 3); let near = false;
-    for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), X = P[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; const Z = P[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; if (Math.abs(X - cx) < R && Math.abs(Z - cz) < R) near = true; }
-    if (!near && a.count > 200) return; const T = ix ? ix.length : a.count, g0 = env.height(cx, cz), top = g0 + 4 + R * 0.05, bot = g0 - 3 - R * 0.05;
-    for (let t = 0; t < T; t += 3) {
+    const a = g.attributes.position, ix = g.index && g.index.array, e = mat.elements, cell1 = g.userData.cell ? g.drawRange : null;
+    // a building cut into pieces: only the pieces that reach this spot, and the corners they share are worked out once
+    if (cell1 && Math.max(Math.abs(ball.copy(g.boundingSphere.center).applyMatrix4(mat).x - cx), Math.abs(ball.z - cz)) > R + g.boundingSphere.radius) return;
+    if (P.length < a.count * 3) { P = new Float32Array(a.count * 3); done = null; } const known = cell1 && done === a; if (!known) near = false; done = cell1 ? a : null;
+    if (!known) for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), X = P[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; const Z = P[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; if (Math.abs(X - cx) < R && Math.abs(Z - cz) < R) near = true; }
+    if (!near && a.count > 200) return; const T0 = cell1 ? cell1.start : 0, T = cell1 ? T0 + cell1.count : ix ? ix.length : a.count, g0 = env.height(cx, cz), top = g0 + 4 + R * 0.05, bot = g0 - 3 - R * 0.05;
+    for (let t = T0; t < T; t += 3) {
       const A = (ix ? ix[t] : t) * 3, B = (ix ? ix[t + 1] : t + 1) * 3, C = (ix ? ix[t + 2] : t + 2) * 3, y0 = Math.min(P[A + 1], P[B + 1], P[C + 1]), y1 = Math.max(P[A + 1], P[B + 1], P[C + 1]); if (y0 > top || y1 < bot) continue;
       const x0 = Math.min(P[A], P[B], P[C]), x1 = Math.max(P[A], P[B], P[C]), z0 = Math.min(P[A + 2], P[B + 2], P[C + 2]), z1 = Math.max(P[A + 2], P[B + 2], P[C + 2]); if (x1 < cx - R || x0 > cx + R || z1 < cz - R || z0 > cz + R || (y1 - y0 < 0.01 && x1 - x0 > 6 && y1 < g0 + 0.5)) continue;
       const q = clamp(Math.ceil(Math.max(x1 - x0, z1 - z0, y1 - y0) / (cell * 0.9)), 1, 90); for (let i = 0; i <= q; i++) for (let j = 0; j <= q - i; j++) { const u = i / q, v = j / q, w = 1 - u - v; mark(P[A] * w + P[B] * u + P[C] * v, P[A + 1] * w + P[B + 1] * u + P[C + 1] * v, P[A + 2] * w + P[B + 2] * u + P[C + 2] * v); }
@@ -30,12 +33,12 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   let hull = null, town = null, door = 0, body = true, back = 'captain';
   // ---- up and about in the cockpit ----
   // Airliners have a real floor behind the seats: you get up and walk. In small planes and fighters you stay seated and lean.
-  const FLOOR = { b77w: -1.18, a388: -1.18, a359: -1.18 }, LEAN = { airliner: { fwd: 0.85, back: 0.14, side: 0.78 }, prop: { fwd: 0.62, back: 0.12, side: 0.56 }, fighter: { fwd: 0.22, back: 0.06, side: 0.22 } }, STAND = { fwd: 1.15, back: 0.12, side: 0.6, low: 0.48 };
+  const FLOOR = { b77w: -1.18, a388: -1.18, a359: -1.18, conc: -1.18 }, LEAN = { airliner: { fwd: 0.85, back: 0.14, side: 0.78 }, prop: { fwd: 0.62, back: 0.12, side: 0.56 }, fighter: { fwd: 0.22, back: 0.06, side: 0.22 } }, STAND = { fwd: 1.15, back: 0.12, side: 0.6, low: 0.48 };
   const I = { on: false, stand: false, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0, low: 0, step: 0, face: null, bob: null, lx: 0, ly: 0 }, bend = [0, 0, 0], sway = cams.sway, decks = new Map(); let mover = 0;
   // the floor, what stands on it, and how low the ceiling is, all from the real shapes of the cockpit. Squares of 5 cm
   function deckOf(pit) {
     if (decks.has(pit)) return decks.get(pit); decks.clear(); const fl = FLOOR[pit.id], c = 0.05, x0 = -1.5, z0 = -1.7, nx = 84, nz = 96, hit = new Uint8Array(nx * nz), flo = new Uint8Array(nx * nz), top = new Float32Array(nx * nz).fill(9), T = [V(), V(), V()]; pit.root.updateMatrixWorld(true);
-    pit.root.traverse(o => { if (!o.isMesh || !o.geometry.attributes.position || o.userData.leaf) return; const p = o.geometry.attributes.position, ix = o.geometry.index ? o.geometry.index.array : null, n = ix ? ix.length : p.count; for (let t = 0; t < n; t += 3) { for (let k = 0; k < 3; k++) T[k].fromBufferAttribute(p, ix ? ix[t + k] : t + k).applyMatrix4(o.matrixWorld); const hi = Math.max(T[0].y, T[1].y, T[2].y) - fl, lo = Math.min(T[0].y, T[1].y, T[2].y) - fl; if (hi < -0.08 || lo > 2.1) continue; const L = Math.max(T[0].distanceTo(T[1]), T[1].distanceTo(T[2]), T[2].distanceTo(T[0])); if (!(L < 12)) continue; const q = clamp(Math.ceil(L / 0.045), 1, 90);
+    pit.root.traverse(o => { if (!o.isMesh || !o.geometry.attributes.position || o.userData.leaf || o.userData.piece) return; const p = o.geometry.attributes.position, ix = o.geometry.index ? o.geometry.index.array : null, n = ix ? ix.length : p.count; for (let t = 0; t < n; t += 3) { for (let k = 0; k < 3; k++) T[k].fromBufferAttribute(p, ix ? ix[t + k] : t + k).applyMatrix4(o.matrixWorld); const hi = Math.max(T[0].y, T[1].y, T[2].y) - fl, lo = Math.min(T[0].y, T[1].y, T[2].y) - fl; if (hi < -0.08 || lo > 2.1) continue; const L = Math.max(T[0].distanceTo(T[1]), T[1].distanceTo(T[2]), T[2].distanceTo(T[0])); if (!(L < 12)) continue; const q = clamp(Math.ceil(L / 0.045), 1, 90);
       for (let i = 0; i <= q; i++) for (let j = 0; j <= q - i; j++) { const a = i / q, b = j / q, d = 1 - a - b, X = Math.floor((T[0].x * d + T[1].x * a + T[2].x * b - x0) / c), Z = Math.floor((T[0].z * d + T[1].z * a + T[2].z * b - z0) / c); if (X < 0 || Z < 0 || X >= nx || Z >= nz) continue; const h = T[0].y * d + T[1].y * a + T[2].y * b - fl, k = Z * nx + X; if (h > -0.08 && h < 0.08) flo[k] = 1; else if (h > 0.28 && h < 1.30) hit[k] = 1; else if (h >= 1.30) top[k] = Math.min(top[k], h); } } });
     const at = (m, x, z, no) => { const X = Math.floor((x - x0) / c), Z = Math.floor((z - z0) / c); return X < 0 || Z < 0 || X >= nx || Z >= nz ? no : m[Z * nx + X]; }, near = (x, z) => { for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (at(flo, x + a * c, z + b * c, 0)) return true; return false; };
     const D = { y: fl, blocked(x, z) { if (!near(x, z) || at(hit, x, z, 1)) return true; for (let i = 0; i < 10; i++) if (at(hit, x + Math.cos(i * 0.628) * 0.15, z + Math.sin(i * 0.628) * 0.15, 1)) return true; return false; }, room(x, z) { let m = 9; for (let a = -3; a <= 3; a++) for (let b = -4; b <= 2; b++) m = Math.min(m, at(top, x + a * c, z + b * c, 9)); return m; },
@@ -113,7 +116,7 @@ export function makeCrew({ scene, env, s, inp, set, sys, look, camera, plane, mo
   const put = (p, parent) => { if (p.group.parent !== parent) { if (parent) parent.add(p.group); else p.group.removeFromParent(); } };
 
   // ---- walking ----
-  const solid = root => { const L = []; root.updateMatrixWorld(true); (function go(o) { if (!o.visible || o.isSkinnedMesh || (mine && o === mine.group)) return; if (o.isMesh && o.geometry.attributes.position && !(o.material.transparent && o.material.depthWrite === false) && !o.isPoints) L.push(o); for (const c of o.children) go(c); })(root); return L; };
+  const solid = root => { const L = []; root.updateMatrixWorld(true); (function go(o) { if (!o.visible || o.isSkinnedMesh || (mine && o === mine.group)) return; if (o.isMesh && !o.userData.piece && o.geometry.attributes.position && !(o.material.transparent && o.material.depthWrite === false) && !o.isPoints) L.push(o); for (const c of o.children) go(c); })(root); return L; };
   function survey() {
     const P = plane(), R = Math.max(P.span, P.length) / 2 + 3; hull = plan(solid(model().group), s.p[0], s.p[2], R, R > 20 ? 0.22 : 0.12, env); hull.prop = P.kind === 'prop' ? 1 : 0;
   }

@@ -37,13 +37,13 @@ export function makeWeather(gfx, terrain, env, audio) {
   // ---- what falls: one box of drops that moves with you ----
   const N = { high: 9000, medium: 5000, low: 2400 }, MAXN = 9000, BOX = 22, r = rng(91), seed = new Float32Array(MAXN * 4); for (let i = 0; i < seed.length; i++) seed[i] = r();
   const fg = new THREE.InstancedBufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); fg.setIndex([0, 1, 2, 0, 2, 3]); fg.setAttribute('sd', new THREE.InstancedBufferAttribute(seed, 4)); fg.instanceCount = 0;
-  const uOff = { value: new THREE.Vector3() }, uRun = { value: new THREE.Vector3() }, uKind = { value: 0 }, uAmt = { value: 0 }, uIn = { value: 0 };
+  const uOff = { value: new THREE.Vector3() }, uRun = { value: new THREE.Vector3() }, uKind = { value: 0 }, uAmt = { value: 0 }, uIn = { value: 0 }, uPix = { value: 0.0008 };
   // rooms you stand in, where nothing falls: up to six boxes. M: from a spot measured from the camera to the box, B: half its size
   const DRY = 6, uDry = { value: Array.from({ length: DRY }, () => new THREE.Matrix4()) }, uDryB = { value: Array.from({ length: DRY }, () => new THREE.Vector3()) }, uDryN = { value: 0 };
-  const drops = new THREE.Mesh(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, uniforms: { ...U, uOff, uRun, uKind, uAmt, uIn, uDry, uDryB, uDryN },
-    vertexShader: `attribute vec4 sd;uniform vec3 uOff,uRun;uniform float uKind,uIn,uTime;uniform mat4 uDry[6];uniform vec3 uDryB[6];uniform int uDryN;varying float a;varying vec2 q;void main(){vec3 p=(fract(sd.xyz+uOff)-.5)*${BOX}.;
+  const drops = new THREE.Mesh(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, uniforms: { ...U, uOff, uRun, uKind, uAmt, uIn, uPix, uDry, uDryB, uDryN },
+    vertexShader: `attribute vec4 sd;uniform vec3 uOff,uRun;uniform float uKind,uIn,uTime,uPix;uniform mat4 uDry[6];uniform vec3 uDryB[6];uniform int uDryN;varying float a;varying vec2 q;void main(){vec3 p=(fract(sd.xyz+uOff)-.5)*${BOX}.;
       if(uKind>.5)p+=vec3(sin(uTime*1.3+sd.w*40.),0.,cos(uTime*1.1+sd.w*63.))*.35;vec3 run=uRun;float L=length(run);float rad=uKind>.5?.013+.020*sd.w:.0021;vec3 dir=L>1e-4?run/L:vec3(0.,-1.,0.);vec3 al=dir*max(L,rad*2.);
-      vec3 sd2=cross(dir,normalize(p));float sl=length(sd2);sd2=sl>1e-3?sd2/sl:vec3(1.,0.,0.);float d=length(p);float px=d*.00085,w=max(rad,px);
+      vec3 sd2=cross(dir,normalize(p));float sl=length(sd2);sd2=sl>1e-3?sd2/sl:vec3(1.,0.,0.);float d=length(p);float px=d*max(.00085,uPix),w=max(rad,px);
       vec3 c=p+al*(position.y-.5)+sd2*position.x*w;q=vec2(position.x,position.y*2.-1.);a=(uKind>.5?.95:1.)*pow(rad/w,uKind>.5?.55:.7)*smoothstep(${BOX / 2}.,${BOX / 2 - 5}.,d)*smoothstep(uIn,uIn+1.2,d);a*=uKind>.5?1.:1./(1.+L*.6);
       for(int i=0;i<uDryN;i++){vec3 e=abs((uDry[i]*vec4(c,1.)).xyz)-uDryB[i];if(max(e.x,max(e.y,e.z))<0.)a=0.;}
       gl_Position=a<=0.?vec4(2.,2.,2.,1.):projectionMatrix*vec4(mat3(viewMatrix)*c,1.);}`,
@@ -102,6 +102,7 @@ export function makeWeather(gfx, terrain, env, audio) {
     const D = [wd[0] * dt, -fall * dt, wd[2] * dt]; for (let i = 0; i < 3; i++) { off[i] += (D[i] - (jump ? 0 : cv.getComponent(i))) / BOX; off[i] -= Math.floor(off[i]); } uOff.value.set(off[0], off[1], off[2]); const shut = kind ? 0.006 : 0.02, lim = 2.2; uRun.value.set(wd[0] - vel[0], -fall - vel[1], wd[2] - vel[2]).multiplyScalar(shut); if (uRun.value.length() > lim) uRun.value.setLength(lim);
     { const n = rooms ? Math.min(DRY, rooms.length) : 0; for (let i = 0; i < n; i++) { uDry.value[i].copy(rooms[i].m).multiply(mCam.makeTranslation(cam.position.x, cam.position.y, cam.position.z)); uDryB.value[i].copy(rooms[i].b); } uDryN.value = n; }
     uKind.value = kind; uAmt.value = Math.min(1, fallNow * 1.6) * (1 - 0.6 * smooth(110, 330, Math.hypot(vel[0], vel[1], vel[2])));      // very fast, you pass each drop too quickly to see much of it
+    uPix.value = 1.7 * Math.tan(cam.fov * Math.PI / 360) / (gfx.info.h || 900);      // never thinner than a dot and a half: a thinner line breaks up into dashes
     uIn.value = inside ? 1.6 : 0.3; drops.visible = fallNow > 0.02; fg.instanceCount = Math.round((N[Object.keys(N).find(n => gfx.level === gfx.LEVELS[n])] || 2600) * clamp(0.25 + fallNow * 0.75, 0, 1));
     // rain on the glass: what the air that blows over it does to the drops
     { const v = Math.max(Math.hypot(vel[0] - wd[0], vel[1], vel[2] - wd[2]), wash); gfx.drop.value = inside && !kind ? fallNow : 0; carried = (carried + dt * Math.min(5, 0.4 + v * 0.036)) % 900; gfx.blow.value.set(1 - smooth(11, 27, v), smooth(9, 24, v), smooth(35, 230, v), carried); }

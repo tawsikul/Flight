@@ -79,14 +79,21 @@ export function attitude(s) {
 }
 
 // Total engine push in newtons.
+export function push(...a) { return thrust(...a); }
 function thrust(P, s, V, mach, sigma) {
   const up = s.push ?? s.run ?? 1; if (up < 1) { const f = thrust(P, { ...s, run: 1, push: 1 }, V, mach, sigma) * up; if (up < 0.9) s.burner = 0; return f; }      // an engine that is starting or stopping
   const t = s.thr; if (s.rev > 0) return lerp(thrust(P, { ...s, rev: 0 }, V, mach, sigma), -P.reverse * P.thrust * sigma, s.rev);
   if (P.kind === 'prop') return t * Math.min(P.staticThrust, P.power * P.propEff / Math.max(V, 1)) * sigma;
-  if (P.kind === 'airliner') return (P.idle + (1 - P.idle) * t) * P.thrust * sigma ** 0.7 * Math.max(0.4, 1 - 0.9 * mach + 0.4 * mach * mach);
+  if (P.reheat) {      // an airliner with burners: the last tenth of the lever lights them
+    const ias = V * Math.sqrt(sigma), M = Math.min(mach, P.machMax + 0.1), over = 1 - 0.96 * Math.max(smooth(P.vmo * 0.97, P.vmo * 1.06, ias), smooth(P.machMax, P.machMax + 0.08, mach)), ab = clamp((t - P.reheat) / (1 - P.reheat), 0, 1); s.burner = ab; return ((P.idle + (1 - P.idle) * Math.min(t / P.reheat, 1)) * P.thrust + ab * (P.thrustAB - P.thrust)) * sigma ** 0.8 * (1 - 0.30 * Math.min(M, 1) + P.ram * Math.max(0, M - 0.9) ** 1.35) * over * (s.loss ?? 1);
+  }
+  if (P.kind === 'airliner' && !P.ram) return (P.idle + (1 - P.idle) * t) * P.thrust * sigma ** 0.7 * Math.max(0.4, 1 - 0.9 * mach + 0.4 * mach * mach);
   // fighter: full dry power at 85% of the lever, afterburner from there to 100%
-  const dry = P.idle + (1 - P.idle) * Math.min(t / 0.85, 1), ab = clamp((t - 0.85) / 0.15, 0, 1);
+  const dry = P.idle + (1 - P.idle) * Math.min(t / 0.85, 1), ab = s.noAB ? 0 : clamp((t - 0.85) / 0.15, 0, 1);
   s.burner = ab;
+  // engines made for Mach 2 and 3: the faster they go, the more the intake squeezes the air, and the harder they push. Near the speed the
+  // airframe is allowed in thick air (vmo, metres a second of indicated speed) the intakes spill air and the push fades
+  if (P.ram) { const ias = V * Math.sqrt(sigma), M = Math.min(mach, P.machMax + 0.15), over = 1 - 0.96 * Math.max(smooth(P.vmo * 0.97, P.vmo * 1.06, ias), smooth(P.machMax, P.machMax + 0.12, mach)); return (dry * P.thrust + ab * (P.thrustAB - P.thrust)) * sigma ** 0.8 * (1 - 0.30 * Math.min(M, 1) + P.ram * Math.max(0, M - 0.9) ** 1.35) * over * (s.loss ?? 1); }
   return (dry * P.thrust + ab * (P.thrustAB - P.thrust)) * sigma ** 0.75 * (1 - 0.1 * Math.min(mach, 2.6) + 0.2 * Math.min(mach, 2.6) ** 2);
 }
 

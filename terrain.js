@@ -1,6 +1,7 @@
 // The island, the sea and the clouds.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { U, mod, SOFT } from './gfx.js';
+import { hem, HANGS, HEM_GLSL } from './cells.js';
 import { SIZE, N, CELL, heights, rng, land as landAt } from './world.js';
 
 const tl = new THREE.TextureLoader();
@@ -29,7 +30,7 @@ export async function makeTerrain(gfx) {
   const Q = 24, pos = [], idx = [];
   for (let j = -1; j <= Q + 1; j++) for (let i = -1; i <= Q + 1; i++) { const e = i < 0 || j < 0 || i > Q || j > Q; pos.push(Math.min(Math.max(i, 0), Q), e ? 1 : 0, Math.min(Math.max(j, 0), Q)); }
   const W = Q + 3; for (let j = 0; j < W - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; idx.push(a, c, b, b, c, d); }
-  const geo = new THREE.InstancedBufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); geo.setIndex(idx);
+  const hm = hem(W, pos, idx), geo = new THREE.InstancedBufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(hm.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(hm.pos.map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); geo.setIndex(idx);
   const MAX = 700, inst = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3); inst.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('tile', inst); geo.instanceCount = 0;
   const geoM = new THREE.InstancedBufferGeometry(), instM = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3); for (const k of ['position', 'normal']) geoM.setAttribute(k, geo.attributes[k]); geoM.setIndex(geo.index); instM.setUsage(THREE.DynamicDrawUsage); geoM.setAttribute('tile', instM); geoM.instanceCount = 0;      // the view in the water keeps its own list
   const uEyeL = { value: new THREE.Vector3() };
@@ -38,7 +39,7 @@ export async function makeTerrain(gfx) {
     Object.assign(sh.uniforms, G, { tField: { value: field }, tWood: { value: wood }, tRock: { value: rock }, tClose: { value: close } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tile;uniform vec3 uEyeL;' + HEIGHT_GLSL).replace('#include <begin_vertex>', `vec2 gp=position.xz, w0=tile.xy+gp*tile.z*${CELL.toFixed(4)}; float mk=tile.z>7.5?0.:smoothstep(2.25,2.92,length(vec3(w0-uEyeL.xy,uEyeL.z))/(tile.z*${(Q * CELL).toFixed(2)}));
       gp-=mod(gp,2.)*mk;      // slide into the coarser shape before the switch, so hills never jump
-      vec2 wp2=tile.xy+gp*tile.z*${CELL.toFixed(4)}; vec3 transformed=vec3(wp2.x,hAt(wp2)-position.y*tile.z*14.,wp2.y);`);
+      vec2 wp2=tile.xy+gp*tile.z*${CELL.toFixed(4)}; vec3 transformed=vec3(wp2.x,hAt(wp2)-${HANGS}*tile.z*14.,wp2.y);`).replace('#include <logdepthbuf_vertex>', HEM_GLSL + '#include <logdepthbuf_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       uniform sampler2D uSlope,uCover,uDetail,tField,tWood,tRock; uniform highp sampler2DArray tClose; uniform float uWet,uSnow;
       vec3 texture2DLodEXT_(sampler2D s,vec2 u,float g){return textureGrad(s,u,vec2(g,0.),vec2(0.,g)).rgb;} vec3 gN; vec3 gW; float gRock; float gSnow;`)
@@ -115,9 +116,11 @@ export async function makeTerrain(gfx) {
       col=mix(col,vec3(.8)*light,clamp(foam,0.,1.)*.85);
       gl_FragColor=vec4(col,1.);`);
   })); sea.frustumCulled = false; sea.renderOrder = 6; scene.add(sea);
-  const vc = new THREE.PerspectiveCamera(), bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1), f = new THREE.Vector3(), u = new THREE.Vector3(); let rt = 0, wet = true, fresh = true, shore = 0;
+  const vc = new THREE.PerspectiveCamera(), bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1), f = new THREE.Vector3(), u = new THREE.Vector3(); let rt = 0, wet = true, fresh = true, shore = 0, was0 = false, atF = 0; const atP = new THREE.Vector3(), atQ = new THREE.Quaternion();
   function mirror(cam, hide, small) {
-    const on = !gfx.off.mirror && gfx.level.reflect && cam.position.y < 700 && cam.position.y > 0.5; uReflK.value = on ? 1 - THREE.MathUtils.smoothstep(cam.position.y, 350, 700) : 0; if (!on) return;
+    const on = !gfx.off.mirror && gfx.level.reflect && cam.position.y < 700 && cam.position.y > 0.5; uReflK.value = on ? 1 - THREE.MathUtils.smoothstep(cam.position.y, 350, 700) : 0; if (!on) { was0 = false; return; }
+    // another camera, or the first look at the water for a while: the old picture does not fit any more, so look and draw at once
+    if (!was0 || cam.position.distanceToSquared(atP) > 3600 || Math.abs(cam.quaternion.dot(atQ)) < 0.985 || Math.abs(cam.fov - atF) > 4) { rt = 0; fresh = true; } was0 = true; atP.copy(cam.position); atQ.copy(cam.quaternion); atF = cam.fov;
     if (rt++ % 8 === 0) {                     // is there any sea to be seen in front of us, past the hills, and how far is it?
       f.set(0, 0, -1).applyQuaternion(cam.quaternion); const p = cam.position, a0 = Math.atan2(f.x, f.z), hw = Math.min(1.5, Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) + 0.15), had = wet; shore = 1e9;
       for (let i = -6; i <= 6; i++) { let top = -9; const sx = Math.sin(a0 + hw * i / 6), sz = Math.cos(a0 + hw * i / 6); for (let k = 30; k < 14000 && k < shore; k *= 1.22) { const h = landAt(p.x + sx * k, p.z + sz * k); if (h < 0) { if (-p.y / k > top) { shore = k; break; } } else top = Math.max(top, (h - p.y) / k); } }

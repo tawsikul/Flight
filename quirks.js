@@ -1,0 +1,53 @@
+// What made the great old planes what they were. True stories, built in:
+//   Blackbird  its skin is made of loose plates that only close when flying at Mach 3 has made them hot, so on the ground it drips fuel.
+//              Its fuel will not burn from a flame: each engine is lit with a shot of TEB, which bursts into green fire. There are 16 shots a side.
+//              Going over Mach 2 the shock wave can jump out of an intake: an unstart, a bang that throws your head against the window.
+import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
+import { G } from './terrain.js';
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, rnd = Math.random;
+// where the plates leak: right, up, back
+const SEAMS = { sr71: [[-0.5, -0.78, -3.2], [0.5, -0.78, -2.0], [-0.7, -0.78, -0.6], [0.6, -0.78, 0.6], [-0.4, -0.78, 1.9], [0.5, -0.75, 3.0], [-2.1, -0.10, 1.2], [2.1, -0.10, 1.6], [-2.7, -0.08, 3.4], [2.6, -0.08, 3.7], [-6.0, -0.05, 4.1], [6.1, -0.05, 4.4], [0, -0.78, -6.2], [-1.2, -0.45, 4.6], [1.3, -0.45, 5.2]] };
+const TEB = 16, DROPS = 90, SPOTS = 26;
+
+export function makeQuirks({ scene, tell, once, jets }) {
+  // ---- drops and wet spots ----
+  const dg = new THREE.BufferGeometry(), dp = new Float32Array(DROPS * 6), da = new Float32Array(DROPS * 2); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3).setUsage(THREE.DynamicDrawUsage)); dg.setAttribute('a', new THREE.BufferAttribute(da, 1).setUsage(THREE.DynamicDrawUsage));
+  const drops = new THREE.LineSegments(dg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...G }, vertexShader: 'attribute float a;varying float k;void main(){k=a;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float k;uniform vec3 uSunE,uAmbUp;void main(){if(k<.01)discard;gl_FragColor=vec4((uSunE*.22+uAmbUp)*vec3(.95,.86,.62),k*.75);}' })); drops.frustumCulled = false; drops.visible = false; scene.add(drops);
+  const wet = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, uniforms: { ...G }, vertexShader: 'varying vec2 q;varying float k;varying vec3 v;void main(){q=position.xz;k=instanceMatrix[1][1];vec4 w=instanceMatrix*vec4(position.x,0.,position.z,1.);w=modelMatrix*w;v=normalize(cameraPosition-w.xyz);gl_Position=projectionMatrix*viewMatrix*w;}', fragmentShader: 'varying vec2 q;varying float k;varying vec3 v;uniform vec3 uSunE,uAmbUp;float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}void main(){float r=length(q)*(1.+.35*(n(q*2.6+k*31.)-.5)+.12*(n(q*8.)-.5));float a=smoothstep(1.,.80,r);if(a<.01)discard;float f=pow(1.-max(v.y,0.),5.);gl_FragColor=vec4(dot(uAmbUp,vec3(.35))*vec3(.92,.97,1.)*(.010+.13*f),a*(.46+.12*f)*min(1.,k*1.4));}' }), SPOTS); wet.frustumCulled = false; wet.count = 0; scene.add(wet);
+  const D = Array.from({ length: DROPS }, () => ({ on: false, x: 0, y: 0, z: 0, v: 0, g: 0 })), W = [], v = new THREE.Vector3(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); let next = 0, due = 0;
+  const spot = (x, y, z) => { let b = null, bd = 1e9; for (const w of W) { const d = Math.hypot(w.x - x, w.z - z); if (d < bd) { bd = d; b = w; } } if (b && bd < Math.max(0.35, b.r * 0.9)) { b.k += (1 - b.k) * 0.03; if (b.r < b.top) b.r += 0.006 / (0.3 + b.r); return; } if (W.length >= SPOTS) W.shift(); W.push({ x, y, z, r: 0.10, k: 0.35, top: 0.45 + rnd() * 0.9 }); };
+  function leak(id, g, ground, dt, rate, cam) {
+    const S = SEAMS[id]; if (!S || rate <= 0 || g.position.distanceTo(cam) > 260) return false; due += dt * rate * 34; while (due > 1) { due--; const p = S[Math.floor(rnd() ** 1.4 * S.length)], d = D[next = (next + 1) % DROPS]; v.set(p[0] + (rnd() - 0.5) * 0.10, p[1], p[2] + (rnd() - 0.5) * 0.5).applyQuaternion(g.quaternion).add(g.position); d.on = true; d.x = v.x; d.y = v.y; d.z = v.z; d.v = 0; d.g = ground(v.x, v.z); } return true;
+  }
+  // ---- the green flash ----
+  const flash = []; const glow = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), r = x.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(235,255,235,1)'); r.addColorStop(0.25, 'rgba(110,255,130,.85)'); r.addColorStop(0.6, 'rgba(30,200,70,.28)'); r.addColorStop(1, 'rgba(0,120,40,0)'); x.fillStyle = r; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  function green(g, j) { let f = flash.find(q => q.t <= 0); if (!f) { if (flash.length > 7) return; f = { t: 0, o: new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false })) }; flash.push(f); scene.add(f.o); } f.t = 0.55; f.g = g; f.j = j; f.o.visible = true; }
+  const seen = new Map();
+  return {
+    // everybody's: planes = [{ key, id, group, slow: on its wheels and slow, cold, burner }]
+    draw(planes, ground, cam, dt, sun) {
+      let any = false; for (const p of planes) { if (p.cold > 0 && leak(p.id, p.group, ground, dt, p.cold, cam)) any = true; const o = seen.get(p.key) || { b: 0, r: 1 }; if (p.burner > 0.05 && !o.b) { o.b = 1; if (p.id === 'sr71') for (const j of jets(p.id)) green(p.group, j); } else if (p.burner < 0.02) o.b = 0; seen.set(p.key, o); }
+      for (const d of D) if (d.on) { d.v += 9.81 * dt; d.y -= d.v * dt; if (d.y <= d.g) { d.on = false; spot(d.x, d.g + 0.012, d.z); } } let n = 0; D.forEach((d, i) => { const k = i * 6, L = d.on ? 0.02 + d.v * 0.016 : 0; dp[k] = dp[k + 3] = d.x; dp[k + 1] = d.y; dp[k + 4] = d.y + L; dp[k + 2] = dp[k + 5] = d.z; da[i * 2] = d.on ? 1 : 0; da[i * 2 + 1] = d.on ? 0.25 : 0; if (d.on) n++; }); drops.visible = n > 0; dg.attributes.position.needsUpdate = dg.attributes.a.needsUpdate = true;
+      for (let i = W.length - 1; i >= 0; i--) { W[i].k -= dt * 0.004; if (W[i].k < 0.02 || Math.hypot(W[i].x - cam.x, W[i].z - cam.z) > 900) W.splice(i, 1); } wet.count = W.length; W.forEach((w, i) => { wet.setMatrixAt(i, m.compose(v.set(w.x, w.y + i * 0.0006, w.z), q, sc.set(w.r, w.k, w.r * 1.15))); }); if (W.length) wet.instanceMatrix.needsUpdate = true;
+      for (const f of flash) if (f.t > 0) { f.t -= dt; const k = clamp(f.t / 0.55, 0, 1), e = Math.min(1, (1 - k) * 9 + 0.25) * smooth(0, 0.7, k); f.o.position.set(f.j[0], f.j[1], f.j[2] + 0.7 + (1 - k) * 2.2).applyQuaternion(f.g.quaternion).add(f.g.position); f.o.scale.setScalar((1.5 + (1 - k) * 2.6) * f.j[3] / 0.6); f.o.material.opacity = Math.max(0, e) * (sun > 0.3 ? 1 : 0.8); f.o.material.color.setScalar(1.5); if (f.t <= 0) f.o.visible = false; }
+      return any;
+    },
+    // mine: heat, shots of green fire, intakes that lose their shock wave. k: { P, s, E (engine sides), inp, ground, slow, start(i): an engine has just been lit }
+    mine(k, dt) {
+      const { P, s } = k; if (!SEAMS[P.id] && P.id !== 'conc') { s.loss = 1; return; } const H = P.hot || (P.hot = { t: 25, open: 1 }), A = 288 - Math.min(s.p[1], 11000) * 0.0065, want = A * (1 + 0.176 * s.mach * s.mach) - 273; H.t += (want - H.t) * (1 - Math.exp(-dt * (want > H.t ? 0.030 : 0.018))); H.open = 1 - smooth(110, 210, H.t);
+      if (P.id === 'conc') {
+        s.loss = 1; if (!k.ground && s.droop > 0.45) once('nose', 'The nose bends down to 12.5 degrees. Without that you could not see the runway', 6); if (s.mach > 1.05) once('mach1', 'Supersonic. Nobody on board feels it, but people below hear the boom', 6); if (s.mach > 1.7 && s.burner > 0.05) once('reheat', 'Mach 1.7: you can switch the reheat off now. Power back to 88 percent', 6); if (H.t > 85) once('long', 'The skin is over 85 degrees and Concorde is now about 20 cm longer than at the gate', 7); if (s.mach > 1.95 && s.p[1] > 15000) once('sky', 'Twice the speed of sound. Up here the sky turns dark blue and the horizon bends', 6); return;
+      }
+      if (P.id !== 'sr71') return; if (!P.teb) P.teb = [TEB, TEB];
+      // the burners need their own shot each time
+      const b = s.burner > 0.03; if (b && !H.b) { H.shots = true; for (const i of [0, 1]) if (P.teb[i] > 0) P.teb[i]--; if (P.teb[0] < 1) tell('No green fire left: the burners stay dark until you land and start again', 5); else once('teb', 'That green flash is TEB. Blackbird fuel will not catch fire by itself, so every burner is lit with a shot of it', 7); } H.b = b; if (P.teb[0] < 1 && !H.b) s.noAB = true; else s.noAB = false;
+      // (a flight that begins with running engines needs no green fire for them)
+      if (H.last === undefined) H.last = k.E.map(e => (e.lit ? 1 : 0)); k.E.forEach((e, i) => { const l = e.lit ? 1 : 0; if (l && !H.last[i]) { if (P.teb[i] > 0) P.teb[i]--; green(k.group, jets(P.id)[i]); } H.last[i] = l; });
+      if (k.ground && H.open > 0.6) once('leak', 'It drips, and that is how it should be. Its plates only close when Mach 3 heats them up', 7); if (!k.ground && H.open < 0.05) once('shut', 'The skin is over 200 degrees now. The plates have closed and the leaks have stopped', 6); if (!k.ground && s.p[1] > 2500 && s.mach < 0.95) once('thirst', 'Take-off with nearly empty tanks is normal here: a heavy Blackbird leaks and stops badly. Meet a tanker first', 7);
+      // unstart
+      const M = s.mach, rough = Math.abs(s.w[1]) * 14 + Math.max(0, Math.abs(s.g - 1) - 0.9) * 1.1 + Math.abs(k.thrRate || 0) * 0.35; if (M > 2 && !(H.un > 0) && s.t > (H.calm || 0) && rnd() < dt * 0.55 * rough) { H.un = 3.4; H.side = rnd() < 0.5 ? -1 : 1; H.calm = s.t + 25; k.bang(H.side); tell('Unstart! The ' + (H.side < 0 ? 'left' : 'right') + ' intake lost its shock wave. Hold on, it comes back by itself', 5); }
+      if (H.un > 0) { H.un -= dt; const u = H.un > 1.2 ? 1 : H.un / 1.2; s.loss = 1 - 0.46 * Math.max(0, u); s.w[1] += -H.side * dt * 0.10 * u * (H.un > 2.6 ? 3.2 : 1); s.w[2] += -H.side * dt * 0.12 * u; } else s.loss = 1;
+    },
+    fresh(P) { if (P.hot) { P.hot.t = 25; P.hot.un = 0; P.hot.b = false; P.hot.last = undefined; } if (P.teb) P.teb = [TEB, TEB]; }, clear() { W.length = 0; for (const d of D) d.on = false; for (const f of flash) { f.t = 0; f.o.visible = false; } }, get flashes() { return flash.map(f => [f.t, f.o.visible, f.o.material.opacity, ...f.o.position.toArray(), f.o.scale.x]); }, get spots() { return W.length; }, get falling() { return D.filter(d => d.on).length; },
+  };
+}

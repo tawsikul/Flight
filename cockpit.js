@@ -9,16 +9,19 @@ import { role } from './systems.js';
 import { SEATS } from './seats.js';
 import { makePane } from './pane.js';
 import { cduKey } from './cdu.js';
+import { cutUp } from './cells.js';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-export const INSIDE = { c172: 'c172', f16: 'f16', f22: 'f22', f35: 'f35', a388: 'a388', a359: 'a388', b77w: 'b77w', b2: 'b2' };      // the A350 borrows the A380's flight deck
+export const INSIDE = { c172: 'c172', f16: 'f16', f22: 'f22', f35: 'f35', a388: 'a388', a359: 'a388', b77w: 'b77w', b2: 'b2', sr71: 'sr71', conc: 'conc' };      // the A350 borrows the A380's flight deck
 const LOOK = {   // where the instrument and lever cameras point: right, up (radians), zoom
   c172: { instr: [0.1, -0.42, 1.5], levers: [0.42, -0.72, 1.7] }, f16: { instr: [0, -0.62, 1.45], levers: [-0.92, -0.86, 1.25] }, f22: { instr: [0, -0.55, 1.35], levers: [-0.8, -0.95, 1.4] }, f35: { instr: [0, -0.5, 1.35], levers: [-0.85, -0.85, 1.4] },
-  a388: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, a359: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, b77w: { instr: [0.1, -0.44, 1.5], levers: [0.85, -0.72, 1.4] }, b2: { instr: [0, -0.58, 1.35], levers: [-0.72, -0.98, 1.4] },
+  a388: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, a359: { instr: [0.06, -0.6, 1.5], levers: [0.95, -0.95, 1.4] }, b77w: { instr: [0.1, -0.44, 1.5], levers: [0.85, -0.72, 1.4] }, b2: { instr: [0, -0.58, 1.35], levers: [-0.72, -0.98, 1.4] }, sr71: { instr: [0, -0.56, 1.35], levers: [-0.72, -0.98, 1.4] }, conc: { instr: [0.1, -0.50, 1.4], levers: [0.86, -0.80, 1.4] },
 };
 // where the lamps are, and the colour of the lit lettering
 const NIGHT = {
   c172: { dome: [0.2, 0.42, 0.35], flood: [[0.05, -0.08, -0.42], [0.42, -0.08, -0.42]], warm: 0xff7a50, ink: [1, 0.62, 0.42] }, f16: { dome: [0, 0.2, 0.55], soft: 0.4, flood: [[-0.22, -0.18, -0.45], [0.22, -0.18, -0.45]], warm: 0xc8ffc8, ink: [0.55, 1, 0.6] }, f22: { dome: [0, 0.2, 0.6], soft: 0.4, flood: [[-0.25, -0.18, -0.45], [0.25, -0.18, -0.45]], warm: 0xa8ffb0, ink: [0.55, 1, 0.62] }, f35: { dome: [0, 0.2, 0.6], soft: 0.4, flood: [[-0.25, -0.2, -0.45], [0.25, -0.2, -0.45]], warm: 0xb8ffc0, ink: [0.6, 1, 0.66] },
+  conc: { dome: [0.52, 0.30, 0.6], flood: [[0.05, -0.32, -0.55], [0.99, -0.32, -0.55]], warm: 0xffb080, ink: [1, 0.86, 0.66] },
+  sr71: { dome: [0, 0.16, 0.25], soft: 0.5, flood: [[-0.22, -0.26, -0.50], [0.22, -0.26, -0.50]], warm: 0xff8a60, ink: [1, 0.55, 0.36] },
   b2: { dome: [0.66, 0.38, 0.1], flood: [[0, -0.30, -0.62], [1.32, -0.30, -0.62]], warm: 0xbfe8c8, ink: [0.72, 1, 0.80] },
   a388: { dome: [0.56, 0.62, 0.55], flood: [[0.10, -0.32, -0.40], [1.02, -0.32, -0.40]], warm: 0xffdcb0, ink: [1, 0.93, 0.80] }, b77w: { dome: [0.57, 0.62, 0.55], flood: [[0.10, -0.26, -0.42], [1.04, -0.26, -0.42]], warm: 0xffd2a0, ink: [1, 0.94, 0.82] },
 };
@@ -51,7 +54,8 @@ export function buildCockpit(id, controls, sys) {
   // where a part sits for given figures: every rule in turn, the first one outermost
   const place = (an, v, out) => { out.identity(); for (const r of an) { const y = amount(r, v[r.ch] || 0); if (r.k === 'r') { t1.makeTranslation(r.c[0], r.c[1], r.c[2]); out.multiply(t1); t1.makeRotationAxis(ax.set(...r.a), y * DEG); out.multiply(t1); t1.makeTranslation(-r.c[0], -r.c[1], -r.c[2]); } else t1.makeTranslation(r.a[0] * y, r.a[1] * y, r.a[2] * y); out.multiply(t1); } return out; };
   // take the door out of the wall, so that it can swing
-  const leaf = new THREE.Group(); leaf.name = 'leaf'; { const L = LEAF[INSIDE[id]]; if (L) { leaf.position.set(L[0] + 0.017, 0, L[4] + 0.02); root.add(leaf); } }
+  const leaf = new THREE.Group(); leaf.name = 'leaf'; { const L = LEAF[INSIDE[id]]; if (L) { leaf.position.set(L[0] + 0.017, 0, L[4] + 0.02); root.add(leaf); }
+    if (id === 'conc') { const a = new THREE.MeshStandardMaterial({ color: 0x9aa09a, roughness: 0.7 }), b = new THREE.MeshStandardMaterial({ color: 0x8a9092, roughness: 0.35, metalness: 0.9 }), m = (g, c, x, y, z) => { const o = new THREE.Mesh(g, c); o.position.set(x, y, z); o.receiveShadow = true; o.layers.enable(1); leaf.add(o); }; leaf.position.set(0.177, 0, 3.30); root.add(leaf); m(new THREE.BoxGeometry(0.626, 1.52, 0.035), a, 0.313, -0.42, 0); m(new THREE.BoxGeometry(0.40, 0.50, 0.006), b, 0.313, -0.88, -0.019); m(new THREE.CylinderGeometry(0.009, 0.009, 0.12, 12).rotateZ(Math.PI / 2), b, 0.53, -0.42, -0.045); m(new THREE.CylinderGeometry(0.009, 0.009, 0.12, 12).rotateZ(Math.PI / 2), b, 0.53, -0.42, 0.045); } }
   function cutLeaf(o, q) {
     const L = LEAF[INSIDE[id]], g = o.geometry, p = g.attributes.position, I = g.index; if (!I) return; const inn = new Uint8Array(p.count); for (let i = 0; i < p.count; i++) { const a = p.getX(i) * q.s + q.mn[0], b = p.getY(i) * q.s + q.mn[1], c = p.getZ(i) * q.s + q.mn[2]; inn[i] = a > L[0] && a < L[1] && b > L[2] && b < L[3] && c > L[4] && c < L[5] ? 1 : 0; } const A = [], B = [], cut = [];
     // a plate that also closes the doorway behind the door: only what lies round the opening stays. Every corner is a mix of the old three
@@ -67,13 +71,14 @@ export function buildCockpit(id, controls, sys) {
     SW = (M.switches || []).map(w => ({ ...w, v: w.i || (Array.isArray(w.v) ? w.v[0] : 0), now: w.i || 0, role: role(w, INSIDE[id] === 'a388'), c3: new THREE.Vector3(...w.c), mv: [], list: Array.isArray(w.v) ? w.v : null })); movers = (M.movers || []).map((q, i) => ({ an: q.an, s: q.s, row: i + 1 })); movers.forEach(q => { q.on = q.an.some(r => /^(win|door)/.test(r.ch)); SW[q.s].mv.push(q); }); for (const [label, c, r] of PANES[id] || []) { const w = { label, c, r, k: 'm', prop: '', v: 0, now: 0, mv: [], c3: new THREE.Vector3(...c), pane: 1 }; w.role = role(w); SW.push(w); }
     tab = new Float32Array((movers.length + 1) * 16); for (let r = 0; r <= movers.length; r++) for (let d = 0; d < 4; d++) tab[r * 16 + d * 5] = 1; table = new THREE.DataTexture(tab, 4, movers.length + 1, THREE.RGBAFormat, THREE.FloatType); table.needsUpdate = true;
     for (const w of SW) { const v = w.role && sys ? sys.read(w.role) : null; if (v !== null && v !== undefined) w.v = w.k === 'a' && (w.role === 'dome' || w.role === 'panel') ? w.lo + v * (w.hi - w.lo) : v; w.now = NaN; }
+    if (M.mats.glow && !M.mats.glow.map) { M.mats.glow.emissive.setScalar(0); glow.push(M.mats.glow); }
     for (const k of ['sheet', 'decal']) if (M.mats[k] && M.mats[k].map) { M.mats[k].emissiveMap = M.mats[k].map; M.mats[k].emissive.setScalar(0); glow.push(M.mats[k]); }
-    for (const q of M.meshes) { const o = new THREE.Mesh(q.g, q.part === 'sw' ? swMaterial(M.mats[q.mat], table, q.s, q.mn) : M.mats[q.mat]); if (q.part === 'sw') glow.push(o.material); o.position.set(...q.mn); o.scale.setScalar(q.s); o.castShadow = q.part === 'body'; o.receiveShadow = true; o.frustumCulled = false; if (q.mat === 'decal') { o.renderOrder = 2; o.material.polygonOffset = true; o.material.polygonOffsetFactor = -2; o.material.polygonOffsetUnits = -10; } (node[q.part] || root).add(o); if (LEAF[INSIDE[id]] && (q.part === 'body' || !node[q.part])) cutLeaf(o, q); if (q.mat !== 'decal' && q.part !== 'sw') o.layers.enable(1); }
+    for (const q of M.meshes) { const o = new THREE.Mesh(q.g, q.part === 'sw' ? swMaterial(M.mats[q.mat], table, q.s, q.mn) : M.mats[q.mat]); if (q.part === 'sw') glow.push(o.material); o.position.set(...q.mn); o.scale.setScalar(q.s); o.castShadow = q.part === 'body'; o.receiveShadow = true; o.frustumCulled = false; if (q.mat === 'decal') { o.renderOrder = 2; o.material.polygonOffset = true; o.material.polygonOffsetFactor = -2; o.material.polygonOffsetUnits = -10; } (node[q.part] || root).add(o); if (LEAF[INSIDE[id]] && (q.part === 'body' || !node[q.part])) cutLeaf(o, q); if (q.mat !== 'decal' && q.part !== 'sw') o.layers.enable(1); if (q.part === 'body' || !node[q.part]) cutUp(o); }
     for (const s of M.screens || []) {
       const W = s.page.startsWith('wide') ? 1024 : s.page === 'hud' ? 640 : 512, c = document.createElement('canvas'); c.width = W; c.height = Math.max(64, Math.round(W * s.h / s.w)); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = s.page !== 'hud'; if (s.page === 'hud') t.minFilter = THREE.LinearFilter;
       const same = screens.find(x => x.page === s.page && s.page !== 'hud'), tex = same ? same.t : t, mat = new THREE.MeshBasicMaterial({ map: tex, transparent: s.page === 'hud', depthWrite: s.page !== 'hud', blending: s.page === 'hud' ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, side: THREE.DoubleSide });
       const o = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat), r = new THREE.Vector3(...s.r), u = new THREE.Vector3(...s.u); o.matrixAutoUpdate = false; o.matrix.makeBasis(r, u, new THREE.Vector3().crossVectors(r, u)).setPosition(...s.c); if (s.page === 'hud') o.renderOrder = 9; root.add(o);
-      screens.push({ page: s.page, last: -1e9, every: { hud: 32, pfd: 55, ded: 200, nd: 190, eng: 240, map: 400, wideL: 90, wideR: 160 }[s.page] || 450, g: c.getContext('2d', TOUCH ? { willReadFrequently: true } : undefined), c, t: tex, mat, own: !same, vw: W, vh: c.height, k: 1, ask: 1, askN: 0, c3: new THREE.Vector3(...s.c), q: { w: s.w, h: s.h, dist: Math.abs(s.c[2]), x: s.c[0], y: s.c[1] } });
+      screens.push({ page: s.page, last: -1e9, every: { hud: 32, pfd: 55, ded: 200, nd: 190, eng: 240, map: 400, wideL: 90, wideR: 160, tdi: 110, teb: 500, num0: 300, num1: 300, num2: 300, num3: 300, num4: 300, com1: 2000, com2: 2000 }[s.page] || 450, g: c.getContext('2d', TOUCH ? { willReadFrequently: true } : undefined), c, t: tex, mat, own: !same, vw: W, vh: c.height, k: 1, ask: 1, askN: 0, c3: new THREE.Vector3(...s.c), q: { w: s.w, h: s.h, dist: Math.abs(s.c[2]), x: s.c[0], y: s.c[1] } });
     }
     // the flight computer: two small screens between the seats in the 777, the two lower ones in the Airbus
     if (sys && sys.cdu) {
@@ -102,6 +107,7 @@ export function buildCockpit(id, controls, sys) {
     const top = s.page === 'hud' ? 2 : TOUCH ? 2.5 : 3, want = Math.min(top, best / s.vw * 1.1), k = [0.75, 1, 1.5, 2, 2.5, 3].find(v => v >= want) || top; if (k === s.k) { s.askN = 0; return; } if (s.ask !== k) { s.ask = k; s.askN = 0; return; } if (++s.askN < 2) return;
     s.k = k; s.askN = 0; s.c.width = Math.round(s.vw * k); s.c.height = Math.round(s.vh * k); s.t.dispose();
   }
+  const paint = (s, d, now) => { s.last = now; fit(s); s.g.setTransform(s.k, 0, 0, s.k, 0, 0); if (s.page === 'cdu') { if (sys && sys.cdu) { s.ver = sys.cdu.version; sys.cdu.draw(s.g, s.vw, s.vh); } } else PAGES[s.page](s.g, s.vw, s.vh, d, s.q); s.t.needsUpdate = true; };
   const pt2 = new THREE.Vector3(), api = {
     scene, root, leaf, camera, mask: true, levers, loaded, id, val, fill: { f16: 2.4, a388: 4.2, a359: 4.2, c172: 1.8, b77w: 1.6 }[id] || 1.1, get ready() { return ready; }, seats: SEATS[id] || SEATS.c172,
     // Is the cockpit in the way when you look there? d: a direction in the plane's axes. The answer comes from a small picture all round the
@@ -164,7 +170,8 @@ export function buildCockpit(id, controls, sys) {
     sync(v) { Object.assign(val, v); for (const c of controls) val[c.id] = chv(c, c.get()); if (v.rev > 0 && INSIDE[id] === 'a388') val.thr = -0.24 * v.rev; if (!ready) return; for (const p of parts) { let k = ''; for (const r of p.an) k += Math.round((val[r.ch] || 0) * (r.ch === 'hdg' || r.ch === 'roll' || r.ch === 'pitch' ? 20 : 400)) + ','; if (k !== p.key) { p.key = k; place(p.an, val, p.g.matrix); p.g.matrixWorldNeedsUpdate = true; } } },
     // redraw one screen at a time, so no frame has to draw them all
     // the attitude picture often, the others only as often as they change. Sending a screen to the graphics chip is slow on a tablet
-    page(d) { if (!ready) return; const now = performance.now(); let s = null, b = 1; for (const q of screens) { if (!q.own) continue; const late = q.page === 'cdu' && sys.cdu.version !== q.ver ? 99 : (now - q.last) / q.every; if (late >= b) { b = late; s = q; } } if (!s) return; s.last = now; fit(s); s.g.setTransform(s.k, 0, 0, s.k, 0, 0); if (s.page === 'cdu') { if (sys && sys.cdu) { s.ver = sys.cdu.version; sys.cdu.draw(s.g, s.vw, s.vh); } } else PAGES[s.page](s.g, s.vw, s.vh, d, s.q); s.t.needsUpdate = true; },
+    // the screens take turns, one in every picture. When you come in from outside they are all old or still black: then every one is drawn at once
+    page(d) { if (!ready) return; const now = performance.now(); let s = null, b = 1; const old = screens.filter(q => q.own && now - q.last > Math.max(2500, q.every * 2)); if (old.length > 1) { for (const q of old) paint(q, d, now); return; } for (const q of screens) { if (!q.own) continue; const late = q.page === 'cdu' && sys.cdu.version !== q.ver ? 99 : (now - q.last) / q.every; if (late >= b) { b = late; s = q; } } if (s) paint(s, d, now); },
     dispose() { gone = true; pane.dispose(); for (const s of screens) { s.t.dispose(); s.mat.dispose(); } if (sun.shadow.map) sun.shadow.map.dispose(); if (table) table.dispose(); dropModel(file); },
   };
   return api;

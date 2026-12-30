@@ -11,7 +11,7 @@ const KT = 1.94384, STEP = 1 / 120, clamp = (x, a, b) => (x < a ? a : x > b ? b 
 const PIVOT = [0, -1.75, 27.4], PIPE = 9.6, OUT = 3.66, DOWN = 30 * DEG, FLOW = 44.6;      // 44.6 kg a second = 5,900 pounds a minute
 const LIM = { el: [20 * DEG, 40 * DEG], az: 15 * DEG, ext: [1.8, 5.6] };
 // where the fuel goes in: on the back, behind the cockpit
-const MOUTH = { f16: [0, 0.88, 0.1], f22: [0, 0.86, -1.5], f35: [0, 1.15, -2.6], b2: [0, 1.72, -3.6] };
+const MOUTH = { f16: [0, 0.88, 0.1], f22: [0, 0.86, -1.5], f35: [0, 1.15, -2.6], b2: [0, 1.72, -3.6], sr71: [0, 1.02, -9.75] };
 const pipeDir = (el, az, L) => [Math.sin(az) * Math.cos(el) * L, -Math.sin(el) * L, Math.cos(az) * Math.cos(el) * L];
 const reach = v => { const d = len(v); return { d, el: Math.asin(clamp(-v[1] / d, -1, 1)), az: Math.atan2(v[0], v[2]), ext: d - PIPE }; };
 const within = (r, m = 0) => r.el > LIM.el[0] - m && r.el < LIM.el[1] + m && Math.abs(r.az) < LIM.az + m && r.ext > LIM.ext[0] - m * 4 && r.ext < LIM.ext[1] + m * 4;
@@ -219,7 +219,7 @@ export function makeFlock(x) {
   return {
     step, draw, eye, tags, hold: () => hands.reset(s.thr), low: () => (tank.real ? tank.kg / full() : 1), begin, join, stop, where, placed, formMenu, fuelMenu, tankMenu, buttons, press, tank, get job() { return J; }, get helps() { return !!(J && J.help && !s.crashed); }, get view() { return view; }, get wings() { return wings; }, set smoke(v) { smoke = v; }, get smoke() { return smoke; }, birds, booms, get boomDown() { return boomDown; }, set boomDown(v) { boomDown = v; },
     // a new flight: full tanks, nobody in front
-    reset(join) { if (!join) stop(true); tank.kg = full(); tank.fill = 0; tank.said = 0; sys.dry = 0; if (wings) drop(wings); for (const r of smokes.values()) r.a.forEach(q => q.clear()); if (plane().id !== 'b77w') boomDown = false; },
+    reset(join) { if (!join) stop(true); tank.kg = full() * (plane().light || 1); tank.fill = 0; tank.said = 0; sys.dry = 0; if (wings) drop(wings); for (const r of smokes.values()) r.a.forEach(q => q.clear()); if (plane().id !== 'b77w') boomDown = false; },
     // the map moved under us
     move(f) { const m = p => { const [a, b] = f(p[0], p[2]); p[0] = a; p[2] = b; }; if (J) { if (J.L) m(J.L.p); J.S.reset(); } for (const W of [wings, ...pals.values()]) if (W && W.list) for (const w of W.list) { m(w.p); w.S.reset(); } for (const r of smokes.values()) r.a.forEach(q => q.clear()); },
     // solid things to bump into: [name for the list, type, place, turn, speed]

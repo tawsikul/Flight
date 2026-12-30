@@ -3,6 +3,7 @@
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { U, mod, SOFT } from './gfx.js';
 import { G } from './terrain.js';
+import { hem, HANGS, HEM_GLSL } from './cells.js';
 import { swap } from './world.js';
 
 const RAD = Math.PI / 180, ROUND = 40075016.7, clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -46,10 +47,11 @@ export function makeEarth(gfx) {
   const Q = gfx.level.q > 1 ? 56 : 40, W = Q + 3, pos = new Float32Array(W * W * 3), idx = [];
   for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const o = (j * W + i) * 3, e = i === 0 || j === 0 || i === W - 1 || j === W - 1; pos[o] = clamp(i - 1, 0, Q) / Q; pos[o + 1] = e ? 1 : 0; pos[o + 2] = clamp(j - 1, 0, Q) / Q; }
   for (let j = 0; j < W - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; idx.push(a, c, b, b, c, d); }
-  const aPos = new THREE.BufferAttribute(pos, 3), aIdx = new THREE.BufferAttribute(new Uint16Array(idx), 1), field = { value: null }, wood = { value: null }, close = { value: null }, waves = { value: null }, blank = new THREE.DataTexture(new Uint8Array([90, 100, 80, 255]), 1, 1); blank.needsUpdate = true;
+  const hm = hem(W, pos, idx), more = (a, k) => { const o = new a.constructor(a.length + hm.dup.length * k); o.set(a); hm.dup.forEach((i, j) => { for (let q = 0; q < k; q++) o[a.length + j * k + q] = a[i * k + q]; }); return o; };
+  const aPos = new THREE.BufferAttribute(new Float32Array(hm.pos), 3), aIdx = new THREE.BufferAttribute(new Uint16Array(idx), 1), field = { value: null }, wood = { value: null }, close = { value: null }, waves = { value: null }, blank = new THREE.DataTexture(new Uint8Array([90, 100, 80, 255]), 1, 1); blank.needsUpdate = true;
   const maker = tex => { const m = new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 6, polygonOffsetUnits: 60 }); m.userData.box = { value: new THREE.Vector4(1, 0, 0, 0) }; m.userData.pic = { value: new THREE.Vector3(1, 0, 0) }; return mod(m, 'earth', sh => {
     SOFT(sh); Object.assign(sh.uniforms, G, { uBox: m.userData.box, uPic: m.userData.pic, tClose: close, tWave: waves, tWood: wood });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hgt;attribute vec4 nrm;uniform vec4 uBox;varying vec4 vNw;varying vec2 vUvE;').replace('#include <begin_vertex>', 'vec3 transformed=vec3(position.x,hgt-position.y*uBox.y,position.z);vNw=vec4(nrm.xyz,nrm.w);vUvE=position.xz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hgt;attribute vec4 nrm;uniform vec4 uBox;varying vec4 vNw;varying vec2 vUvE;').replace('#include <begin_vertex>', 'vec3 transformed=vec3(position.x,hgt-' + HANGS + '*uBox.y,position.z);vNw=vec4(nrm.xyz,nrm.w);vUvE=position.xz;').replace('#include <logdepthbuf_vertex>', HEM_GLSL + '#include <logdepthbuf_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       uniform sampler2D uDetail,tWave,tWood;uniform highp sampler2DArray tClose;uniform float uWet,uSnow,uTime;uniform vec4 uBox;uniform vec3 uPic;uniform vec3 uSunE;varying vec4 vNw;varying vec2 vUvE;vec3 gN;float gWater,gSn;`)
       .replace('#include <map_fragment>', `
@@ -94,11 +96,11 @@ export function makeEarth(gfx) {
     n.lo = lo; n.hi = hi; return [h, nr];
   }
   function build(n) {
-    const [h, nr] = sculpt(n), g = new THREE.BufferGeometry(); g.setAttribute('position', aPos); g.setAttribute('normal', aPos); g.setAttribute('uv', aUv); g.setAttribute('hgt', new THREE.BufferAttribute(h, 1)); g.setAttribute('nrm', new THREE.BufferAttribute(nr, 4, true)); g.setIndex(aIdx);
+    const [h, nr] = sculpt(n), g = new THREE.BufferGeometry(); g.setAttribute('position', aPos); g.setAttribute('normal', aPos); g.setAttribute('uv', aUv); g.setAttribute('hgt', new THREE.BufferAttribute(more(h, 1), 1)); g.setAttribute('nrm', new THREE.BufferAttribute(more(nr, 4), 4, true)); g.setIndex(aIdx);
     const m = new THREE.Mesh(g, maker(n.tex)); m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 5; m.visible = false; m.name = 'earth'; if (n.pic) m.material.userData.pic.value.fromArray(n.pic); group.add(m); n.mesh = m; n.at = -1; put(n);
   }
-  const aUv = new THREE.BufferAttribute(new Float32Array(W * W * 2), 2);
-  function reshape(test) { for (const n of nodes.values()) if (n.mesh && test(n)) { const [h, nr] = sculpt(n), a = n.mesh.geometry.attributes; a.hgt.array.set(h); a.nrm.array.set(nr); a.hgt.needsUpdate = a.nrm.needsUpdate = true; } }
+  const aUv = new THREE.BufferAttribute(new Float32Array(hm.pos.length / 3 * 2), 2);
+  function reshape(test) { for (const n of nodes.values()) if (n.mesh && test(n)) { const [h, nr] = sculpt(n), a = n.mesh.geometry.attributes; a.hgt.array.set(more(h, 1)); a.nrm.array.set(more(nr, 4)); a.hgt.needsUpdate = a.nrm.needsUpdate = true; } }
   const fresh = [];                  // pictures that have arrived and wait for their turn to go to the graphics chip
   function ask(n, pri) {
     n.pri = pri; if (n.asked || n.none) return; n.asked = true; const zd = clamp(n.z - 2, 0, DEEP), k = 2 ** zd, e = 1.5 / (k * DEM), ts = []; for (const Y of [n.Y - e, n.Y + n.w + e]) for (const X of [n.X - e, n.X + n.w + e]) { const t = demTile(zd, Math.floor(X * k), Math.floor(Y * k), pri); if (t && !ts.includes(t)) ts.push(t); }

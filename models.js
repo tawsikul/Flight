@@ -4,9 +4,10 @@ import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/
 import { mod } from './gfx.js';
 import { buildPlane } from './plane.js';
 import { G } from './terrain.js';
+import { hasRev, cutRev, cascade } from './revopen.js';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-export const HAVE = new Set(['c172', 'f35', 'f16', 'f22', 'a388', 'a359', 'b77w', 'b2']);
+export const HAVE = new Set(['c172', 'f35', 'f16', 'f22', 'a388', 'a359', 'b77w', 'b2', 'sr71', 'conc']);
 const cache = {}, tl = new THREE.TextureLoader(); let aniso = 8;
 export const DIRT = { uDirt: { value: 0 } };
 export const setAniso = n => { aniso = n; };
@@ -20,7 +21,7 @@ const AO = f => f.replace('#include <color_fragment>', 'diffuseColor.rgb *= vCol
 // Real skin is not one smooth sheet. It is plates with thin gaps, rivets that catch the light, and metal that is never quite flat, so
 // what it mirrors wavers a little; every plate took the paint slightly differently. All worked out per dot, so it stays sharp close up.
 // sizes in metres: how long and how wide a plate is
-const PANEL = { a388: [3.4, 1.5], a359: [3.4, 1.5], b77w: [3.4, 1.5], f22: [1.3, 0.72], f16: [0.92, 0.56], f35: [1.2, 0.7], c172: [1.1, 0.62] };
+const PANEL = { a388: [3.4, 1.5], a359: [3.4, 1.5], b77w: [3.4, 1.5], f22: [1.3, 0.72], f16: [0.92, 0.56], f35: [1.2, 0.7], c172: [1.1, 0.62], sr71: [1.25, 0.8], conc: [2.4, 1.2] };
 // where the rows of cabin windows are (metres up from the plane's middle): dark glass by day, lit from inside at night
 const PANE = { a388: [[-0.2, 0.75, 20.3], [2.6, 3.6, 21]], a359: [[1.0, 1.75, 40]], b77w: [[0.42, 1.1, 40]] };       // third number: how far back they go
 export const CABIN = { uCabin: { value: 1 } };
@@ -28,7 +29,7 @@ export const CABIN = { uCabin: { value: 1 } };
 export const HOLE = { uPl: { value: new THREE.Matrix4() }, uDoor: { value: new THREE.Vector4(0, 0, 0.6, 2) }, uOpen: { value: 0 }, uIn: { value: 0 }, uBack: { value: new THREE.Vector3(0, 0, 0) } };
 function doorway(sh) {
   Object.assign(sh.uniforms, HOLE); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uPl;varying vec3 kD;').replace('#include <project_vertex>', '#include <project_vertex>\nkD=(uPl*(modelMatrix*vec4(transformed,1.))).xyz;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uDoor;uniform float uOpen,uIn;uniform vec3 uBack;varying vec3 kD;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(uOpen>.5&&kD.x<-1.2&&kD.x>-4.5){vec2 q=abs(vec2(kD.z-uDoor.x,kD.y-uDoor.y-uDoor.w*.5))-vec2(uDoor.z,uDoor.w*.5)+.12;if(length(max(q,0.))+min(max(q.x,q.y),0.)<.12)discard;}if(uIn>.5&&!gl_FrontFacing&&abs(kD.x)<4.5&&abs(kD.y)<6.&&abs(kD.z)<45.)discard;if(uBack.z>.5&&abs(kD.x)<1.7&&kD.y>uBack.y-.4&&kD.y<uBack.y+2.1&&kD.z>uBack.x-.8&&kD.z<uBack.x+4.)discard;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uDoor;uniform float uOpen,uIn;uniform vec3 uBack;varying vec3 kD;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(uOpen>.5&&kD.x<-.95&&kD.x>-4.5){vec2 q=abs(vec2(kD.z-uDoor.x,kD.y-uDoor.y-uDoor.w*.5))-vec2(uDoor.z,uDoor.w*.5)+.12;if(length(max(q,0.))+min(max(q.x,q.y),0.)<.12)discard;}if(uIn>.5&&!gl_FrontFacing&&abs(kD.x)<4.5&&abs(kD.y)<6.&&abs(kD.z)<45.)discard;if(uBack.z>.5&&abs(kD.x)<1.7&&kD.y>uBack.y-.4&&kD.y<uBack.y+2.1&&kD.z>uBack.x-.8&&kD.z<uBack.x+4.)discard;');
 }
 function panes(sh, B) {
   Object.assign(sh.uniforms, CABIN);
@@ -38,7 +39,7 @@ function panes(sh, B) {
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif(pane>.01){ float id=floor(wO.y/.533),h=fract(sin(id*12.9898+step(1.9,wO.x)*7.)*43758.5453); totalEmissiveRadiance+=vec3(1.,.70,.40)*pane*uNight*uCabin*(.10+.16*h)*(h>.12?1.:.12); }`);
 }
 // how the paint looks: uneven plates (tone, shine), how wavy the metal is, how much bare metal shines through, how deep lines are
-const COAT = { a388: [.022, .05, .0045, 0, 1], a359: [.022, .05, .0045, 0, 1], b77w: [.022, .05, .0050, 0, 1], c172: [.020, .06, .0085, 0, 1], f16: [.050, .10, .0060, .30, 1], f22: [.040, .10, .0040, .42, .5], f35: [.030, .08, .0035, .38, .35] };
+const COAT = { a388: [.022, .05, .0045, 0, 1], a359: [.022, .05, .0045, 0, 1], b77w: [.022, .05, .0050, 0, 1], c172: [.020, .06, .0085, 0, 1], f16: [.050, .10, .0060, .30, 1], f22: [.040, .10, .0040, .42, .5], f35: [.030, .08, .0035, .38, .35], sr71: [.060, .12, .0075, .28, .9], conc: [.022, .05, .0040, 0, 1] };
 function panels(sh, P, K) {
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 pO,pN;').replace('#include <begin_vertex>', '#include <begin_vertex>\npO=position*length(modelMatrix[0].xyz);pN=objectNormal;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -85,17 +86,17 @@ function touch(sh) {
 async function material(m, bands, id) {
   if (m.glass) {
     // clear glass: what it reflects is added on top of what you see through it
-    const g = new THREE.MeshStandardMaterial({ color: m.glass === 2 ? 0x6b4a1c : 0x9fb4b8, roughness: 0.04, metalness: m.glass === 2 ? 0.55 : 0, transparent: true, opacity: m.glass === 2 ? 0.34 : 0.13, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true, fog: false, envMapIntensity: 1.3 });
+    const dk = id === 'conc', g = new THREE.MeshStandardMaterial({ color: dk ? 0x0c1216 : m.glass === 2 ? 0x6b4a1c : 0x9fb4b8, roughness: 0.04, metalness: m.glass === 2 ? 0.55 : 0, transparent: true, opacity: dk ? 0.86 : m.glass === 2 ? 0.34 : 0.13, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true, fog: false, envMapIntensity: 1.3 });
     return mod(g, 'glass', sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'gl_FragColor=vec4(totalSpecular+totalDiffuse*opacity,opacity);').replace('#include <premultiplied_alpha_fragment>', ''); });
   }
   const [map, nrm, orm] = await Promise.all([m.map && pic(m.map, true), m.nrm && pic(m.nrm), m.orm && pic(m.orm)]);
   const s = new THREE.MeshStandardMaterial({ map: map || null, normalMap: nrm || null, roughnessMap: orm || null, metalnessMap: orm || null, roughness: m.rough ?? 0.6, metalness: m.metal ?? 0, vertexColors: true, side: THREE.DoubleSide, alphaTest: m.cut || 0 });
   if (m.color) s.color.setRGB(...m.color); if (m.emit) { s.emissive.setRGB(...m.emit); }
-  if (/^(a388|a359|b77w|c172|f16|f22|f35)-/.test(m.map || '') && !/-in\./.test(m.map || '')) s.envMapIntensity = 1.22; s.shadowSide = THREE.DoubleSide; const letters = !!m.cut && /-in\./.test(m.map || ''); if (letters) { s.transparent = true; s.depthWrite = false; s.alphaTest = 0; }      // print on a panel is laid over it softly; cutting it out hard broke the thin strokes
+  if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc)-/.test(m.map || '') && !/-in\./.test(m.map || '')) s.envMapIntensity = 1.22; s.shadowSide = THREE.DoubleSide; const letters = !!m.cut && /-in\./.test(m.map || ''); if (letters) { s.transparent = true; s.depthWrite = false; s.alphaTest = 0; }      // print on a panel is laid over it softly; cutting it out hard broke the thin strokes
   const pan = PANEL[(m.map || '').split('-')[0]], coat = COAT[(m.map || '').split('-')[0]], part1 = /-(noz|eng|vectorin|bays|gearbay|pilot|seat|seat2|int|int2|bits)/.test(m.map || '');
   // factory-fresh paint: airliners and the Cessna are polished, fighters have an even satin coat
-  const who = m.map || '', gloss = /^(a388|a359|b77w|c172)-(hull|tail|extra|fus)/.test(who) ? 'roughnessFactor=.17;' : /^(a388|a359|b77w|c172)-wing/.test(who) ? 'roughnessFactor=.27;' : /^f(16|22|35)-(?!noz|eng|vectorin|bays|gearbay|pilot|seat)/.test(who) ? 'roughnessFactor=mix(roughnessFactor,.36,.8);' : '';
-  const liner = m.map ? /^(a388|a359|b77w)-/.test(m.map) && !/-in\./.test(m.map) : /^(a388|a359|b77w)$/.test(id); const own = !m.map || !/^(kit|tree)|-in\./.test(m.map); return mod(s, 'paint' + (/-in\./.test(m.map || '') ? 'in' : '') + (letters ? 'l' + m.cut : '') + (own && m.map ? 'd' + (pan && !part1 ? (m.map || '').split('-')[0] : '') + gloss : '') + (bands ? 'w' + id : '') + (liner ? 'h' : ''), sh => { if (liner) doorway(sh); sh.fragmentShader = AO(sh.fragmentShader); if (letters) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `diffuseColor.a=smoothstep(.06,.62,texture2D(map,vMapUv,-.7).a);if(diffuseColor.a<.015)discard;`); if (/-in\./.test(m.map || '')) { touch(sh); if (!letters) inks(sh); } if (bands) panes(sh, bands); if (own && m.map && pan && !part1) panels(sh, pan, coat); if (own && m.map) { Object.assign(sh.uniforms, DIRT, G); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDirt;uniform sampler2D uDetail;float muck;float vh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(vh(i),vh(i+vec2(1.,0.)),f.x),mix(vh(i+vec2(0.,1.)),vh(i+1.),f.x),f.y);}').replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${gloss}`+'muck=0.;if(uDirt>.01){float a=vn(vMapUv*7.)*.5+vn(vMapUv*17.)*.3+vn(vMapUv*vec2(90.,31.))*.2,b=vn(vMapUv*150.);float belly=dot(normalize(vNormal)*mat3(viewMatrix),vec3(0.,1.,0.));muck=uDirt*smoothstep(.70-.45*uDirt,1.02-.35*uDirt,a+.22*b)*mix(1.,.12,smoothstep(-.35,.25,belly));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.19,.135)*(.75+.5*b),muck*.55);roughnessFactor=mix(roughnessFactor,.95,muck);}').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-muck;'); } });
+  const who = m.map || '', gloss = /^(a388|a359|b77w|c172|conc)-(hull|tail|extra|fus)/.test(who) ? 'roughnessFactor=.17;' : /^(a388|a359|b77w|c172|conc)-wing/.test(who) ? 'roughnessFactor=.27;' : /^f(16|22|35)-(?!noz|eng|vectorin|bays|gearbay|pilot|seat)/.test(who) ? 'roughnessFactor=mix(roughnessFactor,.36,.8);' : '';
+  const liner = m.map ? /^(a388|a359|b77w|conc)-/.test(m.map) && !/-in\./.test(m.map) : /^(a388|a359|b77w|conc)$/.test(id); const own = !m.map || !/^(kit|tree)|-in\./.test(m.map); return mod(s, 'paint' + (/-in\./.test(m.map || '') ? 'in' : '') + (letters ? 'l' + m.cut : '') + (own && m.map ? 'd' + (pan && !part1 ? (m.map || '').split('-')[0] : '') + gloss : '') + (bands ? 'w' + id : '') + (liner ? 'h' : ''), sh => { if (liner) doorway(sh); sh.fragmentShader = AO(sh.fragmentShader); if (letters) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `diffuseColor.a=smoothstep(.06,.62,texture2D(map,vMapUv,-.7).a);if(diffuseColor.a<.015)discard;`); if (/-in\./.test(m.map || '')) { touch(sh); if (!letters) inks(sh); } if (bands) panes(sh, bands); if (own && m.map && pan && !part1) panels(sh, pan, coat); if (own && m.map) { Object.assign(sh.uniforms, DIRT, G); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uDirt;uniform sampler2D uDetail;float muck;float vh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(vh(i),vh(i+vec2(1.,0.)),f.x),mix(vh(i+vec2(0.,1.)),vh(i+1.),f.x),f.y);}').replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${gloss}`+'muck=0.;if(uDirt>.01){float a=vn(vMapUv*7.)*.5+vn(vMapUv*17.)*.3+vn(vMapUv*vec2(90.,31.))*.2,b=vn(vMapUv*150.);float belly=dot(normalize(vNormal)*mat3(viewMatrix),vec3(0.,1.,0.));muck=uDirt*smoothstep(.70-.45*uDirt,1.02-.35*uDirt,a+.22*b)*mix(1.,.12,smoothstep(-.35,.25,belly));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.19,.135)*(.75+.5*b),muck*.55);roughnessFactor=mix(roughnessFactor,.95,muck);}').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-muck;'); } });
 }
 // how each jet's nozzle moves: which piece, its middle, and how far the lips close in
 const NOZ = { f16: { mat: 'noz', y: 0.19, in: 0.27 }, f35: { mat: 'eng', y: 0.19, in: 0.22 }, f22: { mat: 't_vectorin', y: 0.03, in: 0.42, flat: 1 } };
@@ -138,12 +139,13 @@ function wind(g) {
 export function loadModel(id) {
   return cache[id] || (cache[id] = (async () => {
     if (id === 'b2' || id === 'b2-in') { const B = await import('./b2.js'), M = (id === 'b2' ? B.exterior : B.interior)({ mod, panels, AO, doorway }); for (const q of M.meshes) q.g.computeBoundingSphere(); return M; }      // this one is built, not loaded
+    if (/-in$/.test(id)) { const C = await import('./classic.js'); if (C.CLASSIC.includes(id.slice(0, -3))) { const M = C.interior(id.slice(0, -3), { mod, AO }); for (const q of M.meshes) q.g.computeBoundingSphere(); return M; } }      // cockpits with round dials are built too
     const j = await (await fetch('m/' + id + '.json')).json(), b = await unpack(j), H = j.head, mats = {}; await Promise.all(Object.keys(H.mats).map(async k => { mats[k] = await material(H.mats[k], PANE[id] && (id === 'a359' ? k === 'dark' : k === 'hull' || id === 'a388' && k === 'extra') ? PANE[id] : null, id); }));
     const meshes = H.meshes.map(m => {
       const g = new THREE.BufferGeometry(), uv = new Uint16Array(b, m.uv, m.n * 2), f = new Float32Array(m.n * 2);
       for (let i = 0; i < m.n; i++) { f[i * 2] = m.u[0] + uv[i * 2] / 65535 * m.u[1]; f[i * 2 + 1] = m.u[2] + uv[i * 2 + 1] / 65535 * m.u[3]; }
       g.setAttribute('position', new THREE.BufferAttribute(new Uint16Array(b, m.p, m.n * 4), 4, true)); if (m.part === 'sw') { const ib = new THREE.InterleavedBuffer(new Uint16Array(b, m.p, m.n * 4), 4); g.setAttribute('sw', new THREE.InterleavedBufferAttribute(ib, 1, 3, false)); } else if (/-in$/.test(id)) { const ib = new THREE.InterleavedBuffer(new Uint16Array(b, m.p, m.n * 4), 4); g.setAttribute('stuff', new THREE.InterleavedBufferAttribute(ib, 1, 3, false)); } g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b, m.nn, m.n * 4), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(f, 2)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(b, m.c, m.n * 4), 4, true));
-      g.setIndex(new THREE.BufferAttribute(m.n < 65536 ? new Uint16Array(b, m.ix, m.i) : new Uint32Array(b, m.ix, m.i), 1)); if (/^(a388|a359|b77w|c172|f16|f22|f35)(-in)?$/.test(id)) wind(g); if (/^(a388|a359|b77w|c172|f16|f22|f35)$/.test(id)) polish(g); if (PANE[id]) { const a = g.attributes.position, w = new Float32Array(m.n * 2); for (let i = 0; i < m.n; i++) { w[i * 2] = m.mn[1] + a.getY(i) * m.s; w[i * 2 + 1] = m.mn[2] + a.getZ(i) * m.s; } g.setAttribute('wy', new THREE.BufferAttribute(w, 2)); } g.computeBoundingSphere(); return { g, part: m.part, mat: m.mat, mn: m.mn, s: m.s, glass: !!H.mats[m.mat].glass };
+      g.setIndex(new THREE.BufferAttribute(m.n < 65536 ? new Uint16Array(b, m.ix, m.i) : new Uint32Array(b, m.ix, m.i), 1)); if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc)(-in)?$/.test(id)) wind(g); if (/^(a388|a359|b77w|c172|f16|f22|f35|sr71|conc)$/.test(id)) polish(g); if (PANE[id]) { const a = g.attributes.position, w = new Float32Array(m.n * 2); for (let i = 0; i < m.n; i++) { w[i * 2] = m.mn[1] + a.getY(i) * m.s; w[i * 2 + 1] = m.mn[2] + a.getZ(i) * m.s; } g.setAttribute('wy', new THREE.BufferAttribute(w, 2)); } g.computeBoundingSphere(); return { g, part: m.part, mat: m.mat, mn: m.mn, s: m.s, glass: !!H.mats[m.mat].glass };
     });
     return { meshes, mats, parts: H.parts, rigs: H.rigs || [], wheels: H.wheels || [], screens: H.mats.sheet && H.mats.sheet.screens, switches: H.mats.sheet && H.mats.sheet.switches, movers: H.mats.sheet && H.mats.sheet.movers };
   })());
@@ -156,10 +158,12 @@ const FOLD = {
   f35: { gearN: [[0, 100], [0.3, 100], [1, 0]], gearL: [[0, 88], [0.1, 88], [0.9, 0], [1, 0]], doorN: [[0, 0], [0.3, 75], [1, 75]], doorA: [[0, 0], [0.1, 80], [0.9, 80], [1, 0]], doorB: [[0, 0], [0.1, 0], [0.7, 90], [1, 90]], twist: 88 },
   f16: { gearN: [[0, -112], [1, 0]], gearL: [[0, 95], [1, 0]], steerFold: 90 },
   f22: { gearN: [[0, 100], [0.2, 100], [1, 0]], gearL: [[0, -86], [1, 0]], gearR: [[0, 86], [1, 0]] },
+  conc: { gearN: [[0, 97], [0.17, 97], [0.83, 0], [1, 0]], gearL: [[0, 87], [0.17, 87], [0.83, 0], [1, 0]], gearR: [[0, -87], [0.17, -87], [0.83, 0], [1, 0]], gearT: [[0, -50], [0.17, -50], [0.83, 0], [1, 0]], ramN: [[0, -28], [0.17, -28], [0.83, 0], [1, 0]] },
+  sr71: { gearN: [[0, 90], [0.2, 90], [0.75, 70], [1, 0]], gearL: [[0, 90], [0.2, 90], [0.8, 0], [1, 0]], gearR: [[0, -90], [0.2, -90], [0.8, 0], [1, 0]] },
   b2: { gearN: [[0, -98], [0.12, -98], [0.9, 0], [1, 0]], gearL: [[0, 84], [0.12, 84], [0.9, 0], [1, 0]], gearR: [[0, -84], [0.12, -84], [0.9, 0], [1, 0]] },
   airliner: { gearN: [[0, 105], [0.12, 105], [0.9, 0], [1, 0]], gearL: [[0, 82], [0.12, 82], [0.9, 0], [1, 0]], gearR: [[0, -82], [0.12, -82], [0.9, 0], [1, 0]], bg: [[0, -92], [0.12, -92], [0.9, 0], [1, 0]] },
 };
-const WR = { c172: [0.179, 0.179], f35: [0.254, 0.375], f16: [0.23, 0.303], f22: [0.289, 0.417] };      // tyre sizes, nose and main
+const WR = { c172: [0.179, 0.179], f35: [0.254, 0.375], f16: [0.23, 0.303], f22: [0.289, 0.417], sr71: [0.335, 0.398], conc: [0.41, 0.61] };      // tyre sizes, nose and main
 const FLAP = { c172: 30, f35: 24, f16: 20, f22: 28, a388: 32, a359: 34, b77w: 30 }, SLAT = { f35: 16, f16: 20, a388: 16, a359: 18, b77w: 18 };
 
 // ---------- things that slide, fold and bend ----------
@@ -206,7 +210,7 @@ function makeWheels(M, group, nodes) {
   const L = []; for (const W of M.wheels) for (const m of M.meshes) if (m.part === W.part) { const o = new THREE.InstancedMesh(m.g, M.mats[m.mat], W.at.length); o.frustumCulled = false; o.castShadow = o.receiveShadow = true; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(o); L.push([o, m, W]); }
   const own = new THREE.Matrix4(), chain = (n, out) => { out.identity(); while (n && n !== group) { n.updateMatrix(); out.premultiply(n.matrix); n = n.parent; } return out; }, seen = n => { while (n && n !== group) { if (!n.visible) return false; n = n.parent; } return true; };
   return { any: L.length > 0, low(root) { let y = 1e9; for (const W of M.wheels) for (const a of W.at) if (root(a[0])) { const p = M.parts.find(p => p.name === a[0]); y = Math.min(y, p.p[1] + a[2] - W.R); } return y; },
-    update() { for (const [o, m, W] of L) { W.at.forEach((a, i) => { const n = nodes[a[0]]; if (!seen(n)) { o.setMatrixAt(i, own.makeScale(0, 0, 0)); return; } chain(n, mB); own.makeRotationY(a[4] > 0 ? 0 : Math.PI).setPosition(a[1], a[2], a[3]); mB.multiply(own); own.makeScale(m.s, m.s, m.s).setPosition(m.mn[0], m.mn[1], m.mn[2]); o.setMatrixAt(i, mB.multiply(own)); }); o.instanceMatrix.needsUpdate = true; } } };
+    update() { for (const [o, m, W] of L) { let any = false; W.at.forEach((a, i) => { const n = nodes[a[0]]; if (!seen(n)) { o.setMatrixAt(i, own.makeScale(0, 0, 0)); return; } any = true; chain(n, mB); own.makeRotationY(a[4] > 0 ? 0 : Math.PI).setPosition(a[1], a[2], a[3]); mB.multiply(own); own.makeScale(m.s, m.s, m.s).setPosition(m.mn[0], m.mn[1], m.mn[2]); o.setMatrixAt(i, mB.multiply(own)); }); o.visible = any; if (any) o.instanceMatrix.needsUpdate = true; } } };      // wheels that are folded away are not drawn at all
 }
 // ---------- wings that bend ----------
 // On the ground a big wing hangs under its own weight. In the air it carries the whole plane, and its tip rises by d metres. It is a spring:
@@ -226,15 +230,16 @@ function flexify(M, P) {
 export function makePlane(P, accent) {
   const group = new THREE.Group(); let nose = 0, simple = null, N = null, spin = 0, propA = 0, noz = 0, bay = 0, gearK = 1; const nodes = {}, doors = [], spins = [], nozz = [], fans = [], stand = [0, 0, 0], roll = {}, ajar = {}, api = { group, tip: null, tub: [] };
   const bends = [], wing = { q: 0, v: 0, soft: 0, on: false }; let hung = [];
-  let rigs = null, whl = null, n1 = 0; const uFlat = { value: -1e5 };      // height of the ground: rubber below it is pressed flat and pushed out to the sides
+  const sleeves = []; let slid = 0; let rigs = null, whl = null, n1 = 0; const uFlat = { value: -1e5 };      // height of the ground: rubber below it is pressed flat and pushed out to the sides
   const old = () => { simple = buildPlane(P, accent); group.add(simple.group); };
   const ready = HAVE.has(P.id) ? loadModel(P.id).then(M => {
-    if (simple) group.remove(simple.group); simple = null; N = nodes; flexify(M, P);
+    if (simple) group.remove(simple.group); simple = null; N = nodes; cutRev(M, P.id); flexify(M, P);
     const at = { body: [0, 0, 0] }, node = { body: group };
     for (const p of M.parts) { at[p.name] = p.p; const n = node[p.name] = new THREE.Group(), q = p.parent ? at[p.parent] : [0, 0, 0]; n.position.set(p.p[0] - q[0], p.p[1] - q[1], p.p[2] - q[2]); n.name = p.name; n.userData.home = n.position.clone(); n.userData.axis = new THREE.Vector3(...(p.a || [1, 0, 0])); nodes[p.name] = n; if (p.open !== undefined) doors.push([p.name, p.open, p.shut || 0, p.kind]); if (p.spin) spins.push([p.name, p.spin]); if (p.fan || p.turb) fans.push([p.name, p.fan || p.turb, !!p.fan]); }
     for (const p of M.parts) (p.parent ? node[p.parent] : group).add(node[p.name]);
     if (M.mats.tyre) { const t = M.mats.tyre = M.mats.tyre.clone();
       mod(t, 'tyre2', sh => { sh.uniforms.uFlat = uFlat; const SQ = 'vec4 wq=modelMatrix*IM*vec4(transformed,1.);float pen=uFlat-wq.y;if(pen>-.05&&pen<.4){vec3 ax=normalize((modelMatrix*vec4(1.,0.,0.,0.)).xyz);float si=dot(normalize((modelMatrix*IM*vec4(objectNormal,0.)).xyz),ax);wq.xyz+=ax*si*smoothstep(-.05,.03,pen)*(.35*max(pen,0.)+.012);wq.y=max(wq.y,uFlat+.006);transformed=(inverse(modelMatrix*IM)*wq).xyz;}'; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uFlat;\n#ifdef USE_INSTANCING\n#define IM instanceMatrix\n#else\n#define IM mat4(1.)\n#endif').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SQ); }); }
+    if (M.rev) for (const k of M.rev) { const n = nodes[k], c = cascade(P.id), h = nodes[k + '#'] = new THREE.Group(); h.position.copy(n.position); h.userData.home = h.position.clone(); h.name = k + '#'; h.add(c.still); n.add(c.moves); if (c.always) { c.always.position.copy(n.position); c.always.userData.home = n.position.clone(); group.add(c.always); } group.add(h); h.visible = c.moves.visible = false; sleeves.push([n, h, c.moves, c.far, c.always]); }      // reversers
     whl = makeWheels(M, group, nodes); if (M.rigs.length) rigs = makeRigs(M, group, nodes, at);
     // at speed the blades melt into a disc
     for (const [n, R, front] of fans) if (front) { const d = nodes[n + '!'] = new THREE.Mesh(new THREE.RingGeometry(R * .24, R * .985, 48, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, opacity: 0 })); mod(d.material, 'fanblur', sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 q;').replace('#include <begin_vertex>', `#include <begin_vertex>\nq=position.xy/${R.toFixed(3)};`); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 q;uniform vec3 uAmbUp;').replace('#include <opaque_fragment>', 'float r=length(q),a=atan(q.y,q.x);float s=.5+.5*sin(a*11.+r*7.);gl_FragColor=vec4(uAmbUp*(.012+.020*r+.010*s*(1.-r)),opacity*smoothstep(.24,.34,r)*(.90-.12*s));'); }); d.rotation.y = Math.PI; const at0 = at[n]; d.position.set(at0[0], at0[1], at0[2] - R * .20); d.renderOrder = 4; group.add(d); }
@@ -270,7 +275,7 @@ export function makePlane(P, accent) {
     const F = FLEX[P.id]; if (!F || !bends.length || !(dt > 0)) return; const want = clamp(c.lift ?? (c.down ? Math.min(0.3, ((c.speed || 0) / 90) ** 2 * 0.3) : 1), -0.6, 2.6), w = F.hz * 6.2832, W = wing; if (!W.on || dt > 0.5) { W.on = true; W.q = want; W.v = 0; W.soft = c.heave || 0; }
     for (let t = Math.min(dt, 0.12); t > 0; t -= 1 / 120) { const h = Math.min(t, 1 / 120), k = (c.heave || 0) - W.soft; W.soft += k * h * 2.2; W.v += (w * w * (want - W.q) - 2 * F.z * w * W.v - k * 9.81 * 1.1 / F.d) * h; W.q += W.v * h; } W.q = clamp(W.q, -0.7, 2.6);
     for (const [o, n] of bends) { const I = o.morphTargetInfluences; if (!I) continue; if (!n) I[0] = W.q; else { uy.set(0, 1, 0).applyQuaternion(iq.copy(n.quaternion).invert()); I[0] = W.q * uy.y; I[1] = W.q * uy.z; } }
-    if (!hung.length) { hung = [0]; for (const [k] of fans) { const n = nodes[k]; hung.push([n, F.d * bentAt(F, P.span / 2, n.userData.home.x)]); } if (api.tip) api.tip0 = api.tip[1]; } for (const q of hung) if (q) q[0].position.y = q[0].userData.home.y + q[1] * W.q; if (api.tip) api.tip[1] = api.tip0 + F.d * W.q; api.wing = W.q;
+    if (!hung.length) { hung = [0]; for (const n of [...fans.map(q => nodes[q[0]]), ...sleeves.flatMap(q => [q[0], q[1], q[4]].filter(Boolean))]) hung.push([n, F.d * bentAt(F, P.span / 2, n.userData.home.x)]); if (api.tip) api.tip0 = api.tip[1]; } for (const q of hung) if (q) q[0].position.y = q[0].userData.home.y + q[1] * W.q; if (api.tip) api.tip[1] = api.tip0 + F.d * W.q; api.wing = W.q;
   }
   // c: what the plane is doing. comp = how far each leg is pressed in beyond its resting place (metres)
   function pose(c, dt) {
@@ -282,6 +287,10 @@ export function makePlane(P, accent) {
       const A = (c.ail || 0) * 22, E = -(c.el || 0) * 20, R = c.rud || 0, slow = (c.flap || 0) * 24, brk = sp * (c.down ? 62 : 38), op = q => clamp(slow + brk + Math.max(0, q) * 34, 0, 66), l = op(-R), r = op(R);
       turn('elAL', E * 0.8 + A * 0.25); turn('elAR', E * 0.8 - A * 0.25); turn('elBL', E + A * 0.7); turn('elBR', E - A * 0.7); turn('elCL', E * 0.7 + A); turn('elCR', E * 0.7 - A); turn('tail', E * 0.4 - clamp((c.alpha || 0) * 57 - 4, 0, 10) * 0.6); turn('rudLu', -l * 0.72); turn('rudLd', l * 0.72); turn('rudRu', -r * 0.72); turn('rudRd', r * 0.72);
       bay += ((c.bay ? 1 : 0) - bay) * (1 - Math.exp(-dt * 2.2)); const y = 84 * bay; for (const k of ['L1', 'L2', 'R1', 'R2']) turn('bay' + k, -y); for (const k of ['roomL', 'roomR']) if (nodes[k]) nodes[k].visible = bay > 0.01; api.bay = bay;
+    } else if (P.delta) {      // no tailplane: the edges at the back of the wing are elevator and aileron in one
+      for (const [k, q] of [['L', 1], ['R', -1]]) { turn('elO' + k, el + ail * q); turn('elM' + k, el + ail * q); turn('elI' + k, el * 0.9 + ail * 0.5 * q); } turn('rudL', rud); turn('rudR', rud); turn('rud', rud);
+      if (nodes.nose) { const dn = c.nose || 0; turn('nose', -12.5 * dn); const V1 = nodes.visor, u = c.visor || 0; if (V1) { turn('visor', 17 * u); V1.position.z = V1.userData.home.z - 0.12 * u; V1.position.y = V1.userData.home.y - 0.10 * u; } }
+      if (nodes.bT1) { const b = 21 * clamp(1 - (c.speed || 0) / 260, 0, 1) * (1 - (c.rev || 0)) + 73 * (c.rev || 0); for (let i = 1; i < 5; i++) { turn('bT' + i, -b * 0.42); turn('bB' + i, b * 0.42); } }
     } else {
       const ft = P.kind === 'fighter', br = ft ? sp * 25 : 0, own = !!nodes.ailL, mix = ft && !own ? ail * 0.8 : 0; turn('flapL', fl + mix - br); turn('flapR', fl - mix - br); turn('ailL', ail + (ft ? 0 : fl * 0.25)); turn('ailR', -ail + (ft ? 0 : fl * 0.25));
       const sl = -(c.flap || 0) * (SLAT[P.id] || 0) - (ft ? clamp((c.alpha || 0) * 57 - 4, 0, 18) * 0.8 : 0); turn('slatL', sl); turn('slatR', sl);
@@ -298,6 +307,7 @@ export function makePlane(P, accent) {
     const F = FOLD[P.id] || (P.fixedGear ? null : FOLD.airliner);
     if (F) {
       turn('gearN', steps(g, F.gearN)); turn('gearL', steps(g, F.gearL)); turn('gearR', steps(g, F.gearR || F.gearL));
+      if (F.gearT) { turn('gearT', steps(g, F.gearT)); turn('ramN', steps(g, F.ramN)); if (nodes.gearT) nodes.gearT.visible = g > 0.03; }
       if (F.doorN) { const dn = steps(g, F.doorN), a = steps(g, F.doorA), b = steps(g, F.doorB); turn('doorNL', -dn); turn('doorNR', dn); turn('doorL1', -a); turn('doorR1', a); turn('doorL2', -b); turn('doorR2', b); }
       // doors marked O stay open with the wheels down; doors marked T open only to let the wheels past
       { const S = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, op = S(0, 0.12, g), tr = op * (1 - S(0.9, 1, g)); for (const [n, o, sh, k] of doors) turn(n, sh + (o - sh) * (k === 'O' ? op : tr)); }
@@ -313,6 +323,8 @@ export function makePlane(P, accent) {
     if (nodes.lowL === undefined && nodes.bwL) { lift('bwL', comp[1]); lift('bwR', comp[2]); } else if (nodes.bwL) { lift('bwL', comp[1]); lift('bwR', comp[2]); }
     // engines: the fan follows the power, windmills when it is off, and needs time to run up and down
     if (fans.length) { const want = c.off ? Math.min(0.10, (c.speed || 0) / 900) : (0.21 + 0.79 * c.thr) * (c.run ?? 1); n1 += (want - n1) * (1 - Math.exp(-dt * (want > n1 ? 0.9 : 0.45))); for (const [k, R, front] of fans) { const rps = n1 * (front ? 43 : 95), slow = front ? 5.2 : 3.1, seen = Math.min(rps, slow + (rps - slow) * 0.03); nodes[k].rotation.z = (nodes[k].rotation.z + seen * 6.283 * dt * (front ? 0.62 : 1)) % 6.28318; const d = nodes[k + '!']; if (d) { d.material.opacity = clamp((rps - 4) / 14, 0, 0.86); d.visible = d.material.opacity > 0.01; } } api.n1 = n1; }
+    // reversers: the covers need a second and a half to slide back, and as long to close
+    if (sleeves.length) { slid = clamp(slid + (c.rev > 0.02 ? 1 : -1) * dt / 1.5, 0, 1); const e = slid * slid * (3 - 2 * slid); for (const [n, h, lid, far] of sleeves) { n.position.z = n.userData.home.z + far * e; h.visible = lid.visible = slid > 0.005; } api.slid = slid; }
     bend(c, dt); if (whl.any) whl.update(); if (rigs) { rigs.group.visible = g > 0.02; if (rigs.group.visible) rigs.update([g.toFixed(4), comp[0].toFixed(3), comp[1].toFixed(3), comp[2].toFixed(3), nose.toFixed(1)].join()); }
     if (nozz.length) { const open = Math.max(1 - clamp((c.thr - 0.1) / 0.65, 0, 1), clamp((c.burner || 0) * 1.1, 0, 1)); noz += (open - noz) * (1 - Math.exp(-dt * 2.6)); api.noz = noz; for (const o of nozz) if (o.morphTargetInfluences) { o.morphTargetInfluences[0] = 1 - noz; o.morphTargetInfluences[1] = P.id === 'f22' ? clamp((c.air || 0) * (c.el || 0), -1, 1) : 0; } }
     for (const [k, v] of [['doorL', -70], ['doorR', 70], ['winL', -38], ['winR', 38]]) if (nodes[k]) { const w = (c.open || {})[k] || 0; ajar[k] = (ajar[k] || 0) + (w - (ajar[k] || 0)) * (1 - Math.exp(-dt * 4)); turn(k, v * ajar[k]); }

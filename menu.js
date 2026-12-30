@@ -19,6 +19,7 @@ export function makeHome({ box, strip, pick, g }) {
   cell('Start', 'Start at', () => STARTS.find(q => q[0] === t.start)[1], () => (t.rw ? 'Runway ' + t.rw : ''), b => list('Start', b, [...STARTS.map(([id, name, note]) => [name, note, t.start === id, () => { t.start = id; save(); }]), 'Runway', ['Best for the wind', '', !t.rw, () => { t.rw = ''; save(); }], ...g.runways(t.from).map(n => ['Runway ' + n, '', t.rw === n, () => { t.rw = n; save(); }])]));
   cell('Time', 'Time', () => g.times().find(q => q[0] === g.time())[1], () => '', b => list('Time', b, g.times(t.from).map(([id, name, note]) => [name, note || '', g.time() === id, () => { g.setTime(id); }])));
   cell('Wx', 'Weather', () => g.sky(t.from)[1], () => '', b => list('Wx', b, g.skies(t.from).map(([id, name, note]) => [name, note, g.sky(t.from)[0] === id, () => g.setSky(id, t.from)])));
+  if (g.fact) { const b = el('button'), h = el('b'), n = el('small', 'More about this plane'); b.id = 'hFact'; b.append(h, n); b.onclick = () => { shut(); g.about(); }; box.append(b); cells.push(() => { h.textContent = g.fact(); b.hidden = !h.textContent; }); }
   const fly = el('button', 'Fly'); fly.id = 'hFly'; fly.onclick = () => { shut(); hide(); g.fly(); }; strip.append(fly);
   // the airports you used last, newest first
   function recent() { return g.recent(); }

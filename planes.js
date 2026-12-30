@@ -120,6 +120,38 @@ const RAW = {
     spoilers: true, mcrit: 0.92, kwave: 0.043, machMax: 1.6, fins: 2,
     eye: [0, 1.05, -6.337], wingY: 0, dihedral: 0,
   },
+  // SR-71A: US Air Force and NASA fact sheets: span 55 ft 7 in, length 107 ft 5 in, wing 1,800 sq ft, 67,500 lb empty, 2 x J58 at 34,000 lb with afterburner,
+  // Mach 3.2 at 85,000 ft. It took off with about a third of its fuel, so that is its weight here. Estimates: maximum lift, drag, roll rate
+  sr71: {
+    name: 'SR-71A Blackbird', short: 'SR-71', kind: 'fighter', spy: true, note: 'The fastest jet ever. Leaks fuel on the ground, then outruns missiles at Mach 3.2.',
+    span: 16.94, length: 32.74, S: 167.2, sweep: 60, mass: 47000, body: 1.7, cgFrac: 0.645,
+    thrust: 2 * 111e3, thrustAB: 2 * 151e3, engines: 2, spool: 0.32, idle: 0.06,
+    CLmaxClean: 0.96, CLmaxLand: 1.0, CL0: 0.03, oswald: 0.8, CD0: 0.0105,
+    fbw: true, protect: 0.9, turnComp: true, gmax: 3, gmin: -1, rollRate: 70,
+    Cmq: -9, margin: 0.06, Clp: -0.22, Clb: -0.05, Cnb: 0.10, Cnr: -0.3, Cnd: 0.03, Cna: 0, CYb: -0.7,
+    gyr: [0.24, 0.38, 0.50],
+    wheelbase: 10.69, track: 5.0, gearH: 2.643, noseShare: 0.1, tailStrike: 13.5, xwind: 25, crashVz: 5, steer: 45, steerV: 11,
+    autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.006, CDgear: 0.012,
+    chute: { CdA: 42, vmax: 112, at: [0, 0.85, 3.9] },
+    spoilers: false, mcrit: 0.94, kwave: 0.008, machMax: 3.2, vmo: 257, ram: 0.92, fins: 2, delta: true, dials: true, light: 0.36,
+    eye: [0, 0.72, -14.36], wingY: 0, dihedral: 0,
+  },
+  // Concorde: span 25.6 m, length 62.1 m, wing 358 sq m, 78,700 kg empty, 185 t at take-off, 4 x Olympus 593 at 169 kN with reheat, Mach 2.04 at up to 60,000 ft,
+  // lift-off about 217 kt, landing about 162 kt with the nose 11 degrees up (aerospaceweb.org, British Airways). No flaps: six elevons do everything
+  conc: {
+    name: 'Concorde', short: 'Concorde', kind: 'airliner', note: 'Mach 2 with a hundred people. The nose bends down so the pilots can see the runway.',
+    span: 25.6, length: 62.1, S: 358.25, sweep: 57, mass: 128000, body: 2.9, bodyTall: 1.15, cgFrac: 0.575,
+    thrust: 4 * 139e3, thrustAB: 4 * 169.3e3, engines: 4, engineR: 0.6, podClear: 1.6, spool: 0.26, idle: 0.05, reheat: 0.9,
+    vref: 165, stallMass: 111000, CLmaxClean: 1.0,
+    CL0: 0.02, oswald: 0.62, CD0: 0.0086,
+    fbw: true, protect: 0.92, turnComp: true, gmax: 2.5, gmin: -1, rollRate: 28,
+    Cmq: -9, margin: 0.08, Clp: -0.22, Clb: -0.06, Cnb: 0.11, Cnr: -0.25, Cnd: 0.035, Cna: -0.004, CYb: -0.7,
+    gyr: [0.25, 0.38, 0.48],
+    reverse: 0.36, wheelbase: 17.49, track: 7.46, gearH: 3.95, noseShare: 0.08, tailStrike: 12.5, xwind: 30, crashVz: 4.8, steer: 60, pedal: 7, steerV: 7,
+    autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0, CDgear: 0.011,
+    spoilers: false, mcrit: 0.94, kwave: 0.0075, machMax: 2.04, vmo: 273, ram: 1.12, noPods: true, delta: true, dials: true, light: 0.8,
+    eye: [-0.52, 1.79, -26.90], wingY: -0.4, dihedral: 0,
+  },
   // US Air Force fact sheet: span 172 ft, length 69 ft, height 17 ft, 4 x 17,300 lb of push, 160,000 lb empty, 336,500 lb at take-off, 167,000 lb of fuel.
   // No flaps and no tail: the outer edges split open to brake one side. Estimates: maximum lift, roll rate, best glide
   b2: {
@@ -143,6 +175,7 @@ const RAW = {
 // gas force when hanging free compared with standing, tyre squash (metres). Travel figures are estimates
 // from aircraft of the same size and duty; the maths on top is the usual gas-and-oil strut.
 const LEGS = {
+  sr71: { main: 0.36, nose: 0.32, rest: 0.66, pre: 0.15, tyre: 0.05 }, conc: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 },
   c172: { main: 0.30, nose: 0.16, rest: 0.42, pre: 0.15, tyre: 0.03, steel: true },
   b77w: { main: 0.48, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 }, a388: { main: 0.50, nose: 0.45, rest: 0.72, pre: 0.15, tyre: 0.08 }, a359: { main: 0.46, nose: 0.42, rest: 0.72, pre: 0.15, tyre: 0.075 },
   b2: { main: 0.46, nose: 0.40, rest: 0.70, pre: 0.15, tyre: 0.07 },

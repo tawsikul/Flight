@@ -4,6 +4,7 @@
 import { WATER } from './water.js';
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { SIZE, N, heights } from './world.js';
+import { nearParts } from './cells.js';
 
 // values every material can read
 export const U = {
@@ -335,9 +336,11 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;un
   const type = THREE.HalfFloatType;
   const most = () => Math.min(Math.max(Math.min(devicePixelRatio || 1, 2), level.q > 1 && DESK ? level.sharp : 0), Math.max(level.sharp, level.q > 1 ? Math.min(devicePixelRatio || 1, 2) : 0), Math.sqrt(level.px / (innerWidth * innerHeight)));       // the sharpest this level ever gets
   const first = () => Math.min(1, Math.min(devicePixelRatio || 1, 2) / most(), Math.sqrt(level.start / (innerWidth * innerHeight)) / most());
+  let shape = [0, 0, 0];
   function size() {
     const w = innerWidth, h = innerHeight, full = Math.min(devicePixelRatio || 1, 2), r = most() * scale;
-    renderer.setPixelRatio(full); renderer.setSize(w, h, false); W = Math.max(2, Math.round(w * r)); H = Math.max(2, Math.round(h * r));
+    if (full !== shape[0] || w !== shape[1] || h !== shape[2]) { shape = [full, w, h]; renderer.setPixelRatio(full); renderer.setSize(w, h, false); }      // only when it really changed: setting the size empties the canvas
+    W = Math.max(2, Math.round(w * r)); H = Math.max(2, Math.round(h * r));
     if (rt) rt.dispose(); for (const m of [...mips, ...ldr, ...vols, ...nooks]) m.dispose();
     rt = new THREE.WebGLRenderTarget(W, H, { type, samples: W * H > (DESK ? 6e6 : 3.1e6) ? 2 : cfg.msaa, depthBuffer: true, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter });
     vols = []; nooks = []; if (cfg.ao && cfg.vol) nooks = [0, 1].map(() => new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type, depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
@@ -354,12 +357,13 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;un
   // place the shadow rings: around the plane, around the camera, and far around it
   const tmp = new THREE.Vector3(), lx = new THREE.Vector3(), ly = new THREE.Vector3(), radii = [30, 320, 2600]; let tick = 0; const slide = new THREE.Matrix4(), base0 = new THREE.Matrix4(), last = [0, 1, 2].map(() => new THREE.Vector3(1e9, 0, 0));
   function shadows(focus, focusR, cam, often) {
+    const jump = camWas.distanceToSquared(cam) > 3600; camWas.copy(cam);      // another camera: the shadows far away have to follow at once
     tick++; radii[0] = focusR; U.uCast.value.set(0.5 / focusR, 260); const D = U.uSunDir.value; lx.set(D.z, 0, -D.x).normalize(); ly.crossVectors(D, lx);
     suns.forEach((l, i) => {
       const R = radii[i], c = i ? cam : focus; if (i) { cam.getWorldDirection; }
       tmp.copy(i ? cam : focus); if (i) tmp.addScaledVector(ahead, R * 0.55);
       if (!i && rest > 1 && tick % rest && l.shadow.map && last[0].distanceTo(focus) < 40) { slide.makeTranslation(last[0].x - focus.x, last[0].y - focus.y, last[0].z - focus.z); l.shadow.matrix.copy(base0).multiply(slide); return; }
-      if (i === 1 && tick % (often ? 2 : 4) && last[1].distanceTo(tmp) < 24) return; if (i === 2 && tick % 12 !== 7 && last[2].distanceTo(tmp) < 500) return;      // never both in one frame
+      if (!jump && i === 1 && tick % (often ? 2 : 4) && last[1].distanceTo(tmp) < 24) return; if (!jump && i === 2 && tick % 12 !== 7 && last[2].distanceTo(tmp) < 500) return;      // never both in one frame
       last[i].copy(tmp);
       // move in whole shadow pixels, so edges do not crawl
       const px = 2 * R / l.shadow.mapSize.x, x = tmp.dot(lx), y = tmp.dot(ly); tmp.addScaledVector(lx, Math.round(x / px) * px - x).addScaledVector(ly, Math.round(y / px) * px - y);
@@ -367,7 +371,7 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;un
       const s = l.shadow.camera; if (s.right !== R || s.far !== far) { s.left = s.bottom = -R; s.right = s.top = R; s.near = 1; s.far = far; s.updateProjectionMatrix(); } l.shadow.needsUpdate = true;
     });
   }
-  const ahead = new THREE.Vector3();
+  const ahead = new THREE.Vector3(), camWas = new THREE.Vector3(1e9, 0, 0);
   // Tablets and phones draw into small fast tiles, and every time the target changes in mid-picture the whole thing is copied out
   // to slow memory and back. So: shadow maps first, then cockpit and world without a break, and one copy at the end.
   const pre = new THREE.Scene(), pin = new THREE.Mesh(TRI, new THREE.MeshBasicMaterial({ colorWrite: false, depthTest: false, depthWrite: false })), dot = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }); let jobs = []; pin.frustumCulled = false; pin.onBeforeRender = () => { for (const [l, s, c, hide] of jobs) { const v = hide && hide.visible; if (v) hide.visible = false; renderer.shadowMap.render(l, s, c); if (v) hide.visible = true; } }; pre.add(pin);
@@ -381,7 +385,7 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;un
   function render(cam, over, focus, focusR, own = null, often = false) {
     const gl = renderer.getContext(); renderer.info.reset(); ahead.set(0, 0, -1).applyQuaternion(cam.quaternion); ahead.y = 0; ahead.normalize();
     if (!off.shadows) shadows(focus, focusR, cam.position, often); if (over && (over !== seat || seatN++ % 120 === 0)) { if (over !== seat) sortSeat(over); else over.scene.traverse(q => { if (q.isMesh && q.material.transparent && q.renderOrder < 1e9) q.layers.set(2); }); }
-    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } gl.tag = 'Shadows'; renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (newRing) base0.copy(suns[0].shadow.matrix);
+    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; nearParts(cam); jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } gl.tag = 'Shadows'; renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (newRing) base0.copy(suns[0].shadow.matrix);
     gl.tag = 'The scene'; renderer.setRenderTarget(rt); renderer.setClearColor(0, 1); renderer.clear();
     if (over) { gl.depthRange(0, 0.019); part(over.scene, over.camera, true); }      // the cockpit first, so nothing is worked out behind it
     gl.depthRange(0.02, 1); part(scene, cam, !!over);
