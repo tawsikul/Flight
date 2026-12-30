@@ -1,4 +1,3 @@
-class_name Phys
 extends RefCounted
 ## Flight model. One set of rules for every aircraft; what makes a Cessna feel different from an A380 is only the numbers in planes.json.
 ## Ported line by line from phys.js of the browser game, and checked against it number by number (tools/phys_check).

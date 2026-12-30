@@ -1,4 +1,11 @@
 extends Node3D
+const World = preload("res://src/world.gd")
+const Phys = preload("res://src/phys.gd")
+const PlaneModel = preload("res://src/plane.gd")
+const IslandScene = preload("res://src/scene.gd")
+const Forest = preload("res://src/forest.gd")
+const Clouds = preload("res://src/clouds.gd")
+const ThumbStick = preload("res://ui/stick.gd")
 ## The game: one plane over the island. Flight model at 120 steps a second, the picture as fast as the device draws.
 
 const DT := 1.0 / 120.0
@@ -28,6 +35,7 @@ var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZER
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
+	World.setup()
 	planes = JSON.parse_string(FileAccess.get_file_as_string("res://data/planes.json"))
 	for k in planes: Phys.prepare(planes[k])
 	world = IslandScene.new(); add_child(world)
@@ -44,6 +52,8 @@ func _ready() -> void:
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
+	get_tree().create_timer(3.0).timeout.connect(func() -> void:
+		var b := ConfigFile.new(); b.load("user://boot.cfg"); b.set_value("boot", "tries", 0); b.save("user://boot.cfg"))
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
 	if ahead > 0:
 		for i in int(ahead * 120): _auto(DT); Phys.step(s, inp, DT, World)

@@ -1,5 +1,5 @@
-class_name IslandScene
 extends Node3D
+const World = preload("res://src/world.gd")
 ## Everything you see of the island: ground, sea, runways, sky and sun.
 
 const CH := 32                 # cells in one piece of ground

@@ -1,5 +1,6 @@
-class_name Forest
 extends Node3D
+const World = preload("res://src/world.gd")
+const Rng = preload("res://src/rng.gd")
 ## The forest. The land is covered in square patches of trees, made as you come near, always the same trees in the same places (the browser game's rule).
 ## Far trees are crossed pictures; the ones right next to you are full models.
 

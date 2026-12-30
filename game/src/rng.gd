@@ -1,4 +1,3 @@
-class_name Rng
 extends RefCounted
 ## Repeatable random numbers, the very same as the browser game's rng(seed), so trees and hills stand in the same places for everyone.
 var seed := 0

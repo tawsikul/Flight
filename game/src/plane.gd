@@ -1,5 +1,5 @@
-class_name PlaneModel
 extends Node3D
+const Phys = preload("res://src/phys.gd")
 ## The drawn aircraft: every moving part is its own node, and pose() puts them where the flight model says.
 ## Ported from models.js of the browser game (makePlane / pose).
 

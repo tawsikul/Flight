@@ -1,4 +1,3 @@
-class_name ThumbStick
 extends Control
 ## A thumb stick. The dot goes with your thumb, far past the ring: the long way gives small, exact movements.
 ## Wherever you put the thumb down is the middle. Past the end, the middle comes along, so turning back works at once.

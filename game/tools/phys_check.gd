@@ -1,4 +1,6 @@
 extends SceneTree
+const World = preload("res://src/world.gd")
+const Phys = preload("res://src/phys.gd")
 # the same flights as check/scen.mjs, in the Godot port; prints the largest difference
 func inputs(P: Dictionary, s: Phys.State, t: float, kind: String) -> Dictionary:
 	var inp := {"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "throttle": 0.0, "brake": 0.0, "flaps": 0, "gear": 1, "spoilers": 0, "trim": 0.0, "rev": 0.0, "chute": 0, "pedal": 0.0, "cobra": 0}
@@ -21,7 +23,7 @@ func inputs(P: Dictionary, s: Phys.State, t: float, kind: String) -> Dictionary:
 	return inp
 
 func _init() -> void:
-	var W = load("res://src/world.gd").new()
+	var W = World; World.setup()
 	var PL: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/planes.json"))
 	var ref: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tools/phys_ref.json"))
 	var dt := 1.0 / 120.0; var worst := 0.0; var bad := 0; var t0 := Time.get_ticks_msec(); var steps := 0

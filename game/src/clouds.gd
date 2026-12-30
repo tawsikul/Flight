@@ -1,5 +1,5 @@
-class_name Clouds
 extends MultiMeshInstance3D
+const Rng = preload("res://src/rng.gd")
 ## Fair-weather clouds over the island: 74 heaps of soft puffs, in the same places as in the browser game.
 const WR := 40000.0
 var heaps: Array = []      # [centre: Vector3, puffs: Array of [x, y, z, size, picture, up, turn]]
