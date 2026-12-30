@@ -1,0 +1,11 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-30 18:13:31.391 Df Safari[1293:1e96] [com.apple.WebKit:Process] WebContent[1326]: GPUProcessConnection::create(19)
+2026-12-30 18:13:31.393 Df Safari[1293:1c5f] [com.apple.WebKit:ProcessSuspension] 0x112288200 - GPUProcessProxy is taking a background assertion because a web process is requesting a connection
+2026-12-30 18:13:31.526 Df Safari[1293:1c5f] [com.apple.WebKit:Process] 0x112288200 - GPUProcessProxy::didFinishLaunching:
+2026-12-30 18:13:31.526 Df Safari[1293:1c5f] [com.apple.WebKit:Process] 0x112288200 - GPUProcessProxy::connectionWillOpen:
+2026-12-30 18:13:31.527 Df Safari[1293:1d66] [com.apple.WebKit:ProcessSuspension] 0x1121700c0 - ProcessAssertion::acquireSync Trying to take RBS assertion 'GPUProcess Foreground Assertion' for process with PID=1425
+2026-12-30 18:13:31.529 Df Safari[1293:1d66] [com.apple.WebKit:ProcessSuspension] 0x1121700c0 - ProcessAssertion::acquireSync Successfully took RBS assertion 'GPUProcess Foreground Assertion' for process with PID=1425
+2026-12-30 18:13:32.005 Df Safari[1293:1e96] [com.apple.WebKit:Process] WebContent[1326]: GPUProcessConnection::didInitialize(19)
+2026-12-30 18:21:06.706 Df Safari[1293:8adf] [com.apple.WebKit:ProcessSuspension] 0x112170240 - ProcessAssertion::acquireSync Trying to take RBS assertion 'GPUProcess Background Assertion' for process with PID=1425
+2026-12-30 18:21:06.720 Df Safari[1293:8adf] [com.apple.WebKit:ProcessSuspension] 0x112170240 - ProcessAssertion::acquireSync Successfully took RBS assertion 'GPUProcess Background Assertion' for process with PID=1425
+2026-12-30 18:21:07.704 Df Safari[1293:1c5f] [com.apple.WebKit:ProcessSuspension] 0x1121700c0 - ~ProcessAssertion: Releasing process assertion 'GPUProcess Foreground Assertion' for process with PID=1425
