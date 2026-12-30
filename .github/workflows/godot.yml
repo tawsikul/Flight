@@ -1,0 +1,105 @@
+# Builds the Godot version of the game for Windows, Android and iPad every time the branch "godot" changes, and puts the files in the release "godot-latest"
+name: Godot builds
+on:
+  push:
+    branches: [godot]
+permissions:
+  contents: write
+concurrency:
+  group: godot
+  cancel-in-progress: true
+env:
+  GV: 4.8-stable
+  GD: 4.8.stable
+  BASE: https://github.com/godotengine/godot/releases/download/4.8-stable
+jobs:
+  pc-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: game/.godot
+          key: imp-linux-${{ hashFiles('game/planes/**', 'game/tex/**', 'game/snd/**', 'game/project.godot') }}
+      - name: Godot
+        run: |
+          curl -sSL -o g.zip $BASE/Godot_v${GV}_linux.x86_64.zip && unzip -q g.zip && mv Godot_v${GV}_linux.x86_64 godot && chmod +x godot
+          curl -sSL -o t.tpz $BASE/Godot_v${GV}_export_templates.tpz
+          T=~/.local/share/godot/export_templates/$GD; mkdir -p $T && unzip -q -j t.tpz 'templates/version.txt' 'templates/windows_release_x86_64*' 'templates/windows_debug_x86_64*' 'templates/android_*.apk' -d $T && rm t.tpz && ls -la $T
+      - name: Import
+        run: ./godot --headless --path game --import 2>&1 | tail -5 || ./godot --headless --path game --import 2>&1 | tail -5
+      - name: Check the flight model against the browser game
+        run: ./godot --headless --path game -s tools/phys_check.gd 2>&1 | grep "DIFF\|flights" ; ./godot --headless --path game -s tools/phys_check.gd 2>&1 | grep -q "differing 0 "
+      - name: Windows
+        run: mkdir -p game/build/windows out && ./godot --headless --path game --export-release Windows build/windows/Flight.exe 2>&1 | tail -3 && (cd game/build/windows && zip -q ../../../out/Flight-Windows.zip Flight.exe) && ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/Flight-Windows.zip
+      - name: Android
+        continue-on-error: true
+        run: |
+          keytool -genkeypair -keystore $HOME/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "$ANDROID_HOME" "$JAVA_HOME_17_X64" "$HOME/debug.keystore" > ~/.config/godot/editor_settings-4.8.tres
+          mkdir -p game/build/android && ./godot --headless --path game --export-debug Android build/android/Flight.apk 2>&1 | grep -iv "savepack\|^$" | tail -25
+          cp game/build/android/Flight.apk out/Flight-Android.apk && ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android
+          path: out/Flight-Android.apk
+          if-no-files-found: ignore
+  ipad:
+    runs-on: macos-latest
+    timeout-minutes: 70
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: game/.godot
+          key: imp-mac-${{ hashFiles('game/planes/**', 'game/tex/**', 'game/snd/**', 'game/project.godot') }}
+      - name: Godot
+        run: |
+          curl -sSL -o g.zip $BASE/Godot_v${GV}_macos.arm64.zip && unzip -q g.zip && ls
+          curl -sSL -o t.tpz $BASE/Godot_v${GV}_export_templates.tpz
+          T="$HOME/Library/Application Support/Godot/export_templates/$GD"; mkdir -p "$T" && unzip -q -j t.tpz 'templates/version.txt' 'templates/ios.zip' -d "$T" && rm t.tpz && ls -la "$T"
+          xcodebuild -version
+      - name: Import
+        run: |
+          G=$(ls -d *.app | head -1)/Contents/MacOS/Godot; echo "G=$PWD/$G" >> $GITHUB_ENV
+          "./$G" --headless --path game --import 2>&1 | tail -5 || "./$G" --headless --path game --import 2>&1 | tail -5
+      - name: Xcode project
+        run: |
+          mkdir -p game/build/ios out
+          "$G" --headless --path game --export-release iOS build/ios/Flight.ipa 2>&1 | grep -iv "savepack\|^$" | tail -30 || true
+          ls -la game/build/ios
+      - name: Build the app without signing
+        run: |
+          cd game/build/ios
+          P=$(ls -d *.xcodeproj | head -1); xcodebuild -list -project "$P" | tail -12
+          xcodebuild -project "$P" -scheme "${P%.xcodeproj}" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build 2>&1 | grep -E "error|warning: unable|BUILD|\*\*" | tail -40
+          APP=$(find dd/Build/Products -maxdepth 2 -name '*.app' | head -1); echo "app: $APP"; du -sh "$APP"
+          mkdir Payload && cp -R "$APP" Payload/ && zip -qry "$GITHUB_WORKSPACE/out/Flight-iPad.ipa" Payload && ls -la "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipad
+          path: out/Flight-iPad.ipa
+  release:
+    needs: [pc-android, ipad]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: a
+          merge-multiple: true
+      - name: Put the files in the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la a || exit 0
+          gh release view godot-latest -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create godot-latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Flight, Godot version (test builds)" --notes "Test builds of the Godot version, made automatically from the branch godot. Windows: unzip and run Flight.exe. Android: install the .apk. iPad: the .ipa is not signed; it is put on the iPad from a computer with a sideloading tool."
+          gh release upload godot-latest a/* -R "$GITHUB_REPOSITORY" --clobber
