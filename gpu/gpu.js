@@ -37,7 +37,7 @@ class GL {
   constructor(canvas, dev, ctx, cfmt, naga, opt) {
     const lim = dev.limits; Object.defineProperty(this, 'canvas', { value: canvas }); this.dev = dev; this.q = dev.queue; this.ctx = ctx; this.cfmt = cfmt; this.naga = naga; this.opt = opt; this.isGPU = true; this.lost = false; this.errs = []; this.count = 0; 
     dev.addEventListener('uncapturederror', e => this.note(e.error.message));
-    dev.lost.then(i => { const why = 'lost, ' + i.reason + ' ' + i.message; if (i.reason === 'destroyed') { this.doubt = why; this.eye.at = 1e6; } else this.gone(why); });      // Safari says "destroyed" when its graphics process died, but also when nothing is wrong at all: the eye decides
+    dev.lost.then(i => { const why = 'lost, ' + i.reason + ' ' + i.message; if (i.reason === 'destroyed') { this.doubt = why; this.eye.at = 1e6; if (!this.alive()) this.gone(why); } else this.gone(why); });      // Safari says "destroyed" when its graphics process died, but also when nothing is wrong at all: the eye decides
     // how much graphics memory is in use, and an eye that sees whether pictures really come out: see look()
     { const BP = {}; for (const k in FMT) BP[FMT[k][0]] = FMT[k][1]; BP[cfmt] = 4; this.mem = 0; this.memTop = 0; const ct = dev.createTexture.bind(dev), cb = dev.createBuffer.bind(dev), keep = (x, z) => { this.mem += z; this.memTop = Math.max(this.memTop, this.mem); const f = x.destroy.bind(x); x.destroy = () => { this.mem -= z; z = 0; f(); }; return x; };
       dev.createTexture = d => { const q = d.size, w = q.width || q[0], h = q.height || q[1] || 1, l = q.depthOrArrayLayers || q[2] || 1; let z = 0; for (let i = 0; i < (d.mipLevelCount || 1); i++) z += Math.max(1, w >> i) * Math.max(1, h >> i); return keep(ct(d), z * l * (BP[d.format] || 4) * (d.sampleCount || 1)); }; dev.createBuffer = d => keep(cb(d), d.size); }
@@ -46,7 +46,7 @@ class GL {
     // uniforms go into one long buffer, written once a frame
     this.RING = 1 << 22; this.ring = new Float32Array(this.RING / 4); this.ringAt = 0; this.ringG = dev.createBuffer({ size: this.RING, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); this.g0L = new Map(); this.g0 = new Map();
     this.zero = dev.createBuffer({ size: 64, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); this.q.writeBuffer(this.zero, 0, new Float32Array([0, 0, 0, 1]));
-    this.busy = 0; this.falls = 0; this.gms = 0; this.doneAt = 0; /* gms: how long the chip works on one picture, about */ this.sentN = 0; this.doneN = 0; this.sentAt = 0; this.batch = 1; this.pre = []; this.todo = []; this.pass = null; this.bin = []; this.recs = []; this.recN = 0; this.sched = false; this.samplers = new Map(); this.layouts = new Map(); this.interns = new Map(); this.stat = { flush: 0, mid: 0, pass: 0, draws: 0, pipes: 0, pipeMs: 0, wgslMs: 0, blocks: 0, bytes: 0 };
+    this.busy = 0; this.gms = 0; this.doneAt = 0; /* gms: how long the chip works on one picture, about */ this.sentN = 0; this.doneN = 0; this.sentAt = 0; this.batch = 1; this.pre = []; this.todo = []; this.pass = null; this.bin = []; this.recs = []; this.recN = 0; this.sched = false; this.samplers = new Map(); this.layouts = new Map(); this.interns = new Map(); this.stat = { flush: 0, mid: 0, pass: 0, draws: 0, pipes: 0, pipeMs: 0, wgslMs: 0, blocks: 0, bytes: 0 };
     this.units = Array.from({ length: 32 }, () => ({ [T2D]: null, [TCUBE]: null, [TARR]: null, [T3D]: null })); this.au = 0; this.vao0 = new Vao(); this.vao = this.vao0; this.ab = null; this.rb = null; this.fbD = null; this.fbR = null; this.fb0 = new Fbo(); this.prog = null;
     this.vp = [0, 0, canvas.width, canvas.height]; this.dr = [0, 1]; this.sc = [0, 0, canvas.width, canvas.height]; this.scOn = false; this.vpO = null; this.scO = null; this.cc = [0, 0, 0, 0]; this.cd = 1;
     this.S = { bl: false, er: 0x8006, ea: 0x8006, sr: 1, dr: 0, sa: 1, da: 0, dt: false, dm: true, df: 0x201, cu: false, cf: 0x405, ff: 0x901, cm: 15, po: false, pf: 0, pu: 0, a2c: false }; this.sId = 0; this.sObj = null; this.sDirty = true; this.sMap = new Map();
@@ -80,8 +80,9 @@ class GL {
   }
   // everything handed over so far is finished
   idle() { this.flush(); return Promise.race([this.q.onSubmittedWorkDone().catch(() => {}), new Promise(r => setTimeout(r, 6000))]); }
-  // a call that a living graphics process never refuses. Three in a row: it has stopped
-  fell(e) { const m = String(e && e.message || e); if (!/InvalidState|Unable to make|Unable to create/.test((e && e.name) + m)) return false; if (++this.falls > 2) this.gone((this.doubt ? this.doubt + ', ' : '') + m.slice(0, 120)); return true; }
+  // Safari's calls start to throw when its graphics process has ended. The test: an empty order, which a living one never refuses
+  alive() { try { this.dev.createCommandEncoder(); return true; } catch (e) { return false; } }
+  fell(e) { if (this.lost) return true; const m = String(e && e.message || e); if (!/InvalidState|Unable to/.test((e && e.name || '') + m) || this.alive()) return false; this.gone((this.doubt ? this.doubt + ', ' : '') + m.slice(0, 120)); return true; }
   isContextLost() { return this.lost; } getError() { return 0; } getSupportedExtensions() { return []; }
   getExtension(n) { if (n === 'EXT_texture_filter_anisotropic') return { TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF }; if (n === 'EXT_color_buffer_float' || n === 'EXT_color_buffer_half_float' || n === 'OES_texture_float_linear') return {}; return null; }
   getShaderPrecisionFormat() { return { rangeMin: 127, rangeMax: 127, precision: 23 }; }
@@ -213,7 +214,7 @@ class GL {
   now(R, s) {
     const D = this.dev; D.pushErrorScope('internal'); D.pushErrorScope('validation'); const P = this.cook(R), bad = e => { if (e) { this.dead.add(P); this.note(R.n + ': ' + e.message); } }; D.popErrorScope().then(bad, () => {}); D.popErrorScope().then(bad, () => {}); this.ready.set(s, P); this.late.push(s); this.lately = [...(this.lately || []).slice(-3), [R.n.replace('Material', ''), performance.now()]]; if (this.builder) this.builder.last = performance.now(); return P;
   }
-  note(m) { this.count = (this.count || 0) + 1; if (this.errs.length < 60) this.errs.push(m); if (this.errs.length < 8) console.error('WebGPU: ' + m); if (this.onNote) this.onNote(m); }
+  note(m) { if (this.fell(m)) return; this.count = (this.count || 0) + 1; if (this.errs.length < 60) this.errs.push(m); if (this.errs.length < 8) console.error('WebGPU: ' + m); if (this.onNote) this.onNote(m); }
   // ---- where to draw
   createFramebuffer() { return new Fbo(); } deleteFramebuffer(f) { if (this.fbD === f) this.bindFramebuffer(0x8D40, null); } createRenderbuffer() { const t = new Tex(); t.rb = true; return t; } deleteRenderbuffer(t) { if (t) this.drop(t); } bindRenderbuffer(t, r) { this.rb = r; }
   bindFramebuffer(t, f) { if (t !== 0x8CA8 && this.fbD !== f) { this.fbD = f; this.endPass(); this.vpO = this.scO = null; } if (t !== 0x8CA9) this.fbR = f; }
@@ -313,7 +314,7 @@ class GL {
   // ---- sending it all off
   soon() { if (!this.sched) { this.sched = true; queueMicrotask(() => { this.sched = false; this.flush(); }); } }
   finish() { this.flush(); }
-  flush(mid) { if (this.lost) { this.pre = []; this.todo = []; this.recN = 0; this.ringAt = 0; return; } try { this.send(mid); this.falls = 0; } catch (e) { if (!this.fell(e)) throw e; } }
+  flush(mid) { if (this.lost) { this.pre = []; this.todo = []; this.recN = 0; this.ringAt = 0; return; } try { this.send(mid); } catch (e) { if (!this.fell(e)) throw e; } }
   send(mid) {
     this.endPass(); if (!this.pre.length && !this.todo.length) return; const st = this.stat, pre = this.pre, L = this.todo, used = this.ringAt, bin = this.bin, cmds = []; let seen = null; st.flush++; if (mid) st.mid++;
     this.pre = []; this.todo = []; this.bin = []; this.recN = 0; this.ringAt = 0; this.batch++; if (used) this.q.writeBuffer(this.ringG, 0, this.ring, 0, used / 4);

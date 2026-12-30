@@ -1126,7 +1126,7 @@ function frame(now) {
   if (!testing && !paused) gfx.pace(engine && !engine.builder.steady(now) ? 1 : raw); let dt = Math.min(raw, 0.1);
   beat += (dt - beat) * 0.1; owed += dt - beat; const pay = clamp(owed * 0.08, -0.0015, 0.0015); owed -= pay; if (Math.abs(owed) > 0.08) { owed = 0; beat = dt; } dt = beat + pay;
   if (paused && net.peers.size) showSheet(true); if (!going && !paused) { advance(dt); globe.step(dt); } else hudT -= dt; simT += dt * 1000; net.tick(simT - left * 1000); draw(paused ? 0 : dt); CPU.sum += performance.now() - t0; CPU.n++; CPU.all++;
-  if (engine && ++shown < 400) { if (engine.count > 12) { store.set('engine', ''); store.set('engine-try', ''); store.set('engine-why', engine.errs[0].slice(0, 300)); store.set('engine-tell', '1'); location.reload(); } else if (shown === 150) store.set('engine-try', ''); }
+  if (engine && ++shown < 400) { if (engine.count > 12 && !engine.lost) { store.set('engine', ''); store.set('engine-try', ''); store.set('engine-why', engine.errs[0].slice(0, 300)); store.set('engine-tell', '1'); location.reload(); } else if (shown === 150) store.set('engine-try', ''); }
 }
 
 // keep the flight going if the page is updated while someone is flying

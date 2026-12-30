@@ -15,7 +15,7 @@ export function makeBuilder(gl) {
     try {
       R = JSON.parse(s); if (!cache.has(R.v) || !cache.has(R.f)) return null; gl.dev.pushErrorScope('validation'); const p0 = gl.cook(R, true), no = gl.dev.popErrorScope(), ping = gl.q.onSubmittedWorkDone().then(() => performance.now() - t, () => 0);
       const P = await p0, ms = performance.now() - t, held = await ping; if (await no) throw Error('shader'); if (!has(s)) gl.ready.set(s, P); B.n++; B.ms += ms; return { ms, held };
-    } catch (e) { gl.cold = (gl.cold || 0) + 1; gl.coldWhy = (R && R.n || '?') + ': ' + (e.message || e); if (R) for (const k of [R.v, R.f]) { cache.delete(k); gl.mods.delete(k); } return null; } finally { B.active--; B.last = performance.now(); }
+    } catch (e) { if (gl.fell(e)) return null; gl.cold = (gl.cold || 0) + 1; gl.coldWhy = (R && R.n || '?') + ': ' + (e.message || e); if (R) for (const k of [R.v, R.f]) { cache.delete(k); gl.mods.delete(k); } return null; } finally { B.active--; B.last = performance.now(); }
   }
   // ---- helpers
   const hire = n => Promise.all(Array.from({ length: n }, () => new Promise(done => {
