@@ -22,8 +22,8 @@ export async function openGPU(canvas, naga, opt = {}) {
   const feats = ['timestamp-query', 'rg11b10ufloat-renderable'].filter(f => ad.features.has(f)); let dev;
   try { dev = await ad.requestDevice({ requiredFeatures: feats, requiredLimits: want }); } catch { dev = await ad.requestDevice(); }
   const ctx = canvas.getContext('webgpu'); if (!ctx) throw Error('the canvas gives no WebGPU');
-  const cfmt = navigator.gpu.getPreferredCanvasFormat(); ctx.configure({ device: dev, format: cfmt, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-  const gl = new GL(canvas, dev, ctx, cfmt, naga, opt); gl.info = ad.info || {}; gl.asked = { feats, want }; return gl;
+  const cfmt = navigator.gpu.getPreferredCanvasFormat(); const conf = { device: dev, format: cfmt, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }; ctx.configure(conf);
+  const gl = new GL(canvas, dev, ctx, cfmt, naga, opt); gl.info = ad.info || {}; gl.asked = { feats, want }; gl.conf = conf; return gl;
 }
 
 class Program { constructor() { this.id = ids++; this.sh = []; this.ok = false; this.log = ''; this.pipes = new Map(); this.groups = new Map(); this.mods = new Map(); this.last = null; this.lastG = null; } }
@@ -65,6 +65,8 @@ class GL {
     const E = this.eye; if (E.out) { if (++E.wait > E.many && performance.now() - E.asked > E.long) { E.wait = 0; E.asked = performance.now(); this.missed('no answer'); } return null; /* still waiting: never ask twice at once */ } if (++E.at < (E.bad ? 3 : 50)) return null; E.at = 0; E.wait = 0; E.asked = performance.now(); const n = E.out = ++E.n; this.q.writeBuffer(E.a, 0, new Uint32Array([n])); e.copyBufferToBuffer(E.a, 0, E.b, 0, 4);
     return () => E.b.mapAsync(GPUMapMode.READ).then(() => { const v = new Uint32Array(E.b.getMappedRange())[0]; E.b.unmap(); E.said = v + ' for ' + n; return v === n; }, x => { E.said = String(x && x.message || x); return false; }).then(ok => { if (E.out !== n) return; E.out = 0; if (ok) E.bad = 0; else this.missed('the picture was refused (' + E.said.slice(0, 120) + ')'); });
   }
+  // takes hold of the screen anew, right before a picture is drawn: after something covered the whole canvas a browser may go on showing the old picture
+  again() { if (this.lost || this.pass || this.todo.length) return; try { this.ctx.configure(this.conf); this.fb0.T = null; this.held = (this.held || 0) + 1; } catch (e) { this.note('the screen: ' + (e.message || e)); } }
   missed(why) { if (++this.eye.bad > 2) this.gone(why); }
   // ---- questions three.js asks at the start
   get drawingBufferWidth() { return this.canvas.width; } get drawingBufferHeight() { return this.canvas.height; } get drawingBufferColorSpace() { return 'srgb'; } set drawingBufferColorSpace(v) {} get unpackColorSpace() { return 'srgb'; } set unpackColorSpace(v) {}
