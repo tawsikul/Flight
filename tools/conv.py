@@ -2,7 +2,7 @@
 # Turns the browser game's plane files (m/<id>.json: numbers squeezed and stored as steps) into ordinary .glb files for Godot,
 # with every moving part as its own node, plus a small sheet (<id>.json) that says how the parts move.
 import json, base64, gzip, struct, sys, os, numpy as np
-SRC = '/home/claude/flightsim/m/'; OUT = '/home/claude/fg/game/planes/'
+SRC = '/home/claude/flightsim/m/'; OUT = os.environ.get('OUT', '/home/claude/fg/game/planes/')
 POLISH = {'a388','a359','b77w','c172','f16','f22','f35','sr71','conc','mig29','su35','a225','b789'}
 
 def unpack(j):

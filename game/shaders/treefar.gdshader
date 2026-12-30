@@ -1,0 +1,39 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
+// Far trees: two crossed pictures from the side and one from above, each with its own surface directions, so light falls on them as on the real ones.
+// Far away fewer stand, a little broader, and further still the two crossed pictures slowly become one that faces you.
+uniform sampler2D t_far : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D t_farn : filter_linear_mipmap, repeat_disable;
+uniform float u_near = 105.0;
+uniform float u_r = 2370.0;
+uniform float u_snow = 0.0;
+const vec3 KIND[6] = vec3[6](vec3(17.0, 8.33, 0.60), vec3(15.0, 6.8, 0.60), vec3(14.0, 3.84, 0.74), vec3(16.0, 5.29, 0.30), vec3(22.0, 6.72, 0.27), vec3(9.0, 3.9, 0.62));
+varying vec2 tq; varying float tv; varying float tf; varying vec2 tcs; varying vec3 tfl;
+void vertex() {
+	float kd = INSTANCE_CUSTOM.x; float an = INSTANCE_CUSTOM.y; float sc = INSTANCE_CUSTOM.w; int ki = int(kd); vec3 hw = KIND[ki];
+	vec3 tr = MODEL_MATRIX[3].xyz; vec3 te = CAMERA_POSITION_WORLD - tr; float dE = length(te);
+	tf = smoothstep(u_r, u_r * 0.82, dE); float kp = dE <= 850.0 ? 1.0 : pow(850.0 / dE, 1.2); float rk = fract(kd) * 1.0204; tf = min(tf, clamp((kp - rk) * 14.0 + 1.0, 0.0, 1.0));
+	float gs = sc * step(u_near, dE) * step(dE, u_r) * step(0.001, tf);
+	float top = step(VERTEX.y, -0.5); float one = 1.0; float an0 = an;
+	float far1 = smoothstep(360.0, 640.0, dE) * (1.0 - smoothstep(0.12, 0.30, te.y / dE));
+	if (far1 > 0.0) { float to = atan(te.x, te.z) - an; an += (to - PI * floor(to / PI + 0.5)) * far1; one = 1.0 - far1 * step(0.5, abs(VERTEX.z)) * (1.0 - top); }
+	float ca = cos(an), sa = sin(an);
+	vec3 lp = vec3(VERTEX.x * hw.y, mix(VERTEX.y * hw.x, hw.z * hw.x, top), VERTEX.z * hw.y) * gs * one; lp.xz *= 1.0 + 0.4 * (1.0 - kp); lp.y *= 1.0 + 0.04 * (1.0 - kp); lp *= mix(1.0, smoothstep(0.16, 0.42, te.y / dE), top);
+	float hy = lp.y / hw.x; lp.xz += (vec2(fract(an0 * 3.7), fract(an0 * 5.3)) - 0.5) * 0.10 * lp.y + hy * hy * vec2(0.16, 0.07) * (1.0 + sin(TIME * 1.3 + tr.x * 0.05 + tr.z * 0.04) + 0.4 * sin(TIME * 2.9 + tr.x * 0.31));
+	VERTEX = vec3(ca * lp.x + sa * lp.z, lp.y, -sa * lp.x + ca * lp.z);
+	tq = vec2((float(ki) * 341.0 + 1.0 + UV.x * 339.0) / 2048.0, UV.y); tcs = vec2(ca, sa);
+	vec3 pn = vec3(ca * NORMAL.x + sa * NORMAL.z, NORMAL.y, -sa * NORMAL.x + ca * NORMAL.z);
+	tfl = vec3(1.0) - 2.0 * abs(NORMAL) * step(dot(pn, te), 0.0);      // seen from behind: the picture's own facing direction turns round
+	tv = fract(an0 * 7.7);
+	NORMAL = vec3(0.0, 1.0, 0.0);
+}
+void fragment() {
+	vec4 t = texture(t_far, tq);
+	float a = t.a;
+	if (tf < 0.995) { float ig = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))); a *= clamp(tf * 1.25 - ig * 0.25, 0.0, 1.0); }
+	ALPHA = a; ALPHA_SCISSOR_THRESHOLD = 0.4; ALPHA_ANTIALIASING_EDGE = 0.4; ALPHA_TEXTURE_COORDINATE = tq * vec2(2048.0, 1365.0);
+	vec3 col = t.rgb * mix(vec3(0.78, 0.86, 0.84), vec3(1.30, 1.13, 0.94), tv);
+	ALBEDO = mix(col, vec3(0.74, 0.79, 0.86), u_snow * smoothstep(0.30, 0.75, t.g * 2.2 + tv * 0.35) * 0.8); ROUGHNESS = 1.0;
+	vec3 tn = (texture(t_farn, tq).xyz * 2.0 - 1.0) * tfl; tn = normalize(tn + vec3(0.0, 0.12, 0.0));
+	NORMAL = normalize((VIEW_MATRIX * vec4(tcs.x * tn.x + tcs.y * tn.z, tn.y, -tcs.y * tn.x + tcs.x * tn.z, 0.0)).xyz);
+}
