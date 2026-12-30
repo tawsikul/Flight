@@ -6,12 +6,12 @@ def log(*a):
 d=webdriver.Safari();d.set_script_timeout(170);d.set_page_load_timeout(120)
 try: d.set_window_size(1200,860)
 except Exception as e: log('size',e)
-STATE="""const S=window.__sim,L=k=>localStorage.getItem('fs-'+k);let r={why:L('engine-why'),lost:L('engine-lost'),eng:L('engine'),tr:L('engine-try'),load:(document.getElementById('load')||{}).textContent,say:(document.getElementById('say')||{}).textContent,fps:(document.getElementById('fps')||{}).textContent,wait:(document.getElementById('wait')||{}).className};if(S){const E=S.gfx.renderer.getContext();r.gpu=!!E.isGPU;if(E.isGPU)Object.assign(r,{built:E.builder.report(),ready:E.ready.size,late:E.late.length,cold:E.cold||0,coldWhy:E.coldWhy,errs:E.errs.slice(0,4),n:E.count,eye:[E.eye.n,E.eye.good,E.eye.bad,E.eye.said],doubt:E.doubt,gms:+E.gms.toFixed(1),sent:E.sentN,done:E.doneN,mem:Math.round(E.mem/1048576),plost:E.lost,info:[E.info.vendor,E.info.architecture]});r.p=S.s.p.map(v=>+v.toFixed(1));r.pl=S.plane().id}return JSON.stringify(r)"""
+STATE="""const S=window.__sim,L=k=>localStorage.getItem('fs-'+k);let r={why:L('engine-why'),lost:L('engine-lost'),eng:L('engine'),tr:L('engine-try'),load:(document.getElementById('load')||{}).textContent,say:(document.getElementById('say')||{}).textContent,fps:(document.getElementById('fps')||{}).textContent,wait:(document.getElementById('wait')||{}).className};if(S){const E=S.gfx.renderer.getContext();r.gpu=!!E.isGPU;if(E.isGPU)Object.assign(r,{built:E.builder.report(),ready:E.ready.size,late:E.late.length,cold:E.cold||0,coldWhy:E.coldWhy,errs:E.errs.slice(0,4),n:E.count,eye:[E.eye.n,E.eye.good,E.eye.bad,E.eye.said],doubt:E.doubt,gms:+E.gms.toFixed(1),sent:E.sentN,done:E.doneN,mem:Math.round(E.mem/1048576),plost:E.lost,info:[E.info.vendor,E.info.architecture]});r.p=S.s.p.map(v=>+v.toFixed(1));r.pl=S.plane().id;if(E.isGPU){r.reh=E.rehearsed;r.slices=E.slices;r.chain=!!E.chain}}return JSON.stringify(r)"""
 def state(n=''):
     try: log(n,d.execute_script(STATE))
     except Exception as e: log(n,'EXC',str(e)[:200])
 def slow(n):
-    try: log('SLOW',n,d.execute_script("const r=window.__rec?__rec.slow():null;return r&&r.of+' batches, last '+r.last+' now '+r.now+'\\n    '+r.list.map(x=>x.join(' | ')).join('\\n    ')"))
+    try: log('SLOW',n,d.execute_script("const r=window.__rec?__rec.slow(400):null;return r&&r.of+' batches, last '+r.last+' now '+r.now+'\\n    '+r.list.map(x=>x.join(' | ')).join('\\n    ')"))
     except Exception as e: log('slow EXC',str(e)[:200])
 def js(s,n=''):
     try: r=d.execute_script(s);log('ran',n or s[:80],'' if r is None else str(r)[:600])
@@ -27,6 +27,11 @@ try:
     for u in ('https://tiles.versatiles.org/tiles/osm/tiles.json','https://tiles.maps.eox.at/','https://tiles.mapterhorn.com/tilejson.json'):
         try: log(u,d.execute_async_script("const f=arguments[1];fetch(arguments[0]).then(r=>f(r.status+' '+r.type),e=>f('E '+e))",u))
         except Exception as e: log(u,str(e)[:120])
+    d.get(B+'tools/bench.html')
+    for i in range(60):
+        time.sleep(2)
+        if d.execute_script("return !!(window.__b&&__b.done)"): break
+    log('BENCH\n    '+d.execute_script("return __b.L.join('\\n    ')"))
     d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-engine','gpu');localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')")
     d.get(B+'?nosw&rec');up=False
     d.execute_script("window.__e=[];addEventListener('error',e=>__e.push(String(e.message)));addEventListener('unhandledrejection',e=>__e.push('rej '+String(e.reason)))")

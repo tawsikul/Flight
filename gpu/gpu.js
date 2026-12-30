@@ -79,7 +79,9 @@ class GL {
     if (t > 9000 && this.waits > 240) this.gone('a picture was never finished'); return true;
   }
   // everything handed over so far is finished
-  idle() { this.flush(); return Promise.race([this.q.onSubmittedWorkDone().catch(() => {}), new Promise(r => setTimeout(r, 6000))]); }
+  idle() { this.flush(); return Promise.race([Promise.resolve(this.chain).then(() => this.q.onSubmittedWorkDone()).catch(() => {}), new Promise(r => setTimeout(r, 6000))]); }
+  // asked once a second, also while the picture waits for something: has the graphics process ended?
+  pulse() { if (!this.lost && (this.doubt || this.busy || this.chain) && !this.alive()) this.gone((this.doubt ? this.doubt + ', ' : '') + 'its process has ended'); }
   // Safari's calls start to throw when its graphics process has ended. The test: an empty order, which a living one never refuses
   alive() { try { this.dev.createCommandEncoder(); return true; } catch (e) { return false; } }
   fell(e) { if (this.lost) return true; const m = String(e && e.message || e); if (!/InvalidState|Unable to/.test((e && e.name || '') + m) || this.alive()) return false; this.gone((this.doubt ? this.doubt + ', ' : '') + m.slice(0, 120)); return true; }
@@ -93,14 +95,14 @@ class GL {
   createBuffer() { return new Buf(); }
   // a buffer that a mesh still points at stays alive after it is deleted, as in WebGL: meshes may share it
   deleteBuffer(b) { if (b) { b.dead = true; this.free(b); } } free(b) { if (b && b.dead && b.refs <= 0 && b.gpu) { this.scrap(b.gpu, b.used); b.gpu = null; } }
-  scrap(g, used) { if (used === this.batch) this.bin.push(g); else g.destroy(); }      // what earlier frames still need of it stays until they are drawn
+  scrap(g, used) { if (used === this.batch || this.chain) this.bin.push(g); else g.destroy(); }      // what earlier frames still need of it stays until they are drawn
   swap(o, n) { if (o === n) return n; if (n) n.refs++; if (o) { o.refs--; this.free(o); } return n; }
   bindBuffer(t, b) { if (t === 0x8893) this.vao.eb = this.swap(this.vao.eb, b); else if (t === 0x8892) this.ab = b; else this.other = b; }
   buf(t) { return t === 0x8893 ? this.vao.eb : t === 0x8892 ? this.ab : this.other; }
   bufferData(t, d) {
     const b = this.buf(t), n = typeof d === 'number' ? d : d.byteLength, size = Math.max(4, (n + 3) & ~3); if (!b) return;
     if (b.gpu && (b.gpu.size !== size || b.used === this.batch)) { this.scrap(b.gpu, b.used); b.gpu = null; } b.size = n; b.ver = (b.ver || 0) + 1;
-    if (!b.gpu) { b.id = ids++; b.gpu = this.dev.createBuffer({ size, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC }); b.used = 0; }
+    if (!b.gpu) { b.id = ids++; b.gpu = this.dev.createBuffer({ size, usage: (t === 0x8893 ? GPUBufferUsage.INDEX : GPUBufferUsage.VERTEX) | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC }); b.used = 0; }
     if (typeof d !== 'number') this.put(b.gpu, 0, d, d.byteOffset, n);
   }
   bufferSubData(t, off, d, so = 0, len = 0) { const b = this.buf(t); if (!b || !b.gpu) return; if (b.used === this.batch) this.flush(true); const e = d.BYTES_PER_ELEMENT || 1; this.put(b.gpu, off, d, d.byteOffset + so * e, len ? len * e : d.byteLength - so * e); }
@@ -317,22 +319,42 @@ class GL {
   flush(mid) { if (this.lost) { this.pre = []; this.todo = []; this.recN = 0; this.ringAt = 0; return; } try { this.send(mid); } catch (e) { if (!this.fell(e)) throw e; } }
   send(mid) {
     this.endPass(); if (!this.pre.length && !this.todo.length) return; const st = this.stat, pre = this.pre, L = this.todo, used = this.ringAt, bin = this.bin, cmds = []; let seen = null; st.flush++; if (mid) st.mid++;
+    if (this.slow || this.chain) { this.slowly(pre, L, used, mid); return; }
     this.pre = []; this.todo = []; this.bin = []; this.recN = 0; this.ringAt = 0; this.batch++; if (used) this.q.writeBuffer(this.ringG, 0, this.ring, 0, used / 4);
     if (pre.length) { const e = this.dev.createCommandEncoder(); for (const j of pre) this.mips(e, j.mip); cmds.push(e.finish()); }
     if (L.length) { if (this.clock) this.clock.i = 0; const e = this.dev.createCommandEncoder(); for (let i = 0; i < L.length; i++) { const j = L[i]; if (j.pass) this.encode(e, j, L, i, mid); else if (j.mip) this.mips(e, j.mip); else if (j.copy) e.copyTextureToTexture({ texture: j.copy }, { texture: j.to }, j.s); else if (j.dep) this.depth(e, j); } if (!mid && this.canvasPass) seen = this.look(e); const c = this.clock, tm = c && c.i && !c.wait ? c : null; if (tm) { e.resolveQuerySet(c.set, 0, c.i * 2, c.a, 0); e.copyBufferToBuffer(c.a, 0, c.b, 0, c.i * 16); c.wait = true; } cmds.push(e.finish()); if (tm) queueMicrotask(() => this.readClock(c.i, c.tags.slice(0, c.i))); }
     this.q.submit(cmds); if (seen) seen(); for (const b of bin) b.destroy(); if (!mid) { if (this.canvasPass) { const n = ++this.sentN; this.busy = n - this.doneN; this.sentAt = performance.now(); const at = this.sentAt, done = () => { const t = performance.now(); this.gms += (Math.min(200, t - Math.max(at, this.doneAt)) - this.gms) * 0.08; this.doneAt = t; this.doneN = Math.max(this.doneN, n); this.busy = this.sentN - this.doneN; }; this.q.onSubmittedWorkDone().then(done, done); } this.canvasPass = 0; }
   }
-  encode(e, p, L, i, mid) {
+  // a and z: which of its drawings (a slice of them, or all), first and last: is it the first and the last slice?
+  // A rehearsal: the same drawings, but in thin slices, and each slice is only sent when the one before it is finished. Nothing of it reaches the screen.
+  // Safari checks every index list the first time it is drawn and every pipeline wakes up on its first use, so the first picture of a new place is many times heavier than the ones after it
+  slowly(pre, L, used, mid) {
+    const out = [], bin = this.bin, dev = this.dev, one = f => { const e = dev.createCommandEncoder(); f(e); out.push(e.finish()); };
+    this.pre = []; this.todo = []; this.bin = []; this.batch++;
+    if (used) { const b = dev.createBuffer({ size: used, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true }); new Float32Array(b.getMappedRange()).set(this.ring.subarray(0, used / 4)); b.unmap(); bin.push(b); one(e => e.copyBufferToBuffer(b, 0, this.ringG, 0, used)); }
+    for (const j of pre) one(e => this.mips(e, j.mip));
+    for (let i = 0; i < L.length; i++) {
+      const j = L[i]; if (j.mip) one(e => this.mips(e, j.mip)); else if (j.copy) one(e => e.copyTextureToTexture({ texture: j.copy }, { texture: j.to }, j.s)); else if (j.dep) one(e => this.depth(e, j));
+      else if (j.pass && j.f) { let a = j.from; do { let z = a, n = 0; while (z < j.to && z - a < 40 && (z === a || n < 240000)) { const c = this.recs[z++]; n += c.n * c.inst; } const from = a, to = z; one(e => this.encode(e, j, L, i, mid, from, to, from === j.from, to >= j.to)); a = z; } while (a < j.to); }
+    }
+    this.recN = 0; this.ringAt = 0; const before = this.chain, run = async () => {
+      let k = 1; for (let i = 0; i < out.length && !this.lost;) { const n = Math.min(k, out.length - i), t = performance.now(); try { this.q.submit(out.slice(i, i + n)); } catch (e) { if (!this.fell(e)) this.note('rehearsal: ' + (e.message || e)); break; } i += n; await this.q.onSubmittedWorkDone().catch(() => {}); const ms = performance.now() - t; this.slowest = Math.max(this.slowest || 0, ms); k = ms < 25 ? Math.min(8, k * 2) : ms > 90 ? 1 : k; }
+      for (const b of bin) b.destroy(); this.slices = (this.slices || 0) + out.length;
+    }, me = this.chain = (before || Promise.resolve()).then(run).catch(e => { this.note('rehearsal: ' + (e && e.message || e)); }).then(() => { if (this.chain === me) this.chain = null; });
+  }
+  // draws one picture in slices and says when all of it is done
+  async rehearse(draw) { if (this.lost) return; this.flush(); const t = performance.now(); this.slow = true; try { draw(); this.flush(); } finally { this.slow = false; } while (this.chain && !this.lost && performance.now() - t < 30000) await Promise.race([this.chain, new Promise(r => setTimeout(r, 1000))]); this.rehearsed = [...(this.rehearsed || []).slice(-7), [Math.round(performance.now() - t), Math.round(this.slowest || 0)]]; this.slowest = 0; }
+  encode(e, p, L, i, mid, a = p.from, z = p.to, first = true, last = true) {
     const n = p.to - p.from; if (!n && !p.clr && p.clrD === null && !p.res) return; this.stat.pass++; let cv, depth, color;
     if (!p.f) { cv = this.ctx.getCurrentTexture().createView(); const first = !this.canvasPass++; color = [{ view: cv, loadOp: p.clr || first ? 'clear' : 'load', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 1 }, storeOp: 'store' }]; }
     else {
       // is what was drawn needed again? A later pass on the same sheet that does not wipe it first needs it
       let keepD = p.keepD, seen = false; if (p.d && p.d.x.rb) { for (let k = i + 1; k < L.length; k++) { const q = L[k]; if (q.dep === p.d.x) { seen = keepD = true; break; } if (q.pass && q.d && q.d.x === p.d.x) { seen = true; if (q.clrD !== null) keepD = false; break; } } if (!seen && !mid) keepD = false; }
-      color = p.c.map((a, k) => { const on = !p.clr && !a.x.gone; return { view: p.cv[k], loadOp: on ? 'load' : 'clear', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 0 }, storeOp: p.keepC || on ? 'store' : 'discard', resolveTarget: p.res && !k ? p.res : undefined }; }); for (const a of p.c) a.x.gone = !p.keepC;
-      if (p.d) { const on = p.clrD === null && !p.d.x.gone; depth = { view: p.dv, depthLoadOp: on ? 'load' : 'clear', depthClearValue: p.clrD !== null ? p.clrD : 1, depthStoreOp: keepD || on ? 'store' : 'discard' }; p.d.x.gone = !keepD; }
+      color = p.c.map((a, k) => { const on = !first || (!p.clr && !a.x.gone); return { view: p.cv[k], loadOp: on ? 'load' : 'clear', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 0 }, storeOp: !last || p.keepC || on ? 'store' : 'discard', resolveTarget: last && p.res && !k ? p.res : undefined }; }); if (last) for (const a of p.c) a.x.gone = !p.keepC;
+      if (p.d) { const on = !first || (p.clrD === null && !p.d.x.gone); depth = { view: p.dv, depthLoadOp: on ? 'load' : 'clear', depthClearValue: p.clrD !== null ? p.clrD : 1, depthStoreOp: !last || keepD || on ? 'store' : 'discard' }; if (last) p.d.x.gone = !keepD; }
     }
     const r = e.beginRenderPass({ colorAttachments: color, depthStencilAttachment: depth, timestampWrites: this.clock ? this.stamp(p.tag) : undefined }); let P = null, g0 = null, uo = -1, g1 = null, ib = null, ibf = '', vp = null, sc = null; const vb = [], vo = [], off = this.off || (this.off = new Uint32Array(1));
-    for (let k = p.from; k < p.to; k++) {
+    for (let k = a; k < z; k++) {
       const c = this.recs[k]; if (!c.sc[2] || !c.sc[3] || this.dead.has(c.P)) continue; if (c.P !== P) r.setPipeline(P = c.P); if (c.g0 !== g0 || c.uo !== uo) { off[0] = uo = c.uo; r.setBindGroup(0, g0 = c.g0, off, 0, 1); } if (c.g1 && c.g1 !== g1) r.setBindGroup(1, g1 = c.g1);
       for (let j = 0; j < c.nv; j++) if (vb[j] !== c.vb[j] || vo[j] !== c.vo[j]) r.setVertexBuffer(j, vb[j] = c.vb[j], vo[j] = c.vo[j]);
       if (c.vp !== vp) { vp = c.vp; r.setViewport(vp[0], vp[1], vp[2], vp[3], vp[4], vp[5]); } if (c.sc !== sc) { sc = c.sc; r.setScissorRect(sc[0], sc[1], sc[2], sc[3]); }
