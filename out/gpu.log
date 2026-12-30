@@ -1,0 +1,57 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-30 09:38:19.016 Df com.apple.WebKit.GPU[1555:2063] [com.apple.xpc:connection] [0x9d124c280] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:38:19.016 Df com.apple.WebKit.GPU[1555:2063] [com.apple.xpc:connection] [0x9d124c500] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:38:19.016 Df com.apple.WebKit.GPU[1555:2063] [com.apple.xpc:connection] [0x9d124c640] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:38:19.017 E  com.apple.WebKit.GPU[1555:2063] [com.apple.TCC:access] send_message_with_reply_sync(): XPC_ERROR_CONNECTION_INVALID for message 0x9d10a40c0
+2026-12-30 09:38:19.059 F  com.apple.WebKit.GPU[1555:2063] [com.apple.CarbonCore:sharedcache] checkinWithServer Failed bootstrap_lookup2 for name of coreservicesd, kern_return_t=#1100/0x44c Permission denied name=com.apple.CoreServices.coreservicesd
+2026-12-30 09:38:19.101 Df com.apple.WebKit.GPU[1555:2063] [com.apple.xpc:connection] [0x9d124c780] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:38:24.591 Df com.apple.WebKit.GPU[1555:2071] [com.apple.xpc:connection] [0x9d124cb40] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:39:55.878 Df com.apple.WebKit.GPU[3369:35c1] [com.apple.xpc:connection] [0x9f1218280] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:39:55.880 Df com.apple.WebKit.GPU[3369:35c1] [com.apple.xpc:connection] [0x9f1218500] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:39:55.881 Df com.apple.WebKit.GPU[3369:35c1] [com.apple.xpc:connection] [0x9f1218640] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:39:55.881 E  com.apple.WebKit.GPU[3369:35c1] [com.apple.TCC:access] send_message_with_reply_sync(): XPC_ERROR_CONNECTION_INVALID for message 0x9f1058600
+2026-12-30 09:39:55.904 Df com.apple.WebKit.GPU[3369:35c1] [com.apple.xpc:connection] [0x9f1218140] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:39:56.051 F  com.apple.WebKit.GPU[3369:35c1] [com.apple.CarbonCore:sharedcache] checkinWithServer Failed bootstrap_lookup2 for name of coreservicesd, kern_return_t=#1100/0x44c Permission denied name=com.apple.CoreServices.coreservicesd
+2026-12-30 09:39:56.278 Df com.apple.WebKit.GPU[3369:3606] [com.apple.xpc:connection] [0x9f1218a00] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:30.149 Df com.apple.WebKit.GPU[4148:3e3e] [com.apple.xpc:connection] [0x99b248280] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:30.150 Df com.apple.WebKit.GPU[4148:3e3e] [com.apple.xpc:connection] [0x99b248500] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:30.150 Df com.apple.WebKit.GPU[4148:3e3e] [com.apple.xpc:connection] [0x99b248640] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:30.150 E  com.apple.WebKit.GPU[4148:3e3e] [com.apple.TCC:access] send_message_with_reply_sync(): XPC_ERROR_CONNECTION_INVALID for message 0x99b094000
+2026-12-30 09:40:30.178 Df com.apple.WebKit.GPU[4148:3e3e] [com.apple.xpc:connection] [0x99b248140] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:30.275 F  com.apple.WebKit.GPU[4148:3e3e] [com.apple.CarbonCore:sharedcache] checkinWithServer Failed bootstrap_lookup2 for name of coreservicesd, kern_return_t=#1100/0x44c Permission denied name=com.apple.CoreServices.coreservicesd
+2026-12-30 09:40:30.433 Df com.apple.WebKit.GPU[4148:3e92] [com.apple.xpc:connection] [0x99b248a00] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:45.843 Df com.apple.WebKit.GPU[4883:46a3] [com.apple.xpc:connection] [0x887260280] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:45.845 Df com.apple.WebKit.GPU[4883:46a3] [com.apple.xpc:connection] [0x887260500] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:45.845 Df com.apple.WebKit.GPU[4883:46a3] [com.apple.xpc:connection] [0x887260640] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:45.845 E  com.apple.WebKit.GPU[4883:46a3] [com.apple.TCC:access] send_message_with_reply_sync(): XPC_ERROR_CONNECTION_INVALID for message 0x887064000
+2026-12-30 09:40:45.866 Df com.apple.WebKit.GPU[4883:46a3] [com.apple.xpc:connection] [0x887260140] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:45.931 F  com.apple.WebKit.GPU[4883:46a3] [com.apple.CarbonCore:sharedcache] checkinWithServer Failed bootstrap_lookup2 for name of coreservicesd, kern_return_t=#1100/0x44c Permission denied name=com.apple.CoreServices.coreservicesd
+2026-12-30 09:40:46.025 Df com.apple.WebKit.GPU[4883:46a7] [com.apple.xpc:connection] [0x887260a00] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 09:40:58.312 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:58.336 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:58.344 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:58.363 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.554 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.559 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.565 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.573 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.585 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.599 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.604 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.618 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.634 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.652 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.692 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.739 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.752 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.763 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.807 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.817 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:40:59.829 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:41:00.057 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:41:00.113 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:41:00.132 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:41:24.822 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:42:42.209 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:42:42.211 E  com.apple.WebKit.GPU[4883:4995] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 09:42:42.231 E  com.apple.WebKit.GPU[4883:4994] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
