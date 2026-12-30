@@ -4,6 +4,7 @@ import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/
 import { mod } from './gfx.js';
 import { buildPlane } from './plane.js';
 import { G } from './terrain.js';
+import { pic as load1 } from './pics.js';
 import { hasRev, cutRev, cascade } from './revopen.js';
 
 const DEG = Math.PI / 180, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -13,7 +14,7 @@ export const DIRT = { uDirt: { value: 0 } };
 export const setAniso = n => { aniso = n; };
 let small = false; export const setSmall = v => { small = v; };      // phones get the cockpit pictures at half size
 const shrink = t => { const im = t.image; if (!small || !im || im.width <= 2048) return; const c = document.createElement('canvas'); c.width = im.width / 2; c.height = im.height / 2; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height); t.image = c; };
-const pic = (f, srgb) => new Promise(done => tl.load('m/' + f, t => { shrink(t); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso; t.wrapS = t.wrapT = THREE.RepeatWrapping; done(t); }, undefined, () => done(null)));
+const pic = async (f, srgb) => { const t = await load1('m/' + f, { srgb, aniso }); if (t && !t.isCompressedTexture) shrink(t); return t; };
 
 // paint, metal, rubber: physically based, with the baked shade kept in the corner colours' fourth number
 const AO = f => f.replace('#include <color_fragment>', 'diffuseColor.rgb *= vColor.rgb;')

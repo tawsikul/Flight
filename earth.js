@@ -1,7 +1,8 @@
 // The real Earth. The whole planet is there, but only the part around the plane is on the device: squares of ground
 // load as you come near, each one splitting into four sharper ones while you get closer.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
-import { U, mod, SOFT } from './gfx.js';
+import { SMALL, wrap } from './pics.js';
+import { U, mod, SOFT, ISLAND } from './gfx.js';
 import { G } from './terrain.js';
 import { hem, HANGS, HEM_GLSL } from './cells.js';
 import { swap } from './world.js';
@@ -79,9 +80,10 @@ export function makeEarth(gfx) {
       #include <opaque_fragment>`);
   }); };
 
+  let own = 0;      // how many pictures lie on the graphics chip
   const nodes = new Map(), group = new THREE.Group(); group.matrixAutoUpdate = false; group.visible = false; scene.add(group);
   const MAXZ = 17, key = (z, x, y) => z * 1e12 + x * 1e6 + y;
-  function node(z, x, y) { const k = key(z, x, y); let n = nodes.get(k); if (!n) { n = { k, z, x, y, X: x / 2 ** z, Y: y / 2 ** z, w: 1 / 2 ** z, mesh: null, ready: false, asked: false, none: false, more: true, lo: 0, hi: 0, used: 0, at: -1, x0: 0, z0: 0, s: 1, tries: 0 }; nodes.set(k, n); } return n; }
+  function node(z, x, y) { const k = key(z, x, y); let n = nodes.get(k); if (!n) { n = { k, z, x, y, X: x / 2 ** z, Y: y / 2 ** z, w: 1 / 2 ** z, mesh: null, ready: false, asked: false, none: false, more: true, lo: 0, hi: 0, used: 0, at: -1, x0: 0, z0: 0, s: 1, tries: 0, need: -1e9 }; nodes.set(k, n); } return n; }
   const put = n => { if (n.at === stamp) return; n.at = stamp; n.x0 = toX(n.X); n.z0 = toZ(n.Y); n.s = n.w * A.k; if (n.mesh) { n.mesh.matrixWorld.set(n.s, 0, 0, n.x0, 0, 1, 0, 0, 0, 0, n.s, n.z0, 0, 0, 0, 1); n.mesh.matrix.copy(n.mesh.matrixWorld); n.mesh.material.userData.box.value.set(n.s, Math.max(6, n.s * 0.02), 0, 0); } };
   // shape one square: heights and the way each spot faces
   function sculpt(n) {
@@ -104,32 +106,33 @@ export function makeEarth(gfx) {
   const fresh = [];                  // pictures that have arrived and wait for their turn to go to the graphics chip
   function ask(n, pri) {
     n.pri = pri; if (n.asked || n.none) return; n.asked = true; const zd = clamp(n.z - 2, 0, DEEP), k = 2 ** zd, e = 1.5 / (k * DEM), ts = []; for (const Y of [n.Y - e, n.Y + n.w + e]) for (const X of [n.X - e, n.X + n.w + e]) { const t = demTile(zd, Math.floor(X * k), Math.floor(Y * k), pri); if (t && !ts.includes(t)) ts.push(t); }
-    const e0 = era, job = { ask: staff.ask('img', [n.z, n.x, n.y], pri, () => (era !== e0 || frame - n.used > 240) && n.z > 7) }; Promise.all([job.ask, ...ts.map(t => t.wait)]).then(([r]) => { if (r && !r.im) throw 0; /* Safari can lose a picture on its way from the helper: ask again */ return [r]; }).then(([r]) => { if (!r) { n.none = true; return; } n.more = r.more; fresh.push([n, r.im]); }, () => { n.asked = false; n.tries++; if (n.tries > 4) { n.asked = true; setTimeout(() => { n.asked = false; n.tries = 0; }, 20000); } });
+    const e0 = era, job = { ask: staff.ask('img', [n.z, n.x, n.y, SMALL.on], pri, () => (era !== e0 || frame - n.used > 240) && n.z > 7) }; Promise.all([job.ask, ...ts.map(t => t.wait)]).then(([r]) => { if (r && !r.im) throw 0; /* Safari can lose a picture on its way from the helper: ask again */ return [r]; }).then(([r]) => { if (!r) { n.none = true; return; } n.more = r.more; fresh.push([n, r.im]); }, () => { n.asked = false; n.tries++; if (n.tries > 4) { n.asked = true; setTimeout(() => { n.asked = false; n.tries = 0; }, 20000); } });
   }
   function admit(most) {
-    let c = 0; fresh.sort((a, b) => b[0].pri - a[0].pri); while (fresh.length && c < most) { const [n, im] = fresh.shift(); if (n.ready) { im.close && im.close(); continue; } const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = gfx.level.aniso >= 8 ? 8 : gfx.level.aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; n.tex = t; gfx.renderer.initTexture(t); if (im.close) im.close(); t.image = null; t.source.data = { width: 512, height: 512 }; build(n); n.ready = true; c++; }
+    let c = 0; fresh.sort((a, b) => b[0].pri - a[0].pri); while (fresh.length && c < most) { const [n, im] = fresh.shift(); if (n.ready) { im.close && im.close(); continue; } const tight = !!im.sizes, t = tight ? wrap(im, true) : new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; if (tight) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = gfx.level.aniso >= 8 ? 8 : gfx.level.aniso; t.generateMipmaps = !tight; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; n.tex = t; gfx.renderer.initTexture(t); if (im.close) im.close(); if (!tight) { t.image = null; t.source.data = { width: 512, height: 512 }; } build(n); n.ready = true; own++; c++; }
   }
   // no picture for this square (open sea next to a coast): it takes its corner of the bigger picture above it, so the squares beside it can still get sharper
   function borrow(q, n) { const o = n.from || n, p = n.pic || [1, 0, 0]; q.from = o; o.lent = (o.lent || 0) + 1; q.pic = [p[0] / 2, p[1] + (q.x & 1) * p[0] / 2, p[2] + (q.y & 1) * p[0] / 2]; q.tex = o.tex; q.more = q.z < 12; build(q); q.ready = true; }
-  function forget(n) { if (n.from) { n.from.lent--; n.tex = n.from = null; } if (n.mesh) { group.remove(n.mesh); n.mesh.geometry.dispose(); n.mesh.material.dispose(); n.mesh = null; } if (n.tex) { n.tex.dispose(); n.tex = null; } nodes.delete(n.k); }
+  function forget(n) { if (n.from) { n.from.lent--; n.tex = n.from = null; } if (n.mesh) { group.remove(n.mesh); n.mesh.geometry.dispose(); n.mesh.material.dispose(); n.mesh = null; } if (n.tex) { n.tex.dispose(); n.tex = null; own--; } nodes.delete(n.k); }
 
   // ---- choose the squares to draw ----
   const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), box = new THREE.Box3(), list = []; let split = 1.25, shown = 0, best = 0, missing = 0;
   function update(cam) {
     if (!on) return; frame++; admit(gfx.level.q > 1 ? 3 : 2); pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(pm); const p = cam.position, g = groundAt(p.x, p.z), hi = Math.max(0, p.y - g), H = gfx.info.h || 800, pix = 2 * Math.tan(cam.fov * RAD / 2) / H; split = clamp(1 / (512 * 1.5 * pix) * (gfx.level.q > 1 ? 1 : 0.7), 0.85, 5); const reach = Math.min(420000, 60000 + 3570 * Math.sqrt(p.y + 50) * 1.05);
+    const cap = SMALL.on ? (gfx.level.q > 1 ? 250 : 150) : gfx.level.q > 1 ? (TOUCH ? 112 : 210) : TOUCH ? 72 : 90, room = own + fresh.length + staff.waiting < cap * 0.92;
     for (const n of list) if (n.mesh) n.mesh.visible = false; list.length = 0; shown = best = missing = 0; const drop = d => d * d * U.uCurve.value;
     const go = n => {
       put(n); n.used = frame; const dx = Math.max(n.x0 - p.x, 0, p.x - n.x0 - n.s), dz = Math.max(n.z0 - p.z, 0, p.z - n.z0 - n.s), flat = Math.hypot(dx, dz), up = n.ready ? Math.max(0, p.y - n.hi) : Math.max(0, hi), d = Math.hypot(flat, up * 0.9); if (flat > reach) return;
       const lo = n.ready ? n.lo : -100, top = n.ready ? n.hi : 9000, far = flat + n.s * 1.42; box.min.set(n.x0, lo - drop(far) - 60, n.z0); box.max.set(n.x0 + n.s, top + 5, n.z0 + n.s); const see = fr.intersectsBox(box), pri = n.s / (d + n.s * 0.15) * (see ? 3 : 1) + (n.z < 9 ? 20 : 0);
-      if (!n.ready) { ask(n, pri); if (see) missing++; return; }
-      if (d < n.s * split && n.more && n.z < MAXZ) { const c = [0, 1, 2, 3].map(i => node(n.z + 1, n.x * 2 + (i & 1), n.y * 2 + (i >> 1))); let all = true, no = 0; for (const q of c) { if (q.none) { no++; if (!q.ready) { q.used = frame; borrow(q, n); } } else if (!q.ready) { all = false; } } if (no === 4 && n.z >= 12) n.more = false; else if (all) { for (const q of c) go(q); return; } else for (const q of c) { q.used = frame; if (!q.ready) { ask(q, n.s / 2 / (d + n.s * 0.1) * (see ? 3 : 1)); if (see) missing++; } } }
+      if (see) n.need = frame; if (!n.ready) { if (see || room || n.z < 9) ask(n, pri); if (see) missing++; return; }
+      if (d < n.s * split && n.more && n.z < MAXZ) { const c = [0, 1, 2, 3].map(i => node(n.z + 1, n.x * 2 + (i & 1), n.y * 2 + (i >> 1))); let all = true, no = 0; for (const q of c) { if (q.none) { no++; if (!q.ready) { q.used = frame; borrow(q, n); } } else if (!q.ready) { all = false; } } if (no === 4 && n.z >= 12) n.more = false; else if (all) { if (see) for (const q of c) q.need = frame; for (const q of c) go(q); return; } else if (see || room) for (const q of c) { q.used = frame; if (see) q.need = frame; if (!q.ready) { ask(q, n.s / 2 / (d + n.s * 0.1) * (see ? 3 : 1)); if (see) missing++; } } }
       if (see) { n.mesh.visible = true; list.push(n); shown++; best = Math.max(best, n.z); }
     };
     const z = 7, k = 2 ** z, r = reach / A.k; for (let y = Math.floor((mY(p.z) - r) * k); y <= Math.floor((mY(p.z) + r) * k); y++) for (let x = Math.floor((mX(p.x) - r) * k); x <= Math.floor((mX(p.x) + r) * k); x++) if (y >= 0 && y < k) go(node(z, ((x % k) + k) % k, y));
     // always know the ground right under the plane, and roughly for a long way ahead
     if (frame % 20 === 1) { const q = 2 ** DEEP, cx = mX(p.x) * q, cy = mY(p.z) * q; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (Math.abs(cx - Math.floor(cx) - 0.5 - i) < 0.85 && Math.abs(cy - Math.floor(cy) - 0.5 - j) < 0.85) demTile(DEEP, Math.floor(cx) + i, Math.floor(cy) + j, 60); const w = 2 ** 8, ax = mX(p.x) * w, ay = mY(p.z) * w; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) demTile(8, Math.floor(ax) + i, Math.floor(ay) + j, 40); }
     // let go of what has not been needed for the longest time
-    if (frame % 30 === 0) { const cap = gfx.level.q > 1 ? (TOUCH ? 130 : 210) : 90, L = [...nodes.values()].filter(n => n.ready && !n.lent); if (L.length > cap) { L.sort((a, b) => a.used - b.used); for (let i = 0; i < L.length - cap; i++) if (frame - L[i].used > 60) forget(L[i]); } if (nodes.size > 1500) for (const n of nodes.values()) if (!n.ready && frame - n.used > 600) nodes.delete(n.k); const D = [...dem.values()].filter(t => t.done); if (D.length > 46) { D.sort((a, b) => a.used - b.used); for (let i = 0; i < D.length - 46; i++) if (frame - D[i].used > 120) dem.delete(D[i].k); } }
+    if (frame % 15 === 0) { if (own > cap) { const busy = new Set(); for (const n of nodes.values()) if (n.ready) busy.add(key(n.z - 1, n.x >> 1, n.y >> 1)); const L = [...nodes.values()].filter(n => n.ready && !n.lent && n.z > 8 && !busy.has(n.k) && frame - n.need > 45).sort((a, b) => a.need - b.need || b.z - a.z); for (let i = 0; i < Math.min(L.length, own - cap); i++) forget(L[i]); } if (nodes.size > 1500) for (const n of nodes.values()) if (!n.ready && frame - n.used > 600) nodes.delete(n.k); const D = [...dem.values()].filter(t => t.done); if (D.length > 46) { D.sort((a, b) => a.used - b.used); for (let i = 0; i < D.length - 46; i++) if (frame - D[i].used > 120) dem.delete(D[i].k); } }
   }
 
   // ask for every level of detail at one spot at the same time, instead of waiting for one before asking for the next
@@ -140,9 +143,9 @@ export function makeEarth(gfx) {
   const wet = new Map(); function isWater(x, z) { const X = mX(x) * 16384, Y = mY(z) * 16384, i = Math.floor(X), j = Math.floor(Y), k = i * 1e6 + j; let t = wet.get(k); if (!t) { t = { m: null }; wet.set(k, t); if (wet.size > 40) wet.delete(wet.keys().next().value); staff.ask('wet', [i, j], 50).then(m => { t.m = m; }, () => wet.delete(k)); } return t.m ? !!t.m[Math.floor((Y - j) * 256) * 256 + Math.floor((X - i) * 256)] : rawAt(X / 16384, Y / 16384) <= 0; }
   return {
     A, staff, group, nodes, dem, toX, toZ, mX, mY, groundAt, rawAt, isWater, reshape, demTile, update, use(o) { field.value = o.field; wood.value = o.wood; close.value = o.close; waves.value = o.waves; },
-    leave() { era++; }, setShape(f, p) { shape = f; pins = p; }, prime, get on() { return on; }, get stats() { return { shown, best, missing, waiting: staff.waiting, ready: [...nodes.values()].filter(n => n.ready).length, dem: dem.size, fresh: fresh.length }; },
+    leave() { era++; }, setShape(f, p) { shape = f; pins = p; }, prime, get on() { return on; }, get stats() { return { shown, best, missing, waiting: staff.waiting, ready: [...nodes.values()].filter(n => n.ready).length, own, dem: dem.size, fresh: fresh.length }; },
     // put the middle of the flat map here. gives how far everything has to move
     anchor(lat, lon) { const o = { X: A.X, Y: A.Y, k: A.k }; A.lat = lat; A.lon = lon; A.X = X_(lon); A.Y = Y_(lat); A.k = ROUND * Math.cos(lat * RAD); stamp++; return (x, z) => [(o.X + x / o.k - A.X) * A.k, (o.Y + z / o.k - A.Y) * A.k]; },
-    turn(v) { on = v; group.visible = v; U.uCurve.value = v ? 1 / 12742000 : 0; swap.ground = v ? groundAt : null; swap.water = v ? isWater : null; if (v) { this.sunH = this.sunH || U.uSunH.value; } }, flatSun,
+    turn(v) { on = v; if (v) for (const t of ISLAND) if (!t.isCompressedTexture) t.dispose(); group.visible = v; U.uCurve.value = v ? 1 / 12742000 : 0; swap.ground = v ? groundAt : null; swap.water = v ? isWater : null; if (v) { this.sunH = this.sunH || U.uSunH.value; } }, flatSun,
   };
 }

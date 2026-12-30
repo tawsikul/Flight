@@ -1,6 +1,6 @@
 // Airports (surfaces, buildings, vehicles, lights), trees and grass.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
-import { U, mod, SOFT, FOG_GLSL } from './gfx.js';
+import { U, mod, SOFT, FOG_GLSL, ISLAND } from './gfx.js';
 import { AIRPORTS, PAVED, SIZE, land, onRunway, rng, DEG, swap, env } from './world.js';
 import { loadModel } from './models.js';
 import { G, HEIGHT_GLSL, pic } from './terrain.js';
@@ -112,7 +112,7 @@ export async function makeAirports(gfx) {
     const g = new THREE.Group(); g.position.set(a.x, a.elev, a.z); g.rotation.y = -a.hdg * DEG; g.updateMatrixWorld(); groups.push(g); scene.add(g);     // inside g: right = across, back = -along
     const flat = (along, across, l, w, mat, lift) => { const q = new THREE.PlaneGeometry(w, l); q.rotateX(-Math.PI / 2); const m = new THREE.Mesh(q, mat); m.position.set(across, lift, -along); m.receiveShadow = true; m.renderOrder = -3; g.add(m); return m; };
     for (const [k, al, ac, l, w, kind] of PAVED) if (k === ai) { const m = flat(al, ac, l, w, kind === 'apron' ? slab : asphalt, 0.03); m.renderOrder = kind === 'apron' ? -3 : -2.9; }
-    const rw = flat(0, 0, a.len, a.wid, tarmac('r', runwayPicture(a), '.088,.089,.093'), 0.05); rw.renderOrder = -2.8;
+    const rp = runwayPicture(a); ISLAND.add(rp); const rw = flat(0, 0, a.len, a.wid, tarmac('r', rp, '.088,.089,.093'), 0.05); rw.renderOrder = -2.8;
     const line = (al, ac, l, w, m = yellow) => { const o = flat(al, ac, l, w, m, 0.06); o.renderOrder = -2.7; };
     const box = [], put = (name, al, ac, rot = 0, y = 0, s = 1) => box.push([name, al, ac, rot, y, s]);
     // a hangar with its doors towards the runway: [along, across to the doors, wide, deep, high]

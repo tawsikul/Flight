@@ -1,11 +1,11 @@
 // The island, the sea and the clouds.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
-import { U, mod, SOFT } from './gfx.js';
+import { U, mod, SOFT, ISLAND } from './gfx.js';
 import { hem, HANGS, HEM_GLSL } from './cells.js';
 import { SIZE, N, CELL, heights, rng, land as landAt } from './world.js';
 
-const tl = new THREE.TextureLoader();
-export const pic = (f, o = {}) => new Promise(done => tl.load(f, t => { t.colorSpace = o.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = o.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = o.aniso || 1; if (o.flip === false) t.flipY = false; done(t); }, undefined, () => done(null)));
+import { pic } from './pics.js';
+export { pic };
 export const G = { uHgt: { value: null }, uHgtF: { value: null }, uSlope: { value: null }, uCover: { value: null }, uDetail: { value: null }, uClip: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uSunE: { value: new THREE.Color() } };   // shared by everything on the ground
 const S = SIZE.toFixed(1), HALF = (SIZE / 2).toFixed(1), V1 = N + 1;
 export const HEIGHT_GLSL = `uniform highp sampler2D uHgt;
@@ -20,6 +20,7 @@ async function layers(f, fh, n) {
 export async function makeTerrain(gfx) {
   const { scene } = gfx, an = gfx.level.aniso;
   const [slope, cover, field, wood, rock, detail, waves, cloud] = await Promise.all([pic('w/slope.webp', { clamp: 1, flip: false, aniso: 4 }), pic('w/cover.webp', { clamp: 1, flip: false }), pic('w/field.webp', { srgb: 1, aniso: an }), pic('w/wood.webp', { srgb: 1, aniso: an }), pic('w/rock.webp', { srgb: 1, aniso: an }), pic('w/detail.webp', { aniso: 2 }), pic('w/waves.webp', { aniso: an }), pic('w/cloud.webp', { srgb: 1 })]);
+  for (const t of [slope, cover, rock]) if (t) ISLAND.add(t);
   const close = await layers('w/close.webp', 'w/closeh.webp', 4);
   const ht = new THREE.DataTexture(heights, V1, V1, THREE.RedFormat, THREE.FloatType); ht.needsUpdate = true; G.uHgt.value = ht;
   const hf = new Uint16Array(heights.length); for (let i = 0; i < hf.length; i++) hf[i] = THREE.DataUtils.toHalfFloat(heights[i]);

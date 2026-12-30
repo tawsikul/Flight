@@ -6,6 +6,7 @@ import { cook, lay0, lay1, mod } from './cook.js';
 const FMT = {      // sized format of WebGL -> [format of WebGPU, bytes a dot, may be smoothed]
   0x8058: ['rgba8unorm', 4, 1], 0x8C43: ['rgba8unorm-srgb', 4, 1], 0x8229: ['r8unorm', 1, 1], 0x822B: ['rg8unorm', 2, 1], 0x822D: ['r16float', 2, 1], 0x822F: ['rg16float', 4, 1], 0x881A: ['rgba16float', 8, 1],
   0x822E: ['r32float', 4, 0], 0x8230: ['rg32float', 8, 0], 0x8814: ['rgba32float', 16, 0], 0x8C3A: ['rg11b10ufloat', 4, 1], 0x8059: ['rgb10a2unorm', 4, 1], 0x8C3D: ['rgb9e5ufloat', 4, 1],
+  0x93B0: ['astc-4x4-unorm', 1, 1], 0x93D0: ['astc-4x4-unorm-srgb', 1, 1],
   0x81A5: ['depth16unorm', 2, 0, 1], 0x81A6: ['depth24plus', 4, 0, 1], 0x8CAC: ['depth32float', 4, 0, 1], 0x88F0: ['depth24plus', 4, 0, 1], 0x8CAD: ['depth32float', 4, 0, 1] };
 const LOOSE = { '6408,5121': 0x8058, '6408,5131': 0x881A, '6408,5126': 0x8814, '6403,5126': 0x822E, '6403,5131': 0x822D, '6403,5121': 0x8229, '6402,5125': 0x81A6, '6402,5123': 0x81A5, '6407,5121': 0x8058 };
 const BF = { 0: 'zero', 1: 'one', 0x300: 'src', 0x301: 'one-minus-src', 0x302: 'src-alpha', 0x303: 'one-minus-src-alpha', 0x304: 'dst-alpha', 0x305: 'one-minus-dst-alpha', 0x306: 'dst', 0x307: 'one-minus-dst', 0x308: 'src-alpha-saturated', 0x8001: 'constant', 0x8002: 'one-minus-constant' };
@@ -19,7 +20,7 @@ export async function openGPU(canvas, naga, opt = {}) {
   const ad = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); if (!ad) throw Error('no WebGPU adapter');
   const L = ad.limits, want = {}; for (const k of ['maxTextureDimension2D', 'maxTextureArrayLayers', 'maxVertexBuffers', 'maxVertexAttributes', 'maxBufferSize', 'maxUniformBufferBindingSize', 'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxInterStageShaderVariables', 'maxColorAttachmentBytesPerSample']) if (L[k] !== undefined) want[k] = L[k];
   if (L.minUniformBufferOffsetAlignment) want.minUniformBufferOffsetAlignment = L.minUniformBufferOffsetAlignment;
-  const feats = ['timestamp-query', 'rg11b10ufloat-renderable'].filter(f => ad.features.has(f)); let dev;
+  const feats = ['timestamp-query', 'rg11b10ufloat-renderable', 'texture-compression-astc'].filter(f => ad.features.has(f)); let dev;
   try { dev = await ad.requestDevice({ requiredFeatures: feats, requiredLimits: want }); } catch { dev = await ad.requestDevice(); }
   const ctx = canvas.getContext('webgpu'); if (!ctx) throw Error('the canvas gives no WebGPU');
   const cfmt = navigator.gpu.getPreferredCanvasFormat(); const conf = { device: dev, format: cfmt, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }; ctx.configure(conf);
@@ -40,7 +41,7 @@ class GL {
     dev.lost.then(i => { const why = 'lost, ' + i.reason + ' ' + i.message; if (i.reason === 'destroyed') { this.doubt = why; this.eye.at = 1e6; if (!this.alive()) this.gone(why); } else this.gone(why); });      // Safari says "destroyed" when its graphics process died, but also when nothing is wrong at all: the eye decides
     // how much graphics memory is in use, and an eye that sees whether pictures really come out: see look()
     { const BP = {}; for (const k in FMT) BP[FMT[k][0]] = FMT[k][1]; BP[cfmt] = 4; this.mem = 0; this.memTop = 0; const ct = dev.createTexture.bind(dev), cb = dev.createBuffer.bind(dev), keep = (x, z) => { this.mem += z; this.memTop = Math.max(this.memTop, this.mem); const f = x.destroy.bind(x); x.destroy = () => { this.mem -= z; z = 0; f(); }; return x; };
-      dev.createTexture = d => { const q = d.size, w = q.width || q[0], h = q.height || q[1] || 1, l = q.depthOrArrayLayers || q[2] || 1; let z = 0; for (let i = 0; i < (d.mipLevelCount || 1); i++) z += Math.max(1, w >> i) * Math.max(1, h >> i); return keep(ct(d), z * l * (BP[d.format] || 4) * (d.sampleCount || 1)); }; dev.createBuffer = d => keep(cb(d), d.size); }
+      dev.createTexture = d => { const q = d.size, w = q.width || q[0], h = q.height || q[1] || 1, l = q.depthOrArrayLayers || q[2] || 1; let z = 0; for (let i = 0; i < (d.mipLevelCount || 1); i++) z += Math.max(1, w >> i) * Math.max(1, h >> i); return keep(ct(d), d.usage & 0x20 ? 0 : z * l * (BP[d.format] || 4) * (d.sampleCount || 1)); }; dev.createBuffer = d => keep(cb(d), d.size); }
     this.eye = { n: 0, at: 0, out: 0, bad: 0, good: 0, wait: 0, asked: 0, many: 3, long: 12000 /* a slow or busy chip may take its time: that alone is no fault */, a: dev.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }), b: dev.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) }; this.born = performance.now();
     this.max2 = lim.maxTextureDimension2D; this.align = Math.max(32, lim.minUniformBufferOffsetAlignment || 256);
     // uniforms go into one long buffer, written once a frame
@@ -86,7 +87,7 @@ class GL {
   alive() { try { this.dev.createCommandEncoder(); return true; } catch (e) { return false; } }
   fell(e) { if (this.lost) return true; const m = String(e && e.message || e); if (!/InvalidState|Unable to/.test((e && e.name || '') + m) || this.alive()) return false; this.gone((this.doubt ? this.doubt + ', ' : '') + m.slice(0, 120)); return true; }
   isContextLost() { return this.lost; } getError() { return 0; } getSupportedExtensions() { return []; }
-  getExtension(n) { if (n === 'EXT_texture_filter_anisotropic') return { TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF }; if (n === 'EXT_color_buffer_float' || n === 'EXT_color_buffer_half_float' || n === 'OES_texture_float_linear') return {}; return null; }
+  getExtension(n) { if (n === 'WEBGL_compressed_texture_astc') return this.dev.features.has('texture-compression-astc') ? { COMPRESSED_RGBA_ASTC_4x4_KHR: 0x93B0, COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR: 0x93D0 } : null; if (n === 'EXT_texture_filter_anisotropic') return { TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF }; if (n === 'EXT_color_buffer_float' || n === 'EXT_color_buffer_half_float' || n === 'OES_texture_float_linear') return {}; return null; }
   getShaderPrecisionFormat() { return { rangeMin: 127, rangeMax: 127, precision: 23 }; }
   getParameter(k) {
     switch (k) { case 0x1F02: return 'WebGL 2.0 (drawn by WebGPU)'; case 0x84FF: return 16; case 0x0D33: case 0x851C: return this.max2; case 0x8872: case 0x8B4C: return 16; case 0x8B4D: return 32; case 0x8869: return 16; case 0x8DFB: case 0x8DFD: return 1024; case 0x8DFC: return 16; case 0x8D57: return 4; case 0x8A2F: return 24; case 0x0BA2: return new Int32Array([0, 0, this.canvas.width, this.canvas.height]); case 0x0C10: return new Int32Array([0, 0, this.canvas.width, this.canvas.height]); case 0x8B9A: return 0x1401; case 0x8B9B: return 0x1908; case 0x8CA6: return this.fbD; case 0x8CAA: return this.fbR; } return 0;
@@ -143,7 +144,7 @@ class GL {
     if (FMT[ifmt] && FMT[ifmt][3]) ifmt = 0x822E;
     if (x.gpu) { if (x.gpu.width === w && x.gpu.height === h && x.gpu.depthOrArrayLayers === d && x.f === FMT[ifmt] && x.levels >= levels) return; this.drop(x); }
     const f = FMT[ifmt]; if (!f) throw Error('texture format 0x' + ifmt.toString(16)); x.f = f; x.w = w; x.h = h; x.d = d; x.levels = levels; x.target = target; const three = target === T3D;
-    x.gpu = this.dev.createTexture({ size: [w, h, d], format: f[0], mipLevelCount: levels, dimension: three ? '3d' : '2d', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | (three || f[0] === 'rgb9e5ufloat' ? 0 : GPUTextureUsage.RENDER_ATTACHMENT) }); x.used = 0; x.smp = null; x.gone = !!f[3];      // WebGL starts a fresh depth sheet at "far away", WebGPU at "touching the eye"
+    x.gpu = this.dev.createTexture({ size: [w, h, d], format: f[0], mipLevelCount: levels, dimension: three ? '3d' : '2d', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | (three || f[0] === 'rgb9e5ufloat' || f[0].startsWith('astc') ? 0 : GPUTextureUsage.RENDER_ATTACHMENT) }); x.used = 0; x.smp = null; x.gone = !!f[3];      // WebGL starts a fresh depth sheet at "far away", WebGPU at "touching the eye"
   }
   texStorage2D(t, n, f, w, h) { this.make(this.cur(t), t, n | 0, f, w, h, t === TCUBE ? 6 : 1); } texStorage3D(t, n, f, w, h, d) { this.make(this.cur(t), t, n | 0, f, w, h, d); }
   texImage2D(t, l, i, a, b, c, f, ty, d) {
@@ -154,6 +155,9 @@ class GL {
   texImage3D(t, l, i, w, h, d, bo, f, ty, data) { const x = this.cur(t); if (l) return; this.make(x, t, 1, FMT[i] ? i : LOOSE[f + ',' + ty], w, h, d); if (data) this.data(x, 0, 0, 0, 0, w, h, d, f, ty, data, 0); }
   texSubImage2D(t, l, x0, y0, a, b, c, ty, d, so) { const x = this.cur(t), cube = t >= 0x8515 && t <= 0x851A ? t - 0x8515 : 0; if (arguments.length < 8) this.image(x, l, x0, y0, cube, c); else if (d) this.data(x, l, x0, y0, cube, a, b, 1, c, ty, d, so || 0); }
   texSubImage3D(t, l, x0, y0, z0, w, h, d, f, ty, data, so) { this.data(this.cur(t), l, x0, y0, z0, w, h, d, f, ty, data, so || 0); }
+  // squeezed pictures: blocks of 4 x 4 dots, 16 bytes each
+  compressedTexSubImage2D(t, l, x0, y0, w, h, f, d) { const x = this.cur(t), a = Math.ceil(w / 4), b = Math.ceil(h / 4); if (!d) return; this.fresh(x); this.q.writeTexture({ texture: x.gpu, mipLevel: l, origin: [x0, y0, 0] }, d, { bytesPerRow: a * 16, rowsPerImage: b }, [a * 4, b * 4, 1]); }
+  compressedTexImage2D(t, l, i, w, h, bo, d) { const x = this.cur(t); if (l === 0) this.make(x, t, Math.floor(Math.log2(Math.max(w, h))) + 1, i, w, h, 1); if (l < x.levels) this.compressedTexSubImage2D(t, l, 0, 0, w, h, i, d); }
   fresh(x) { if (x.used === this.batch) this.flush(true); }
   image(x, l, x0, y0, z, src) {
     this.fresh(x); const w = src.naturalWidth || src.videoWidth || src.width, h = src.naturalHeight || src.videoHeight || src.height; if (!w || !h) return;
@@ -222,7 +226,9 @@ class GL {
   bindFramebuffer(t, f) { if (t !== 0x8CA8 && this.fbD !== f) { this.fbD = f; this.endPass(); this.vpO = this.scO = null; } if (t !== 0x8CA9) this.fbR = f; }
   fbo(t) { return t === 0x8CA8 ? this.fbR : this.fbD; }
   renderbufferStorage(t, f, w, h) { this.renderbufferStorageMultisample(t, 0, f, w, h); }
-  renderbufferStorageMultisample(t, s, f, w, h) { const x = this.rb, ms = s > 1 ? 4 : 1, F = FMT[f]; if (x.gpu && x.w === w && x.h === h && x.ms === ms && x.f === F) return; this.drop(x); x.f = F; x.w = w; x.h = h; x.d = 1; x.ms = ms; x.levels = 1; x.gone = !!F[3]; x.gpu = this.dev.createTexture({ size: [w, h], format: F[0], sampleCount: ms, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); }
+  renderbufferStorageMultisample(t, s, f, w, h) { const x = this.rb, ms = s > 1 ? 4 : 1, F = FMT[f]; if (x.gpu && x.w === w && x.h === h && x.ms === ms && x.f === F) return; this.drop(x); x.f = F; x.w = w; x.h = h; x.d = 1; x.ms = ms; x.levels = 1; x.gone = !!F[3]; x.tr = ms > 1 && !F[3] && !this.noTr && /[?&]tr\b/.test(location.search) && !!GPUTextureUsage.TRANSIENT_ATTACHMENT; x.gpu = this.dev.createTexture({ size: [w, h], format: F[0], sampleCount: ms, usage: x.tr ? GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TRANSIENT_ATTACHMENT : GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); }
+  // a picture had to be sent off in two halves, so the sheet for the soft edges must outlive a pass after all: make an ordinary one
+  solid(x) { this.noTr = true; const o = x.gpu; x.tr = false; x.rv = new Map(); x.gpu = this.dev.createTexture({ size: [x.w, x.h], format: x.f[0], sampleCount: x.ms, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); this.bin.push(o); x.gone = true; this.fixed = (this.fixed || 0) + 1; }
   framebufferTexture2D(t, a, tt, x, l) { this.attach(t, a, x ? { x, l: l || 0, z: tt >= 0x8515 && tt <= 0x851A ? tt - 0x8515 : 0 } : null); } framebufferTextureLayer(t, a, x, l, z) { this.attach(t, a, x ? { x, l, z } : null); } framebufferRenderbuffer(t, a, tt, x) { this.attach(t, a, x ? { x, l: 0, z: 0 } : null); }
   attach(t, a, v) { const f = this.fbo(t); if (!f) return; if (f === this.fbD) this.endPass(); if (a >= 0x8CE0 && a < 0x8CF0) f.c[a - 0x8CE0] = v; else f.d = v; f.key = null; } checkFramebufferStatus() { return 0x8CD5; } drawBuffers() {} readBuffer() {}
   // what a pipeline has to know about the target
@@ -316,10 +322,10 @@ class GL {
   // ---- sending it all off
   soon() { if (!this.sched) { this.sched = true; queueMicrotask(() => { this.sched = false; this.flush(); }); } }
   finish() { this.flush(); }
-  flush(mid) { if (this.lost) { this.pre = []; this.todo = []; this.recN = 0; this.ringAt = 0; return; } try { this.send(mid); } catch (e) { if (!this.fell(e)) throw e; } }
+  flush(mid) { if (this.lost) { this.pre = []; this.todo = []; this.recN = 0; this.ringAt = 0; return; } try { this.send(mid); } catch (e) { if (!this.fell(e)) throw e; } if (this.halves) { this.solid(this.halves); this.halves = null; } }
   send(mid) {
     this.endPass(); if (!this.pre.length && !this.todo.length) return; const st = this.stat, pre = this.pre, L = this.todo, used = this.ringAt, bin = this.bin, cmds = []; let seen = null; st.flush++; if (mid) st.mid++;
-    if (this.slow || this.chain) { this.slowly(pre, L, used, mid); return; }
+    if (this.slow || this.chain) { this.slicing = true; try { this.slowly(pre, L, used, mid); } finally { this.slicing = false; } return; }
     this.pre = []; this.todo = []; this.bin = []; this.recN = 0; this.ringAt = 0; this.batch++; if (used) this.q.writeBuffer(this.ringG, 0, this.ring, 0, used / 4);
     if (pre.length) { const e = this.dev.createCommandEncoder(); for (const j of pre) this.mips(e, j.mip); cmds.push(e.finish()); }
     if (L.length) { if (this.clock) this.clock.i = 0; const e = this.dev.createCommandEncoder(); for (let i = 0; i < L.length; i++) { const j = L[i]; if (j.pass) this.encode(e, j, L, i, mid); else if (j.mip) this.mips(e, j.mip); else if (j.copy) e.copyTextureToTexture({ texture: j.copy }, { texture: j.to }, j.s); else if (j.dep) this.depth(e, j); } if (!mid && this.canvasPass) seen = this.look(e); const c = this.clock, tm = c && c.i && !c.wait ? c : null; if (tm) { e.resolveQuerySet(c.set, 0, c.i * 2, c.a, 0); e.copyBufferToBuffer(c.a, 0, c.b, 0, c.i * 16); c.wait = true; } cmds.push(e.finish()); if (tm) queueMicrotask(() => this.readClock(c.i, c.tags.slice(0, c.i))); }
@@ -350,7 +356,7 @@ class GL {
     else {
       // is what was drawn needed again? A later pass on the same sheet that does not wipe it first needs it
       let keepD = p.keepD, seen = false; if (p.d && p.d.x.rb) { for (let k = i + 1; k < L.length; k++) { const q = L[k]; if (q.dep === p.d.x) { seen = keepD = true; break; } if (q.pass && q.d && q.d.x === p.d.x) { seen = true; if (q.clrD !== null) keepD = false; break; } } if (!seen && !mid) keepD = false; }
-      color = p.c.map((a, k) => { const on = !first || (!p.clr && !a.x.gone); return { view: p.cv[k], loadOp: on ? 'load' : 'clear', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 0 }, storeOp: !last || p.keepC || on ? 'store' : 'discard', resolveTarget: last && p.res && !k ? p.res : undefined }; }); if (last) for (const a of p.c) a.x.gone = !p.keepC;
+      color = p.c.map((a, k) => { const on = !first || (!p.clr && !a.x.gone); if (a.x.tr) { if (!this.slicing && (on || !last || p.keepC)) this.halves = a.x; return { view: p.cv[k], loadOp: 'clear', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'discard', resolveTarget: last && p.res && !k ? p.res : undefined }; } return { view: p.cv[k], loadOp: on ? 'load' : 'clear', clearValue: p.clr || { r: 0, g: 0, b: 0, a: 0 }, storeOp: !last || p.keepC || on ? 'store' : 'discard', resolveTarget: last && p.res && !k ? p.res : undefined }; }); if (last) for (const a of p.c) a.x.gone = !p.keepC;
       if (p.d) { const on = !first || (p.clrD === null && !p.d.x.gone); depth = { view: p.dv, depthLoadOp: on ? 'load' : 'clear', depthClearValue: p.clrD !== null ? p.clrD : 1, depthStoreOp: !last || keepD || on ? 'store' : 'discard' }; if (last) p.d.x.gone = !keepD; }
     }
     const r = e.beginRenderPass({ colorAttachments: color, depthStencilAttachment: depth, timestampWrites: this.clock ? this.stamp(p.tag) : undefined }); let P = null, g0 = null, uo = -1, g1 = null, ib = null, ibf = '', vp = null, sc = null; const vb = [], vo = [], off = this.off || (this.off = new Uint32Array(1));
