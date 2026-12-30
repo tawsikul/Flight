@@ -13,6 +13,7 @@ const soon = (p, ms, other) => Promise.race([p.catch(() => other), new Promise(r
 // the shaders share most of their lines: every line is there once, and a shader is a row of steps through them ("a" = four times one on)
 function unpack(S, cache) { const L = S.lines.split('\n'); for (const k in S.words) { let p = 0, t = ''; for (const q of S.words[k].split(' ')) { if (q === 'a') for (let i = 0; i < 4; i++) t += L[++p] + '\n'; else t += L[p += +q] + '\n'; } cache.set(k, t); } }
 export async function openEngine(canvas) {
+  if (/[?&]rec\b/.test(location.search)) await import('./rec.js');      // for tests only
   if (!navigator.gpu) throw Error('this browser has no WebGPU');
   // seed.json: every shader and pipeline the game was seen to use while it was tested
   const seed = soon(fetch(new URL('seed.json', import.meta.url)).then(r => (r.ok ? r.json() : null)), 9000, null), own = soon(get('own'), 1500, null);

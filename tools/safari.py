@@ -10,6 +10,9 @@ STATE="""const S=window.__sim,L=k=>localStorage.getItem('fs-'+k);let r={why:L('e
 def state(n=''):
     try: log(n,d.execute_script(STATE))
     except Exception as e: log(n,'EXC',str(e)[:200])
+def slow(n):
+    try: log('SLOW',n,d.execute_script("const r=window.__rec?__rec.slow():null;return r&&r.of+' batches, last '+r.last+' now '+r.now+'\\n    '+r.list.map(x=>x.join(' | ')).join('\\n    ')"))
+    except Exception as e: log('slow EXC',str(e)[:200])
 def js(s,n=''):
     try: r=d.execute_script(s);log('ran',n or s[:80],'' if r is None else str(r)[:600])
     except Exception as e: log('EXC',n or s[:80],str(e)[:300])
@@ -25,26 +28,27 @@ try:
         try: log(u,d.execute_async_script("const f=arguments[1];fetch(arguments[0]).then(r=>f(r.status+' '+r.type),e=>f('E '+e))",u))
         except Exception as e: log(u,str(e)[:120])
     d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-engine','gpu');localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')")
-    d.get(B+'?nosw');up=False
+    d.get(B+'?nosw&rec');up=False
     d.execute_script("window.__e=[];addEventListener('error',e=>__e.push(String(e.message)));addEventListener('unhandledrejection',e=>__e.push('rej '+String(e.reason)))")
     for i in range(80):
         time.sleep(2.5);state('start')
         try:
             if d.execute_script("return !!window.__sim"): up=True;break
         except Exception: pass
-    log('up',up);shot('1-menu')
+    log('up',up);shot('1-menu');slow('1-menu')
     for i in range(6): time.sleep(3);state('menu')
+    slow('menu')
     js("__sim.menu.hide();__sim.start('stand')",'stand')
     for i in range(6): time.sleep(3);state('stand')
-    shot('2-stand')
-    js("__sim.view('captain')");time.sleep(6);state('cockpit');shot('3-cockpit')
-    js("__sim.start('far');__sim.view('chase')");time.sleep(10);state('air');shot('4-air')
+    shot('2-stand');slow('2-stand')
+    js("__sim.view('captain')");time.sleep(6);state('cockpit');shot('3-cockpit');slow('3-cockpit')
+    js("__sim.start('far');__sim.view('chase')");time.sleep(10);state('air');shot('4-air');slow('4-air')
     js("(async()=>{try{const m=await import('./globe.js'),B=await m.openBook();window.__v=await __sim.visit(B.code('VGHS'),'stand')}catch(e){window.__v=String(e)}})()",'Dhaka')
     for i in range(12): time.sleep(5);state('Dhaka')
-    js("return String(window.__v)+' '+JSON.stringify(window.__e)");shot('5-dhaka')
+    js("return String(window.__v)+' '+JSON.stringify(window.__e)");shot('5-dhaka');slow('5-dhaka')
     js("document.getElementById('bPush').click()",'plan');time.sleep(3);shot('6-plan');js("[...document.querySelectorAll('#gmap button')].find(q=>/^Push back/.test(q.textContent)).click()",'push')
     for i in range(10): time.sleep(4);state('push')
-    shot('7-push');js("return JSON.stringify(window.__e)")
+    shot('7-push');slow('7-push');js("return JSON.stringify(window.__e)")
 except Exception as e: log('STOP',traceback.format_exc()[-600:])
 finally:
     try: d.quit()
