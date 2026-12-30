@@ -1119,25 +1119,25 @@ function countFrame(now) {
 const CPU = { n: 0, sum: 0, all: 0 }; let shown = 0;
 // ---- the new engine: is everything built that this situation needs? If not, the picture waits a moment for it, instead of stumbling again and again afterwards
 // On Safari a new scene is first drawn twice where nobody sees it, in thin slices: see slowly() in gpu.js
-const practised = new Set(); let starts = 0; const practise = async k => { for (let i = 0; i < 2 && !engine.lost && (!k || sceneKey() === k); i++) await engine.rehearse(() => draw(0)); };
+const practised = new Set(), OLDWAY = /[?&]practise\b/.test(location.search); let starts = 0; const practise = async k => { for (let i = 0; i < 2 && !engine.lost && (!k || sceneKey() === k); i++) await engine.rehearse(() => draw(0)); };
 const sceneKey = () => [home1.on, crew && crew.on, P.id, sky.id, gfx.time, levelNow(), cams.id, globe.on, globe.on && globe.here ? globe.here.icao : '', starts].join();
 let holding = 0, sceneWas = ''; const laterOn = () => { const b = P.id, l = levBit(levelNow()); engine.builder.later([...engine.list(b, l, [7, 4, 3, 5]), ...engine.list(b, l), ...engine.known.filter(q => q[2] & l).map(q => q[0])]); }, levelNow = () => Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high';
 const lacking = () => { const dark = /night|evening|live/.test(gfx.time), wet = !/^(fair|clear)$/.test(sky.id); return engine.miss(P.id, levBit(levelNow()), [0, 1, 8, ...(home1.on ? [] : [2, 7]), ...(dark ? [3] : []), ...(wet ? [4] : []), ...(dark && wet ? [5] : []), ...(crew && crew.on ? [6] : []), ...(globe.on ? ['e'] : [])]); };
 function sceneReady() {
-  const k0 = sceneKey(); if (k0 === sceneWas) return; if (sceneWas.split(',')[2] !== P.id) practised.clear(); sceneWas = k0; if (!lacking().length && engine.pics.pending(renderer, scene).mb < 12 && !(engine.apple && !practised.has(k0))) return;
+  const k0 = sceneKey(); if (k0 === sceneWas) return; if (sceneWas.split(',')[2] !== P.id) practised.clear(); sceneWas = k0; if (!lacking().length && engine.pics.pending(renderer, scene).mb < 12 && !(OLDWAY && engine.apple && !practised.has(k0))) return;
   const box = $c('wait'), t = setTimeout(() => { box.textContent = 'Getting ready'; box.classList.add('on'); }, 350), end = () => { if (!holding) return; holding = 0; clearTimeout(t); box.classList.remove('on'); last = performance.now(); laterOn(); };
   holding = 1; const all = async () => {
     // the scene can change while all this goes on (a trip, another camera): then it starts again with the new one
     for (let i = 0; i < 8 && !engine.lost && holding; i++) {
       const k = sceneWas = sceneKey(), L = lacking(); if (L.length) await engine.builder.need(L, (a, n) => { box.textContent = `Getting ready, ${Math.round(a / n * 100)}%`; }); if (sceneKey() !== k) continue;
-      await engine.pics.prime(renderer, engine, engine.pics.pending(renderer, scene).list); if (engine.apple && !practised.has(k)) await practise(k); if (sceneKey() === k) { practised.add(k); return; }
+      await engine.pics.prime(renderer, engine, engine.pics.pending(renderer, scene).list); if (OLDWAY && engine.apple && !practised.has(k)) await practise(k); if (sceneKey() === k) { practised.add(k); return; }
     }
   }; all().then(end, end); setTimeout(end, 45000);
 }
 // the first picture of a new place, once everything for it is there
 async function peek() { if (engine && !sim.manual) for (let i = 0; i < 900; i++) { if (!holding) sceneReady(); if (!holding) break; await new Promise(r => setTimeout(r, 50)); } draw(0.016); }
 function frame(now) {
-  requestAnimationFrame(frame); if (engine && !sim.manual) { if (!holding) sceneReady(); if (holding) { last = now; return; } } if (gfx.every > 1 && (odd = !odd)) return; if (engine && !resized && engine.full()) return; resized = false; countFrame(now);
+  requestAnimationFrame(frame); if (engine && !sim.manual) { if (!holding) sceneReady(); if (holding || engine.chain) { last = now; return; } }      /* while a picture with new things in it goes to the chip in slices, time stands still too */ if (gfx.every > 1 && (odd = !odd)) return; if (engine && !resized && engine.full()) return; resized = false; countFrame(now);
   const raw = Math.max(0, (now - last) / 1000), t0 = performance.now(); last = now;
   if (sim.manual || !raw) return;
   if (!testing && !paused) gfx.pace(engine && !engine.builder.steady(now) ? 1 : raw); let dt = Math.min(raw, 0.1);
