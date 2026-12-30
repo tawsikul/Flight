@@ -70,7 +70,7 @@ let gfx, engine = null, engineSaid = '';
   }
 }
 try { gfx = createView(canvas, engine || undefined); } catch (e) { if (engineSaid && !/[?&]gpu\b/.test(location.search)) location.reload(); else $('fail').style.display = 'flex'; throw e; }
-const GIVEN = engine ? 'give3-' : 'give2-';
+const GIVEN = engine ? 'give4-' : 'give2-';
 // The new engine needs its shaders built before the first picture that uses them. What the first scene needs is built while the rest loads, the rest at the menu, and nothing in the middle of a flight
 const levBit = id => ({ high: 1, medium: 2, low: 4 }[id] || 1); let warmed = null, warmAt = [0, 1]; if (engine) warmed = engine.builder.need(engine.list(PLANES[store.get('plane', '')] ? store.get('plane', '') : 'c172', levBit(store.get('gfx', 'high')), [0, 1, 8]), (a, n) => { warmAt = [a, n]; });
 loadSurf(gfx.level.q > 1 ? 512 : 256, Math.min(8, gfx.level.aniso || 4));
