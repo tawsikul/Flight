@@ -45,7 +45,7 @@ func _ready() -> void:
 	for k in planes: Phys.prepare(planes[k])
 	world = IslandScene.new(); add_child(world)
 	forest = Forest.new(); add_child(forest)
-	clouds = Clouds.new(); add_child(clouds); clouds.set_sun(world.sun.global_transform.basis.z)
+	clouds = Clouds.new(); add_child(clouds); _light_clouds()
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.6; cam.far = 120000; add_child(cam); cam.make_current()
 	_build_ui(); _build_sound()
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg")
@@ -68,6 +68,9 @@ func _ready() -> void:
 	if sky.length() >= 4: net.join(sky)
 	get_tree().create_timer(3.0).timeout.connect(func() -> void:
 		var b := ConfigFile.new(); b.load("user://boot.cfg"); b.set_value("boot", "tries", 0); b.save("user://boot.cfg"))
+	world.set_time(cfg.get_value("game", "time", "morning")); _light_clouds()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("time="): world.set_time(a.substr(5)); _light_clouds()
 	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); AudioServer.set_bus_mute(0, muted)
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
 	for a in OS.get_cmdline_user_args():
@@ -205,7 +208,7 @@ func _sound(_dt: float) -> void:
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bMap", "bAtc", "bAP", "bFar", "bForm", "bAirFuel", "bTank", "bAbout", "bWx", "bTime", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
+const NOT_YET := ["bMap", "bAtc", "bAP", "bFar", "bForm", "bAirFuel", "bTank", "bAbout", "bWx", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -230,7 +233,7 @@ func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
 	for id in NOT_YET: H.b[id].off = true
-	H.txt("tWx", "Fair"); H.txt("tTime", "morning"); H.txt("tGfx", "high"); H.txt("tTank", "never runs out")
+	H.txt("tWx", "Fair"); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", "high"); H.txt("tTank", "never runs out")
 	H.stL.moved.connect(func(x: float, _y: float, dy: float) -> void:
 		rud_touch = signf(x) * maxf(0, absf(x) - 0.12) / 0.88
 		var d := dy / (H.stL.size.x * 1.35)
@@ -254,13 +257,21 @@ func _home() -> void:
 	H.cell("Plane", P.short); H.cell("From", World.AIRPORTS[home_i].name, "The island"); H.cell("To", "Anywhere", "Just fly around")
 	for q in STARTS:
 		if q[0] == start_at: H.cell("Start", q[1])
-	H.cell("Time", "Morning"); H.cell("Wx", "Fair")
+	H.cell("Time", IslandScene.TIMES[world.time_id].name); H.cell("Wx", "Fair")
 
 func _go_home() -> void:
 	cams.pick("chase"); H.hide_pals(); start("stand"); _show("home")
 
 func _fly() -> void:
 	look = Vector2.ZERO; start({"stand": "stand", "runway": false, "final": true}[start_at]); _show("fly"); say((stand.name + ", " if not stand.is_empty() else "") + World.AIRPORTS[home_i].name)
+
+func _light_clouds() -> void:
+	var k: Array = IslandScene.LOOK[world.time_id]; clouds.set_sun(world.sun.global_transform.basis.z)
+	clouds.set_light((k[2] as Color) * (k[3] * 2.4), (k[0] as Color).lerp(k[1], 0.3) * 1.15, (k[1] as Color) * 0.85)
+
+func _set_time(tid: String) -> void:
+	world.set_time(tid); _light_clouds(); _save("time", tid); H.txt("tTime", str(IslandScene.TIMES[tid].name).to_lower())
+	if screen == "home": _home()
 
 func _plane_items(after: Callable) -> Array:
 	var out := []
@@ -325,7 +336,11 @@ func _tap(id: String) -> void:
 			var L := []
 			for q in STARTS: L.append([q[1], q[2], q[0] == start_at, func() -> void: start_at = q[0]; _save("start", start_at); _home()])
 			L.append("Runway"); L.append(["Best for the wind", "", true, func() -> void: pass]); H.list("Start", L)
-		"hTime": H.list("Time", [["Morning", "", true, func() -> void: pass]])
+		"hTime", "bTime":
+			var L := []
+			for tid in IslandScene.TIMES: L.append([IslandScene.TIMES[tid].name, "", tid == world.time_id, func() -> void: _set_time(tid)])
+			if id == "hTime": H.list("Time", L)
+			else: H.open_menu("bTime", L)
 		"hWx": H.list("Wx", [["Fair", "", true, func() -> void: pass]])
 		"hFly": _fly()
 		"palsX": H.hide_pals()

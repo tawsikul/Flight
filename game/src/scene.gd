@@ -1,6 +1,17 @@
 extends Node3D
 const World = preload("res://src/world.gd")
 const Airport = preload("res://src/airport.gd")
+const Lamps = preload("res://src/lamps.gd")
+## The times of day (TIMES in gfx.js): where the sun stands. The colours of sky and light for each are set by hand here to come
+## close to the browser game, which works them out from the air itself.
+const TIMES := {"morning": {"name": "Morning", "el": 24.0, "az": 118.0}, "noon": {"name": "Midday", "el": 56.0, "az": 160.0}, "sunset": {"name": "Sunset", "el": 5.5, "az": 262.0}, "dusk": {"name": "Dusk", "el": -1.5, "az": 268.0}, "night": {"name": "Night", "el": 40.0, "az": 148.0}}
+const LOOK := {      # sky top, sky at the horizon, sunlight colour and strength, light from the sky, picture brightness, haze colour, how dark for the lamps
+	"morning": [Color(0.16, 0.36, 0.72), Color(0.62, 0.76, 0.90), Color(1.0, 0.955, 0.88), 1.05, 0.62, 0.92, Color(0.68, 0.78, 0.90), 0.0],
+	"noon": [Color(0.13, 0.33, 0.74), Color(0.60, 0.76, 0.93), Color(1.0, 0.98, 0.94), 1.12, 0.66, 0.88, Color(0.68, 0.79, 0.92), 0.0],
+	"sunset": [Color(0.42, 0.55, 0.74), Color(0.80, 0.76, 0.70), Color(1.0, 0.80, 0.62), 0.78, 1.0, 1.0, Color(0.78, 0.74, 0.72), 0.15],
+	"dusk": [Color(0.30, 0.30, 0.48), Color(0.72, 0.56, 0.62), Color(0.80, 0.60, 0.70), 0.14, 0.70, 1.0, Color(0.45, 0.38, 0.48), 0.75],
+	"night": [Color(0.015, 0.03, 0.09), Color(0.05, 0.08, 0.16), Color(0.55, 0.66, 1.0), 0.30, 0.40, 1.15, Color(0.04, 0.06, 0.11), 1.0]}
+var time_id := "morning"; var lamps: Lamps; var sky_mat: ProceduralSkyMaterial
 ## Everything you see of the island: ground, sea, runways, sky and sun.
 
 const CH := 32                 # cells in one piece of ground
@@ -11,10 +22,33 @@ var detail: Texture2D
 
 func _ready() -> void:
 	detail = load("res://tex/detail.webp")
-	_sky(); _land(); _sea(); _airports()
+	_sky(); _land(); _sea(); _airports(); lamps = Lamps.new(); add_child(lamps); set_time(time_id)
+
+func set_time(id: String) -> void:
+	if not TIMES.has(id): id = "morning"
+	time_id = id; var t: Dictionary = TIMES[id]; var k: Array = LOOK[id]; var el := deg_to_rad(t.el); var az := deg_to_rad(t.az)
+	var to_sun := Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))      # north is -z, east is +x
+	if id == "dusk": to_sun = Vector3(to_sun.x, 0.035, to_sun.z).normalized()      # the sun is just under the edge of the world: the last light comes in flat
+	sun.look_at_from_position(Vector3.ZERO, -to_sun, Vector3.UP); sun.light_color = k[2]; sun.light_energy = k[3]
+	sky_mat.sky_top_color = k[0]; sky_mat.sky_horizon_color = k[1]; sky_mat.ground_horizon_color = (k[1] as Color).lerp(k[0], 0.15); sky_mat.ground_bottom_color = (k[0] as Color).lerp(Color(0.2, 0.25, 0.22), 0.5) * (1.0 if k[7] < 0.5 else 0.3)
+	env.ambient_light_energy = k[4]; env.ambient_light_color = (Color(0.80, 0.80, 0.78) as Color).lerp(k[0], 0.5 * k[7]); env.tonemap_exposure = k[5]; env.fog_light_color = k[6]
+	if lamps: lamps.set_dark(k[7])
+	sky_mat.sky_cover = _stars() if id == "night" else null; sky_mat.sky_cover_modulate = Color(1, 1, 1, 1)
+
+static var star_tex: ImageTexture
+## the stars: a picture of the whole sky, made once
+static func _stars() -> ImageTexture:
+	if star_tex == null:
+		var im := Image.create(2048, 1024, false, Image.FORMAT_RGB8); im.fill(Color.BLACK); var rng := RandomNumberGenerator.new(); rng.seed = 7
+		for i in 2600:
+			var y := int(acos(rng.randf_range(-1, 1)) / PI * 1023); var x := rng.randi_range(0, 2047); var b := pow(rng.randf(), 3.0) * 0.9 + 0.1
+			im.set_pixel(x, y, Color(b, b, b * rng.randf_range(0.85, 1.0)))
+			if b > 0.6: im.set_pixel((x + 1) % 2048, y, Color(b, b, b) * 0.5)
+		star_tex = ImageTexture.create_from_image(im)
+	return star_tex
 
 func _sky() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat = ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.16, 0.36, 0.72); sky_mat.sky_horizon_color = Color(0.62, 0.76, 0.90); sky_mat.sky_curve = 0.12
 	sky_mat.ground_bottom_color = Color(0.20, 0.25, 0.22); sky_mat.ground_horizon_color = Color(0.62, 0.74, 0.86); sky_mat.ground_curve = 0.05
 	sky_mat.sun_angle_max = 6.0; sky_mat.sun_curve = 0.12; sky_mat.energy_multiplier = 1.0

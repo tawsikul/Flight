@@ -23,6 +23,9 @@ func _ready() -> void:
 	custom_aabb = AABB(Vector3(-WR, 0, -WR), Vector3(2 * WR, 6000, 2 * WR)); cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func set_sun(d: Vector3) -> void: mat.set_shader_parameter("u_sun_dir", d)
+## the light on the clouds: from the sun, from the sky above and from the sky at the side
+func set_light(sun_e: Color, up: Color, side: Color) -> void:
+	mat.set_shader_parameter("u_sun_e", Vector3(sun_e.r, sun_e.g, sun_e.b)); mat.set_shader_parameter("u_sky_up", Vector3(up.r, up.g, up.b)); mat.set_shader_parameter("u_sky_side", Vector3(side.r, side.g, side.b))
 
 ## far ones first, so near ones cover them
 func update(p: Vector3) -> void:
