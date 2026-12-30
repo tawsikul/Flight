@@ -12,7 +12,7 @@ function next() {
   clearTimeout(idle); if (!wait.size) idle = setTimeout(() => { if (wait.size || queue.length) return; for (const o of staff) o.w.terminate(); staff = []; }, 6000);
 }
 const BIG = /-in\.webp|c172-fus\.webp|f35-skin|b789-hull|a225-hull|conc-hull|mig29-skin/;
-function small(url, srgb, flip) { return new Promise(done => { const far = new URL(url, location.href).href, t = performance.now(); queue.push({ url: far, srgb, flip, px: BIG.test(url) ? 16e6 : 4.2e6, done: r => { if (!r || !r.data) { SMALL.no++; done(null); return; } SMALL.did++; SMALL.ms += performance.now() - t; done(r); } }); next(); }); }
+function small(url, srgb, flip) { return new Promise(done => { const far = new URL(url, location.href).href, t = performance.now(); queue.push({ url: far, srgb, flip, px: BIG.test(url) ? 16e6 : 4.2e6, done: r => { if (!r || !r.data) { SMALL.no++; if (r && r.bad && !SMALL.bad) SMALL.bad = r.bad; done(null); return; } SMALL.did++; SMALL.ms += performance.now() - t; done(r); } }); next(); }); }
 export function wrap(r, srgb) { const T = new THREE.CompressedTexture(r.sizes.map(([from, n, w, h]) => ({ data: new Uint8Array(r.data.buffer, from, n), width: w, height: h })), r.sizes[0][2], r.sizes[0][3], THREE.RGBA_ASTC_4x4_Format); T.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; T.magFilter = THREE.LinearFilter; T.minFilter = THREE.LinearMipmapLinearFilter; T.needsUpdate = true; T.onUpdate = () => { T.onUpdate = null; for (const m of T.mipmaps) m.data = null; }; return T; }
 // o: { srgb, clamp, flip, aniso }. Gives the texture, or null when the file is missing
 export async function pic(url, o = {}) {

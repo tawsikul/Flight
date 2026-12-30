@@ -391,7 +391,7 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;un
   const off = {};      // the speed test leaves things out through here
   const sunA = suns.slice(0, 1), sunB = suns.slice(1);
   // The three shadow maps are drawn one after the other and each wipes its depth first: one sheet of depth is enough for all of them
-  let depths = ''; function oneDepth() {
+  let depths = ''; const ownDepth = /[?&]ownd\b/.test(location.search); function oneDepth() {
     const L = suns.map(l => l.shadow.map).filter(Boolean), id = L.map(m => m.texture.id + '/' + m.width).join(); if (id === depths) return; const P = renderer.properties, gl = renderer.getContext(); if (L.some(m => !P.get(m).__webglFramebuffer)) return; depths = id;
     for (const m of L) { const a = L.find(q => q.width === m.width && q.height === m.height); if (a === m) continue; const p = P.get(m), q = P.get(a); if (!p.__webglDepthbuffer || !q.__webglDepthbuffer || p.__webglDepthbuffer === q.__webglDepthbuffer) continue; renderer.state.bindFramebuffer(gl.FRAMEBUFFER, p.__webglFramebuffer); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, q.__webglDepthbuffer); gl.deleteRenderbuffer(p.__webglDepthbuffer); p.__webglDepthbuffer = q.__webglDepthbuffer; }
     renderer.state.bindFramebuffer(gl.FRAMEBUFFER, null); renderer.setRenderTarget(null);
@@ -400,7 +400,7 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;un
   function render(cam, over, focus, focusR, own = null, often = false) {
     const gl = renderer.getContext(); renderer.info.reset(); ahead.set(0, 0, -1).applyQuaternion(cam.quaternion); ahead.y = 0; ahead.normalize();
     if (!off.shadows) shadows(focus, focusR, cam.position, often); if (over && (over !== seat || seatN++ % 120 === 0)) { if (over !== seat) sortSeat(over); else over.scene.traverse(q => { if (q.isMesh && q.material.transparent && q.renderOrder < 1e9) q.layers.set(2); }); }
-    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; nearParts(cam); jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } gl.tag = 'Shadows'; renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); oneDepth(); if (newRing) base0.copy(suns[0].shadow.matrix);
+    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; nearParts(cam); jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } gl.tag = 'Shadows'; renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (!ownDepth) oneDepth(); if (newRing) base0.copy(suns[0].shadow.matrix);
     gl.tag = 'The scene'; renderer.setRenderTarget(rt); renderer.setClearColor(0, 1); renderer.clear();
     if (over) { gl.depthRange(0, 0.019); part(over.scene, over.camera, true); }      // the cockpit first, so nothing is worked out behind it
     gl.depthRange(0.02, 1); part(scene, cam, !!over);

@@ -28,7 +28,7 @@ jobs:
       - name: Run
         run: |
           mkdir -p out; (python3 -m http.server 8123 -d . > /dev/null 2>&1 &); sleep 2
-          /tmp/v/bin/python tools/safari.py || true
+          /tmp/v/bin/python tools/$(cat tools/which) || true
           log show --last 20m --style compact --predicate 'process CONTAINS "WebKit.GPU" AND (eventMessage CONTAINS[c] "webgpu" OR eventMessage CONTAINS[c] "error" OR eventMessage CONTAINS[c] "memory" OR messageType == fault)' 2>/dev/null | tail -150 > out/gpu.log || true
           log show --last 20m --style compact --predicate '(process == "Safari" OR process CONTAINS "WebContent") AND (eventMessage CONTAINS "GPUProcess" OR eventMessage CONTAINS "nresponsive")' 2>/dev/null | cut -c1-400 | tail -200 > out/safari.log || true
           ls ~/Library/Logs/DiagnosticReports > out/crashes.txt 2>/dev/null || true; for f in ~/Library/Logs/DiagnosticReports/*WebKit*; do [ -f "$f" ] && head -c 60000 "$f" > "out/$(basename "$f").txt"; done; true

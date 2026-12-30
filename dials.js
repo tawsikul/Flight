@@ -1,6 +1,7 @@
 // Cockpits with round dials, built by rules: the panel is printed once on a sheet, every needle, ball and card is a real piece that turns.
 // Measured in metres from the pilot's eye, looking along -z. A plane gives a list of instruments and where they sit; the rest is worked out here.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
+import { lend } from './gfx.js';
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), lerp = (a, b, t) => a + (b - a) * t, DEG = Math.PI / 180;
 const FONT = '"Barlow Semi Condensed",system-ui,sans-serif';
 
@@ -26,7 +27,7 @@ export function printer() {
   const screw = (x, y, r = 8) => { O(x, y, r + 2, 'rgba(0,0,0,.45)'); O(x, y, r, '#5b6264'); g.strokeStyle = '#1c2021'; g.lineWidth = 2.5; const a = (x * 7 + y * 3) % 3; g.beginPath(); g.moveTo(x - Math.cos(a) * r * 0.8, y - Math.sin(a) * r * 0.8); g.lineTo(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8); g.stroke(); };
   const paint = (x, y, w, h, base) => { g.fillStyle = base; g.fillRect(x, y, w, h); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); for (let i = 0; i < w * h / 420; i++) { g.fillStyle = i & 1 ? 'rgba(255,255,255,.022)' : 'rgba(0,0,0,.07)'; g.fillRect(x + Math.random() * w, y + Math.random() * h, 3, 3); } for (let i = 0; i < 26; i++) { const X = x + Math.random() * w, Y = y + Math.random() * h; g.strokeStyle = 'rgba(255,255,255,.035)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X, Y); g.lineTo(X + (Math.random() - 0.5) * 90, Y + (Math.random() - 0.5) * 24); g.stroke(); } g.restore(); };
   const tog = (x, y, t, s = 1) => { R(x - 17 * s, y - 30 * s, 34 * s, 60 * s, '#0d0f10', '#4a5350', 14 * s, 3); O(x, y, 9 * s, '#8c9490'); T(t, x, y + 48 * s, 21 * s); };
-  const tex = () => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const tex = () => { const t = lend(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
   return { c, g, T, R, O, screw, paint, tog, tex };
 }
 

@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8><body><script type=module>
+const out=[],log=(...a)=>{out.push(a.join(' '));window.__p=out.slice()};window.__p=out;
+const T=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r('TIMEOUT'),ms))]);
+async function dev(n){const a=await navigator.gpu.requestAdapter(),f=[];if(a.features.has('texture-compression-astc'))f.push('texture-compression-astc');const d=await a.requestDevice({requiredFeatures:f});d.lost.then(i=>log(n,'LOST',i.reason,i.message));d.onuncapturederror=e=>log(n,'ERR',e.error.message.slice(0,200));return d}
+async function sheet(name,tr,fmt,depth,frames=30){try{const d=await dev(name),U=GPUTextureUsage;const W=1200,H=800;
+ const ms=d.createTexture({size:[W,H],format:fmt,sampleCount:4,usage:tr?U.RENDER_ATTACHMENT|U.TRANSIENT_ATTACHMENT:U.RENDER_ATTACHMENT|U.TEXTURE_BINDING});
+ const one=d.createTexture({size:[W,H],format:fmt,usage:U.RENDER_ATTACHMENT|U.TEXTURE_BINDING|U.COPY_SRC});
+ const dp=depth?d.createTexture({size:[W,H],format:'depth24plus-stencil8',sampleCount:4,usage:U.RENDER_ATTACHMENT}):null;
+ const m=d.createShaderModule({code:`@vertex fn v(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{return vec4f(f32(i&1)*4-1,f32(i>>1)*4-1,.5,1);} @fragment fn f(@builtin(position) p:vec4f)->@location(0) vec4f{return vec4f(p.x/1200.,p.y/800.,.25,1);}`});
+ const pl=await d.createRenderPipelineAsync({layout:'auto',vertex:{module:m,entryPoint:'v'},fragment:{module:m,entryPoint:'f',targets:[{format:fmt}]},multisample:{count:4},depthStencil:depth?{format:'depth24plus-stencil8',depthWriteEnabled:true,depthCompare:'always'}:undefined});
+ for(let i=0;i<frames;i++){const e=d.createCommandEncoder(),p=e.beginRenderPass({colorAttachments:[{view:ms.createView(),resolveTarget:one.createView(),loadOp:'clear',clearValue:{r:0,g:0,b:0,a:1},storeOp:'discard'}],depthStencilAttachment:depth?{view:dp.createView(),depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'discard',stencilLoadOp:'clear',stencilStoreOp:'discard'}:undefined});p.setPipeline(pl);p.draw(3);p.end();d.queue.submit([e.finish()]);}
+ const r=await T(d.queue.onSubmittedWorkDone(),8000);
+ const bp=fmt.startsWith('rgba16')?8:4,row=Math.ceil(W*bp/256)*256,b=d.createBuffer({size:row*H,usage:9}),e=d.createCommandEncoder();e.copyTextureToBuffer({texture:one},{buffer:b,bytesPerRow:row},[W,H]);d.queue.submit([e.finish()]);const q=await T(b.mapAsync(1).then(()=>'ok'),8000);
+ let v='';if(q==='ok'){const u=new Uint8Array(b.getMappedRange());v=[...u.subarray(row*400+600*bp,row*400+600*bp+bp)].join(',')}
+ log(name,'done',r===undefined?'ok':r,q,v);}catch(e){log(name,'THROW',String(e).slice(0,200))}}
+async function sq(name,url){try{const w=new Worker(new URL('../squeezer.js',location.href),{type:'module'});const r=await T(new Promise(r=>{w.onmessage=e=>r(e.data);w.onerror=e=>r({bad:'worker '+e.message})}),0||60000);log(name,r==='TIMEOUT'?r:'')}catch(e){log(name,'THROW',e)}}
+async function sq2(name,url,times=1){try{const w=new Worker(new URL('../squeezer.js',location.href),{type:'module'});for(let i=0;i<times;i++){const t=performance.now();const r=await T(new Promise(r=>{w.onmessage=e=>r(e.data);w.onerror=e=>r({bad:'worker '+e.message});w.postMessage({id:i,url:new URL('../'+url,location.href).href,flip:true,srgb:true})}),60000);log(name,url,r==='TIMEOUT'?r:r.bad?'BAD '+r.bad:'ok '+r.data.length+' '+[...r.data.subarray(4000,4016)].join(','),Math.round(performance.now()-t)+' ms')}w.terminate()}catch(e){log(name,'THROW',e)}}
+const what=new URLSearchParams(location.search).get('w');
+if(what==='sheet'){await sheet('plain 16f',false,'rgba16float',true);await sheet('inside 8',true,'rgba8unorm',false);await sheet('inside 16f',true,'rgba16float',false);await sheet('inside 16f+depth',true,'rgba16float',true);await sheet('inside 16f+depth long',true,'rgba16float',true,300)}
+if(what==='squeeze'){const d=await dev('watch');const c=document.createElement('canvas'),g=c.getContext('webgl2');log('page webgl astc',!!g.getExtension('WEBGL_compressed_texture_astc'),'gpu astc',d.features.has('texture-compression-astc'));for(const u of (window.__urls||['t/dac.webp']))0;await sq2('squeeze',new URLSearchParams(location.search).get('u'),3)}
+log('END');
+</script>
