@@ -1,0 +1,51 @@
+   20.3 Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15 webgpu true 1024x768 1
+   25.4 start {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","load":"Building the airports","say":"","fps":"","wait":""}
+   28.0 start {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","load":"Warming up","say":"","fps":" ","wait":""}
+   30.6 start {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","load":"Warming up","say":"","fps":" ","wait":""}
+   33.2 start {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","load":"Warming up","say":"","fps":" ","wait":""}
+   40.5 start {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"","fps":" ","wait":"","gpu":false,"p":[351.1,19.3,-630],"pl":"b77w"}
+   40.6 up True
+   47.4 menu {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"1 FPS low 1","wait":"","gpu":false,"p":[351,19.3,-630],"pl":"b77w"}
+   50.5 menu {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"59 FPS low 28","wait":"","gpu":false,"p":[351,19.3,-630],"pl":"b77w"}
+   53.6 menu {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"57 FPS low 26","wait":"","gpu":false,"p":[351,19.3,-630],"pl":"b77w"}
+   56.7 menu {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"54 FPS low 10","wait":"","gpu":false,"p":[351,19.3,-630],"pl":"b77w"}
+   59.8 menu {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"42 FPS low 8","wait":"","gpu":false,"p":[351,19.3,-630],"pl":"b77w"}
+   62.9 menu {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"41 FPS low 12","wait":"","gpu":false,"p":[351,19.3,-630],"pl":"b77w"}
+   63.8 ran stand 
+   66.9 stand {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"60 FPS low 33","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   70.0 stand {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"60 FPS low 30","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   73.1 stand {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"56 FPS low 26","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   76.2 stand {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"60 FPS low 56","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   79.2 stand {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"60 FPS low 56","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   82.3 stand {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"59 FPS low 22","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   82.4 ran __sim.view('captain') 
+   88.5 cockpit {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"60 FPS low 56","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   88.6 ran __sim.start('far');__sim.view('chase') 
+   98.7 air {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"59 FPS low 26","wait":"","gpu":false,"p":[4595.6,730.3,23848.9],"pl":"b77w"}
+   98.8 ran Dhaka 
+  103.8 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"59 FPS low 23","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  108.9 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"60 FPS low 53","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  114.0 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"60 FPS low 53","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  119.0 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"58 FPS low 27","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  124.1 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"60 FPS low 48","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  129.1 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"58 FPS low 20","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  134.2 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"30 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  139.3 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"30 FPS low 29","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  144.4 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"30 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  149.4 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"30 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  154.4 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"30 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  159.5 Dhaka {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"20 FPS low 4","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  159.5 ran return String(window.__v)+' '+JSON.stringify(window.__e) false ["TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')"]
+  159.9 ran plan 
+  163.2 ran push 
+  167.2 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"45 FPS low 7","wait":"","gpu":false,"p":[0,19.3,1684.3],"pl":"b77w"}
+  171.2 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 25","wait":"","gpu":false,"p":[0,19.3,1694.7],"pl":"b77w"}
+  175.3 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 19","wait":"","gpu":false,"p":[0,19.3,1705.9],"pl":"b77w"}
+  179.4 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 15","wait":"","gpu":false,"p":[0,19.3,1717.1],"pl":"b77w"}
+  183.5 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"59 FPS low 21","wait":"","gpu":false,"p":[0,19.3,1728.2],"pl":"b77w"}
+  187.5 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 18","wait":"","gpu":false,"p":[0,19.3,1739.3],"pl":"b77w"}
+  191.6 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 18","wait":"","gpu":false,"p":[0,19.3,1750.5],"pl":"b77w"}
+  195.7 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1761.7],"pl":"b77w"}
+  199.8 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 32","wait":"","gpu":false,"p":[0,19.3,1772.8],"pl":"b77w"}
+  203.8 push {"why":"no WebGPU adapter","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 30","wait":"","gpu":false,"p":[0,19.3,1784],"pl":"b77w"}
+  204.0 ran return JSON.stringify(window.__e) ["TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')"]
