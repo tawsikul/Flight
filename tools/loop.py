@@ -18,14 +18,14 @@ def once(k,plane,order):
 TRIP="(async()=>{try{const m=await import('./globe.js'),B=await m.openBook();window.__v=await __sim.visit(B.code('VGHS'),'runway')}catch(e){window.__v=String(e)}})()"
 try:
     d.get(B+'files.json')
-    if N=='2':
+    if True:
         for u in ('m/b77w-hull.webp','m/a225-hull.webp','m/b77w-in.webp'):
             d.get(B+'tools/parts.html?w=squeeze&u='+u)
             for i in range(60):
                 time.sleep(1);p=d.execute_script("return window.__p||[]")
                 if p and p[-1].startswith('END'): break
             for l in p: log('PART',l)
-    PL=[('a225',['stand','cockpit','far','dhaka'])]*6 if N=='1' else [('a225',['wait','stand','dhaka']),('b77w',['stand','cockpit','far','dhaka']),('a225',['stand','cockpit','far','dhaka']),('mig29',['stand','cockpit','far','dhaka']),('conc',['stand','cockpit','far','dhaka']),('b789',['stand','cockpit','far','dhaka'])]
+    PL=[('a225',['stand','cockpit','far','dhaka'])]*5+[('b77w',['stand','dhaka','cockpit'])] if N=='1' else [('a225',['wait','stand','dhaka']),('b77w',['stand','cockpit','far','dhaka']),('a225',['stand','cockpit','far','dhaka']),('mig29',['stand','cockpit','far','dhaka']),('conc',['stand','cockpit','far','dhaka']),('b789',['stand','cockpit','far','dhaka'])]
     for k,(p,o) in enumerate(PL):
         try: once(k,p,o)
         except Exception as e: log('EXC',p,str(e)[:300])
