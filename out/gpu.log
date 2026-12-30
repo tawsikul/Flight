@@ -1,0 +1,47 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-30 10:26:09.106 Df com.apple.WebKit.GPU[1398:1d49] [com.apple.xpc:connection] [0xca8188300] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 10:26:09.107 Df com.apple.WebKit.GPU[1398:1d49] [com.apple.xpc:connection] [0xca8188100] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 10:26:09.107 Df com.apple.WebKit.GPU[1398:1d49] [com.apple.xpc:connection] [0xca8188400] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 10:26:09.107 E  com.apple.WebKit.GPU[1398:1d49] [com.apple.TCC:access] send_message_with_reply_sync(): XPC_ERROR_CONNECTION_INVALID for message 0xca8108000
+2026-12-30 10:26:09.157 F  com.apple.WebKit.GPU[1398:1d49] [com.apple.CarbonCore:sharedcache] checkinWithServer Failed bootstrap_lookup2 for name of coreservicesd, kern_return_t=#1100/0x44c Permission denied name=com.apple.CoreServices.coreservicesd
+2026-12-30 10:26:09.199 Df com.apple.WebKit.GPU[1398:1d49] [com.apple.xpc:connection] [0xca8188000] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 10:26:13.797 Df com.apple.WebKit.GPU[1398:1f20] [com.apple.SkyLight:default] Set a breakpoint at SLSLogBreak to catch errors/faults as they are logged.
+2026-12-30 10:26:14.160 E  com.apple.WebKit.GPU[1398:1f41] (libCoreFSCache.dylib) Errors found! Invalidating cache...
+2026-12-30 10:26:14.212 Df com.apple.WebKit.GPU[1398:1d4f] [com.apple.xpc:connection] [0xca8188400] failed to do a bootstrap look-up: xpc_error=[159: Unknown error: 159]
+2026-12-30 10:26:14.527 E  com.apple.WebKit.GPU[1398:1f20] (libCoreFSCache.dylib) Errors found! Invalidating cache...
+2026-12-30 10:27:42.279 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:42.329 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:42.415 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:42.519 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.177 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.245 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.248 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.442 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.455 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.742 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.759 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.779 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.799 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.803 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:44.814 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:45.171 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:45.310 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:45.310 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:45.329 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:45.457 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:45.497 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:47.552 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:47.553 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:47.553 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:47.570 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:47.570 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:47.570 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.026 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.027 E  com.apple.WebKit.GPU[1398:2f9d] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.039 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.126 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.127 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.127 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.189 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.189 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003
+2026-12-30 10:27:48.189 E  com.apple.WebKit.GPU[1398:2fab] [com.apple.WebKit:Process] IPC::Signal::signal Could not send mach message, error 10000003

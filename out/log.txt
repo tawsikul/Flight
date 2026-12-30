@@ -1,0 +1,70 @@
+   14.6 Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15 webgpu false 1024x768 1
+   15.3 adapter EXC Message: A JavaScript exception occured: undefined is not an object (evaluating 'navigator.gpu.requestAdapter')
+
+   15.9 https://tiles.versatiles.org/tiles/osm/tiles.json 200 cors
+   17.1 https://tiles.maps.eox.at/ E TypeError: Load failed
+   17.2 https://tiles.mapterhorn.com/tilejson.json 200 cors
+   21.1 start {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","load":"Loading the island","say":"","fps":"","wait":""}
+   25.0 start {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","load":"Planting trees","say":"","fps":"","wait":""}
+   27.9 start {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","load":"Warming up","say":"","fps":" ","wait":""}
+   31.6 start {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","load":"Warming up","say":"","fps":" ","wait":""}
+   44.5 start {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"","fps":" ","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   44.6 up True
+   51.2 slow EXC Message: A JavaScript exception occured: __rec.slow is not a function. (In '__rec.slow()', '__rec.slow' is undefined)
+
+   54.3 menu {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"59 FPS low 34","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   57.4 menu {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"57 FPS low 21","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   60.5 menu {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"53 FPS low 17","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   63.6 menu {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"59 FPS low 28","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   66.6 menu {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"39 FPS low 10","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   69.7 menu {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"57 FPS low 17","wait":"","gpu":false,"p":[351,19.3,-520],"pl":"b77w"}
+   69.8 slow EXC Message: A JavaScript exception occured: __rec.slow is not a function. (In '__rec.slow()', '__rec.slow' is undefined)
+
+   69.9 ran stand 
+   73.0 stand {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"60 FPS low 22","wait":"","gpu":false,"p":[351,19.3,-80],"pl":"b77w"}
+   76.1 stand {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"58 FPS low 17","wait":"","gpu":false,"p":[351,19.3,-80],"pl":"b77w"}
+   79.1 stand {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"58 FPS low 23","wait":"","gpu":false,"p":[351,19.3,-80],"pl":"b77w"}
+   82.2 stand {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"56 FPS low 26","wait":"","gpu":false,"p":[351,19.3,-80],"pl":"b77w"}
+   85.2 stand {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"59 FPS low 20","wait":"","gpu":false,"p":[351,19.3,-80],"pl":"b77w"}
+   88.3 stand {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"59 FPS low 31","wait":"","gpu":false,"p":[351,19.3,-80],"pl":"b77w"}
+   88.5 slow EXC Message: A JavaScript exception occured: __rec.slow is not a function. (In '__rec.slow()', '__rec.slow' is undefined)
+
+   88.5 ran __sim.view('captain') 
+   95.0 cockpit {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"0 FPS low 0","wait":"","gpu":false,"p":[351,19.3,-80],"pl":"b77w"}
+   95.3 slow EXC Message: A JavaScript exception occured: __rec.slow is not a function. (In '__rec.slow()', '__rec.slow' is undefined)
+
+   95.4 ran __sim.start('far');__sim.view('chase') 
+  105.5 air {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"The new engine had a problem, so the old one is back. The Graphics menu says why","fps":"58 FPS low 26","wait":"","gpu":false,"p":[4592.2,730.4,23843.7],"pl":"b77w"}
+  105.6 slow EXC Message: A JavaScript exception occured: __rec.slow is not a function. (In '__rec.slow()', '__rec.slow' is undefined)
+
+  105.6 ran Dhaka 
+  110.7 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"25 FPS low 3","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  115.8 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"58 FPS low 20","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  120.9 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"59 FPS low 38","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  126.0 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"49 FPS low 17","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  131.1 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"47 FPS low 16","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  136.2 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"57 FPS low 20","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  141.2 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"60 FPS low 33","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  146.3 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"56 FPS low 19","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  151.4 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"59 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  156.5 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"59 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  161.6 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"60 FPS low 33","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  166.7 Dhaka {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Could not load the map. Check the internet","fps":"58 FPS low 23","wait":"","gpu":false,"p":[0,19.3,1681.1],"pl":"b77w"}
+  166.7 ran return String(window.__v)+' '+JSON.stringify(window.__e) false ["TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')"]
+  166.8 slow EXC Message: A JavaScript exception occured: __rec.slow is not a function. (In '__rec.slow()', '__rec.slow' is undefined)
+
+  166.8 ran plan 
+  170.1 ran push 
+  174.2 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 33","wait":"","gpu":false,"p":[0,19.3,1684.5],"pl":"b77w"}
+  178.3 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"55 FPS low 29","wait":"","gpu":false,"p":[0,19.3,1695.2],"pl":"b77w"}
+  182.3 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"59 FPS low 27","wait":"","gpu":false,"p":[0,19.3,1706.2],"pl":"b77w"}
+  186.5 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"52 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1717.4],"pl":"b77w"}
+  190.5 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"60 FPS low 36","wait":"","gpu":false,"p":[0,19.3,1728.6],"pl":"b77w"}
+  194.5 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 26","wait":"","gpu":false,"p":[0,19.3,1739.6],"pl":"b77w"}
+  198.7 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"52 FPS low 20","wait":"","gpu":false,"p":[0,19.3,1750.9],"pl":"b77w"}
+  202.8 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"58 FPS low 28","wait":"","gpu":false,"p":[0,19.3,1762.2],"pl":"b77w"}
+  206.8 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"59 FPS low 29","wait":"","gpu":false,"p":[0,19.3,1773.4],"pl":"b77w"}
+  210.9 push {"why":"Can't find variable: GPUDevice","lost":null,"eng":"","tr":"","say":"Pushing back","fps":"57 FPS low 16","wait":"","gpu":false,"p":[0,19.3,1784.5],"pl":"b77w"}
+  211.1 slow EXC Message: A JavaScript exception occured: __rec.slow is not a function. (In '__rec.slow()', '__rec.slow' is undefined)
+
+  211.1 ran return JSON.stringify(window.__e) ["TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')","TypeError: null is not an object (evaluating 'im.close')"]
