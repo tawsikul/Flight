@@ -2,18 +2,18 @@
 name: Safari check
 on:
   push:
-    branches: [safari-test]
+    branches: [safari-test-15]
 permissions:
   contents: write
 concurrency:
-  group: safari
+  group: safari15
   cancel-in-progress: true
 jobs:
   safari:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-latest]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -22,6 +22,8 @@ jobs:
         run: |
           sw_vers; defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString; system_profiler SPDisplaysDataType | head -20
           defaults write -g WebKitAllowWebGPUOnVMs -bool YES; defaults write com.apple.WebKit.GPU WebKitAllowWebGPUOnVMs -bool YES || true; defaults write com.apple.Safari WebKitAllowWebGPUOnVMs -bool YES || true
+          for k in WebKitPreferences.webGPUEnabled WebKitExperimentalWebGPUEnabled WebKitWebGPUEnabled ExperimentalWebGPUEnabled WebKitInternalWebGPUEnabled com.apple.Safari.ContentPageGroupIdentifier.WebKit2WebGPUEnabled; do defaults write com.apple.Safari $k -bool YES || true; defaults write -g $k -bool YES; defaults write com.apple.WebKit.WebContent $k -bool YES || true; done
+          defaults read com.apple.Safari 2>&1 | grep -i gpu || true
           sudo safaridriver --enable
           python3 -m venv /tmp/v && /tmp/v/bin/pip -q install selenium
       - name: Run
