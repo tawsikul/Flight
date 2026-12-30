@@ -266,6 +266,25 @@ func open_menu(anchor_id: String, items: Array) -> void:
 	var x := r.end.x + 8 if left else r.position.x - 8 - menu.size.x; var bottom := maxf(46, size.y - r.end.y); var y := size.y - bottom - menu.size.y
 	menu.position = Vector2(x, maxf(6, y))
 
+## the camera picker (#menu.cams): two columns side by side
+func open_cams(anchor_id: String, left: Array, right: Array) -> void:
+	var v: VBoxContainer = menu.get_node("V")
+	for c in v.get_children(): v.remove_child(c); c.queue_free()
+	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 8); v.add_child(row)
+	for side in 2:
+		var col := VBoxContainer.new(); col.add_theme_constant_override("separation", 4); row.add_child(col)
+		for q in (left if side == 0 else right):
+			var k := Tap.new(); var st: StyleBox
+			if side == 0: st = box(Color(1, 1, 1, 0.16) if q[1] else Color.TRANSPARENT, Color.TRANSPARENT, 1, 7, 10, 4)
+			else: st = box(GLASS, WARM if q[1] else LINE, 2 if q[1] else 1, 7, 10, 4)
+			k.looks(st, box(Color(1, 1, 1, 0.28), LINE, 1, 7, 10, 4)); k.custom_minimum_size = Vector2(104, 36); col.add_child(k)
+			var l := lab(q[0], BASE, 600); l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; k.add_child(l); var go: Callable = q[2]; k.tapped.connect(func() -> void: go.call())
+	menu_for = anchor_id; menu.visible = true; menu.reset_size()
+	await get_tree().process_frame
+	if menu_for != anchor_id: return
+	var a: Control = b[anchor_id]; var r := Rect2(a.global_position - global_position, a.size); menu.reset_size()
+	menu.position = Vector2(r.position.x - 8 - menu.size.x, maxf(6, size.y - maxf(46, size.y - r.end.y) - menu.size.y))
+
 # ---------------------------------------------------------------- fly with friends
 func _build_pals() -> void:
 	pals = PanelContainer.new(); pals.add_theme_stylebox_override("panel", box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.92), LINE, 1, 12, 16, 14)); pals.visible = false; add_child(pals)

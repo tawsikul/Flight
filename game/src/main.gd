@@ -10,6 +10,7 @@ const Net = preload("res://src/net.gd")
 const Friends = preload("res://src/friends.gd")
 const Stands = preload("res://src/stands.gd")
 const Systems = preload("res://src/systems.gd")
+const Cameras = preload("res://src/cameras.gd")
 ## The game: one plane over the island. Flight model at 120 steps a second, the picture as fast as the device draws.
 
 const DT := 1.0 / 120.0
@@ -32,7 +33,7 @@ var H: Hud; var screen := "home"; var paused := false; var began = false; var hu
 var ui: CanvasLayer
 var snd := {}
 var fps_t := 0.0
-var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
@@ -51,7 +52,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("plane="): id = a.substr(6)
 		if a.begins_with("shot="): shot_at = int(a.substr(5))
-		if a.begins_with("view="): view = a.substr(5)
+		if a.begins_with("view="): cams.pick("captain" if a.substr(5) == "pilot" else a.substr(5))
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
@@ -176,25 +177,9 @@ func _place(dt: float) -> void:
 		"speed": Vector2(s.v[0], s.v[2]).length(), "touch": s.on, "down": s.wheels_down > 0, "comp": s.comp, "sq": s.sq, "run": sys.run}, dt)
 
 func _camera(dt: float) -> void:
-	var p := model.position; var q := model.quaternion
-	if view == "pilot":
-		cam.near = 0.3; cam.fov = 68
-		cam.global_transform = Transform3D(Basis(q) * Basis.from_euler(Vector3(-look.y * 0.9, -look.x, 0), EULER_ORDER_YXZ), p + q * model.eye)
-		return
-	cam.near = 0.6; cam.fov = 62
-	var f := q * Vector3(0, 0, -1); var v := Vector3(s.v[0], s.v[1], s.v[2]); var sp := v.length(); var D: float = (0.75 * (P.span + P.length) + 2) / test_zoom
-	if test_zoom != 1.0: look = test_look
-	# follow where the plane is going; the horizon stays level so you can read the bank
-	var dir := (v / sp).lerp(f, 0.35) if sp > 18 else f
-	dir.y = clampf(dir.y, -0.8, 0.8); dir = dir.normalized()
-	cam_dir = dir if cam_fresh else cam_dir.lerp(dir, 1 - exp(-dt * 3.5)).normalized(); cam_fresh = false
-	var E := D * (1 + 0.16 * clampf((sp - 60) / 240, 0, 1))
-	var d2 := cam_dir.rotated(Vector3.UP, -look.x); var h := clampf(0.32 + look.y * 0.9, -0.2, 1.4)      # dragging swings the camera around the plane
-	var want := Vector3(-d2.x * E, -d2.y * E + E * h, -d2.z * E); var aim := p + d2 * D * 1.3 + Vector3(0, D * 0.19, 0)
-	var m := clampf(look.length() / 0.6, 0, 1); aim = aim.lerp(p, m * m * (3 - 2 * m))
-	var pos := p + want; var floor_y := World.height(pos.x, pos.z) + 1.5
-	if pos.y < floor_y: pos.y = floor_y
-	cam.global_position = pos; cam.look_at(aim, Vector3.UP)
+	if test_zoom != 1.0: look = test_look; cams.dist_k = test_zoom
+	if cam_fresh: cams.fresh = true; cam_fresh = false
+	cams.look = look; cams.update(dt, cam, s, P, model.position, model.eye); view = "pilot" if cams.inside() else cams.cur
 
 # ---------------------------------------------------------------- what is on the glass
 # ---------------------------------------------------------------- sound
@@ -214,7 +199,6 @@ func _sound(_dt: float) -> void:
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["final", "Short final", "A few kilometres out, about to land"]]
-const CAMS := [["chase", "Chase"], ["pilot", "Captain"]]
 const NOT_YET := ["bMap", "bAtc", "bAP", "bFar", "bForm", "bAirFuel", "bTank", "bAbout", "bWx", "bTime", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
@@ -267,7 +251,7 @@ func _home() -> void:
 	H.cell("Time", "Morning"); H.cell("Wx", "Fair")
 
 func _go_home() -> void:
-	view = "chase"; H.hide_pals(); start("stand"); _show("home")
+	cams.pick("chase"); H.hide_pals(); start("stand"); _show("home")
 
 func _fly() -> void:
 	look = Vector2.ZERO; start({"stand": "stand", "runway": false, "final": true}[start_at]); _show("fly"); say((stand.name + ", " if not stand.is_empty() else "") + World.AIRPORTS[home_i].name)
@@ -303,10 +287,11 @@ func _tap(id: String) -> void:
 			if s.wheels_down == 0: say("Reverse works on the ground only")
 			else: inp.throttle = 0.0; inp.rev = 0.0 if inp.rev > 0 else 1.0; say("Reverse thrust" if inp.rev > 0 else "Reverse off")
 		"bCam":
-			var L := []
-			for q in CAMS: L.append([q[1], "", view == q[0], func() -> void: _cam(q[0]), true])
-			H.open_menu("bCam", L)
-		"bNext": _cam(CAMS[(_cam_i() + 1) % CAMS.size()][0])
+			if H.menu_for == "bCam" and H.menu.visible: H.shut_menu()
+			else: _open_cams()
+		"bNext":
+			cams.step(1); look = Vector2.ZERO
+			if H.menu_for == "bCam" and H.menu.visible: _open_cams()
 		"bMenu": _show("sheet")
 		"bGo": _show("fly")
 		"bHome", "overH": _go_home()
@@ -372,13 +357,15 @@ func _towing(dt: float) -> void:
 	var steer := clampf(-atan(2 * wb * sin(d2) / maxf(1e-6, g.length())) / deg_to_rad(Phys.nose_angle(P, absf(V))), -1, 1); var want := -minf(2.9, sqrt(0.7 * maxf(0.0, left - 0.4)) + 0.25)
 	tug.v += clampf(want - tug.v, -0.55 * dt, 0.7 * dt); var push := clampf((tug.v - V) * 2.5, -1.2, 1.2) * dt; s.v[0] += f.x * push; s.v[2] += f.y * push; inp.yaw = steer; inp.pedal = 0.0
 
-func _cam_i() -> int:
-	for i in CAMS.size():
-		if CAMS[i][0] == view: return i
-	return 0
-func _cam(id: String) -> void:
-	view = id; cam_fresh = true; look = Vector2.ZERO
-	if H.menu_for == "bCam": H.menu_for = ""; _tap("bCam")
+## the camera picker: kinds of camera on the left, the cameras of that kind on the right. It stays open so you can try them.
+func _open_cams() -> void:
+	var mine := 0; var L := []; var R := []
+	for i in Cameras.GROUPS.size():
+		if (Cameras.GROUPS[i][1] as Array).has(cams.id): mine = i
+	for i in Cameras.GROUPS.size():
+		var g: Array = Cameras.GROUPS[i]; L.append([g[0], i == mine, func() -> void: cams.pick(g[1][0]); look = Vector2.ZERO; _open_cams()])
+	for k in Cameras.GROUPS[mine][1]: R.append([cams.name_of(k), k == cams.id, func() -> void: cams.pick(k); look = Vector2.ZERO; _open_cams()])
+	H.open_cams("bCam", L, R)
 
 # ---- fly with friends
 const LINK := "https://tawsikul.github.io/Flight/#fly="
@@ -466,7 +453,7 @@ func _hud(dt: float) -> void:
 	H.txt("tFlap", "auto" if P.get("autoFlap", false) else str(P.flaps[inp.flaps][0]).to_lower()); H.b.bFlap.off = P.get("autoFlap", false)
 	H.txt("tSpoil", "none" if not P.spoilers else ["off", "flight", "armed"][inp.spoilers]); H.b.bSpoil.off = not P.spoilers
 	H.txt("tTrim", "auto" if P.fbw else ("+" if inp.trim > 0 else "") + "%d%%" % roundi(inp.trim * 100)); H.b.bTrim.off = P.fbw
-	H.txt("tPark", "on" if parked else "off"); H.b.bPark.on = parked; H.txt("tPlane", P.short); H.txt("tCam", CAMS[_cam_i()][1]); H.txt("tNext", CAMS[(_cam_i() + 1) % CAMS.size()][1]); H.txt("tSound", "off" if muted else "on")
+	H.txt("tPark", "on" if parked else "off"); H.b.bPark.on = parked; H.txt("tPlane", P.short); H.txt("tCam", cams.name_of(cams.id)); H.txt("tNext", cams.peek(1)); H.txt("tSound", "off" if muted else "on")
 	H.txt("capL", ("Reverse %d%%" % roundi(inp.rev * 100) if inp.rev > 0 else "Power %d%%" % roundi(inp.throttle * 100)) + "\u2002 Rudder " + _share(inp.yaw, "R", "L")); H.txt("capR", "Roll " + _share(inp.roll, "R", "L") + "\u2002 Pitch " + _share(inp.pitch, "up", "down"))
 	H.b.bRev.visible = P.get("reverse", 0) > 0; H.b.bRev.on = inp.rev > 0
 	H.txt("tEng", sys.text(P)); H.b.bEng.on = sys.want_run(P) < 0.99
