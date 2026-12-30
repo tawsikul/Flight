@@ -154,7 +154,7 @@ func _process(dt: float) -> void:
 		while owed >= DT:
 			Phys.step(s, inp, DT, World, weather.wind); owed -= DT
 			if s.crashed != "" and not H.over.visible: _crashed()
-	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.update(dt)
+	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = IslandScene.LOOK[world.time_id][7]; friends.update(dt)
 	if net_log > 0:
 		net_log -= dt
 		if net_log <= 0:
@@ -190,6 +190,8 @@ func _place(dt: float) -> void:
 	model.position = Vector3(s.p[0] + s.v[0] * k, s.p[1] + s.v[1] * k, s.p[2] + s.v[2] * k)
 	model.quaternion = Quaternion(s.q[0], s.q[1], s.q[2], s.q[3])
 	model.visible = view != "pilot"
+	var cold: bool = sys.want_run(P) < 0.4 and sys.run < 0.05      # parked with the engines off: only the steady lamps
+	model.lights(sim_t / 1000.0, IslandScene.LOOK[world.time_id][7], {"nav": 1.0, "beacon": 0.0 if cold else 1.0, "strobe": 0.0 if cold else 1.0})
 	model.pose({"rev": s.rev, "thr": s.thr, "gear": s.gear, "burner": s.burner, "ail": s.ail, "el": s.el, "rud": s.rud, "flap": s.flap, "spoil": s.spoil, "alpha": 0.0 if s.wheels_down else s.alpha, "steer": s.nose if s.wheels_down else 0.0,
 		"speed": Vector2(s.v[0], s.v[2]).length(), "touch": s.on, "down": s.wheels_down > 0, "comp": s.comp, "sq": s.sq, "run": sys.run}, dt)
 

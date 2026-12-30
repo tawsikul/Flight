@@ -9,6 +9,7 @@ const Net = preload("res://src/net.gd")
 var net: Net
 var planes: Dictionary
 var others := {}            # id -> {model, c, type, P, name}
+var night := 0.0
 
 func update(dt: float) -> void:
 	var now := Net.now()
@@ -30,5 +31,6 @@ func update(dt: float) -> void:
 		var bn: float = c[5] if (o.P.get("kind", "") == "fighter" or o.P.get("reheat", false)) else 0.0
 		g.pose({"rev": 1.0 if d.rv else 0.0, "thr": 0.0 if d.down else d.thr, "gear": d.gear, "burner": bn, "ail": c[0], "el": c[1], "rud": c[2], "flap": c[3], "spoil": c[4], "speed": sp,
 			"steer": c[2] * Phys.nose_angle(o.P, sp) if agl < o.P.gearH + 0.6 else 0.0, "down": agl < 7, "comp": [0.0, 0.0, 0.0], "sq": [0.0, 0.0, 0.0], "run": 1.0}, dt)
+		g.lights(now / 1000.0, night, {"nav": 1.0, "beacon": 1.0, "strobe": 1.0}, not d.down)
 	for id in others.keys():
 		if not net.peers.has(id): others[id].model.queue_free(); others.erase(id)

@@ -34,6 +34,8 @@ var nose := 0.0; var n1 := 0.21; var prop_a := 0.0; var shut_d := 1.0; var gear_
 var ajar := {}
 var body: Node3D
 var eye := Vector3.ZERO
+var lamp_mm: MultiMesh; var lamp_mat: ShaderMaterial; var lamp_at := {}      # where the lamps sit: tip, tail, fin, low
+static var lamp_cache := {}
 static var mat_cache := {}
 
 static func steps(x: float, t: Array) -> float:
@@ -125,6 +127,55 @@ func setup(plane: Dictionary) -> void:
 static func _root(kin: Dictionary, k: String) -> String:
 	while kin.get(k, "") != "": k = kin[k]
 	return k
+
+## Where the lamps sit, found on the model itself as the browser game does: the wing tip (the rearmost corner at the very end of the wing),
+## the end of the tail, the top of the fin and the lowest spot under the middle.
+func _find_lamps() -> void:
+	var id: String = P.id
+	if lamp_cache.has(id): lamp_at = lamp_cache[id]; return
+	var inv := global_transform.affine_inverse(); var top := 0.0; var all: Array = []; var more: Array = []
+	for m in sheet.meshes:
+		var part := str(m.part); var mi := body.find_child(m.node, true, false) as MeshInstance3D
+		if mi == null or m.get("glass", 0) or mi.mesh == null: continue
+		if part == "body": all.append(mi)
+		elif part.begins_with("rud") or part.begins_with("elev"): more.append(mi)
+	var pts: Array = []
+	for mi in all + more:
+		var xf: Transform3D = inv * (mi as MeshInstance3D).global_transform
+		for si in (mi as MeshInstance3D).mesh.get_surface_count(): pts.append([xf, (mi as MeshInstance3D).mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX] as PackedVector3Array, all.has(mi)])
+	for q in pts:
+		if q[2]:
+			for v in (q[1] as PackedVector3Array): top = maxf(top, ((q[0] as Transform3D) * v).x)
+	var T := Vector3(0, 0, -99); var tail := Vector3(0, 0, -99); var fin := Vector3(0, -99, 0); var low := Vector3(0, 99, 0); var span: float = P.span; var length: float = P.length
+	for q in pts:
+		var xf: Transform3D = q[0]
+		for v in (q[1] as PackedVector3Array):
+			var w := xf * v
+			if q[2] and w.x > top * 0.985 and w.z > T.z: T = w
+			if absf(w.x) < span * 0.06 and w.z > tail.z: tail = w
+			if w.y > fin.y: fin = w
+			if absf(w.x) < 0.4 and absf(w.z) < length * 0.1 and w.y < low.y: low = w
+	lamp_at = {"tip": T, "tail": tail, "fin": fin, "low": low}; lamp_cache[id] = lamp_at
+
+func _build_lamps() -> void:
+	_find_lamps(); lamp_mm = MultiMesh.new(); lamp_mm.transform_format = MultiMesh.TRANSFORM_3D; lamp_mm.use_custom_data = true; var q := QuadMesh.new(); q.size = Vector2(1, 1); lamp_mm.mesh = q; lamp_mm.instance_count = 7
+	var T: Vector3 = lamp_at.tip; var w := Vector3(5.65, 0.8, -0.1) if P.id == "c172" else Vector3(T.x, T.y, T.z - 0.4); var v := Vector3(5.65, 0.8, 0.02) if P.id == "c172" else T; var F: Vector3 = lamp_at.fin
+	var at := [Vector3(-w.x, w.y, w.z), w, lamp_at.tail, Vector3(F.x, F.y + 0.05, F.z), lamp_at.low, Vector3(-v.x, v.y, v.z), v]
+	for i in 7: lamp_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, at[i])); lamp_mm.set_instance_custom_data(i, Color(0, 0, 0, 0.05))
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = lamp_mm; lamp_mat = ShaderMaterial.new(); lamp_mat.shader = load("res://shaders/planelamp.gdshader"); mi.material_override = lamp_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-60, -20, -60), Vector3(120, 40, 120)); add_child(mi)
+
+## tt: the clock in seconds. night 0..1. L: which lamps are switched on {nav, beacon, strobe}; on: has the plane power
+func lights(tt: float, night: float, L: Dictionary, on := true) -> void:
+	if lamp_mm == null:
+		if body == null or not is_inside_tree(): return
+		_build_lamps()
+	var id: String = P.id; var small := 0.8 if id == "c172" else (0.9 if P.kind == "fighter" else (0.8 if id == "sr71" else (1.3 if id == "conc" else 2.0)))
+	var ph := fmod(tt * 0.9, 1.0); var flash := 1.0 if (ph < 0.05 or (ph > 0.12 and ph < 0.16)) else 0.0; var turn := pow(maxf(0.0, cos(tt * 5.2)), 10.0); var e := (0.5 + night) * (1.0 if on else 0.0)
+	var set := [[Color(1, 0.06, 0.03), 3.0 * L.nav, 0.7], [Color(0.05, 1, 0.35), 2.4 * L.nav, 0.7], [Color(1, 0.95, 0.9), 2.0 * L.nav, 0.6], [Color(1, 0.05, 0.03), 9.0 * turn * L.beacon, 1.0], [Color(1, 0.05, 0.03), 9.0 * turn * L.beacon, 1.0], [Color(1, 1, 1), 26.0 * flash * L.strobe, 1.1], [Color(1, 1, 1), 26.0 * flash * L.strobe, 1.1]]
+	for i in 7:
+		var c: Color = set[i][0]; var a: float = set[i][1] * e; lamp_mm.set_instance_custom_data(i, Color(c.r * a, c.g * a, c.b * a, set[i][2] * 0.055 * small))
+	lamp_mat.set_shader_parameter("night", night)
 
 func turn(part: String, deg: float) -> void:
 	var n: Node3D = nodes.get(part)
