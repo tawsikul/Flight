@@ -11,7 +11,7 @@ signal tap(id: String)
 var F := {}                       # the game's letters: Barlow Semi Condensed in three weights
 var b := {}; var t := {}          # buttons and texts by id
 var colL: VBoxContainer; var colR: VBoxContainer; var bar: PanelContainer; var bar_row: HBoxContainer; var stL: ThumbStick; var stR: ThumbStick; var pw: Panel; var pw_fill: ColorRect
-var under: HBoxContainer; var topc: VBoxContainer; var say_box: PanelContainer; var say_t := 0.0; var fly_ui: Array = []
+var under: HBoxContainer; var feet: HBoxContainer; var topc: VBoxContainer; var say_box: PanelContainer; var say_t := 0.0; var fly_ui: Array = []
 var home: Control; var strip: HBoxContainer; var strip_box: PanelContainer; var pick: PanelContainer; var pick_list: VBoxContainer; var pick_open := ""; var cells := {}
 var sheet: Control; var over: Control; var menu: PanelContainer; var menu_for := ""; var pals: PanelContainer; var pals_box: VBoxContainer
 var inset := [8.0, 8.0, 8.0, 0.0]   # left, top, right, bottom: clear of a notch or a round corner
@@ -40,6 +40,7 @@ func button(id: String, word: String, small_id := "", small := "", kind := "col"
 		"big": k.custom_minimum_size = Vector2(0, 46); k.looks(box(WARM, Color.TRANSPARENT, 0, 7, 20, 4), box(Color("ffa75c"), Color.TRANSPARENT, 0, 7, 20, 4)); m.add_theme_color_override("font_color", DARK); m.add_theme_font_override("font", F[700]); m.add_theme_font_size_override("font_size", 17)
 		"cor": k.custom_minimum_size = Vector2(0, 44); k.looks(box(Color(12 / 255.0, 24 / 255.0, 34 / 255.0, 0.55), LINE, 1, 7, 16, 4), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 16, 4))
 		"pal": k.custom_minimum_size = Vector2(0, 40); k.looks(box(GLASS, LINE, 1, 7, 14, 4), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 14, 4))
+		"feet": k.custom_minimum_size = Vector2(0, BTN); k.looks(box(GLASS, LINE, 1, 7, 16, 4), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 16, 4))
 		"under": k.custom_minimum_size = Vector2(0, BTN); k.looks(box(GLASS, LINE, 1, 7, 4, 0), box(Color(1, 138 / 255.0, 42 / 255.0, 0.32), WARM, 2, 7, 4, 0), box(Color(1, 138 / 255.0, 42 / 255.0, 0.32), WARM, 2, 7, 4, 0))
 	k.tapped.connect(func() -> void: tap.emit(id)); b[id] = k; return k
 
@@ -77,6 +78,8 @@ func build() -> void:
 	under = HBoxContainer.new(); under.add_theme_constant_override("separation", 6); add_child(under); pin(under, 0, 1, 0, 1, L + COL + 10, -(BAR + 9 + BTN), L + COL + 10 + STICK + 30, -(BAR + 9))
 	var rv := button("bRev", "Reverse", "", "", "under"); rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rv.visible = false; under.add_child(rv)
 	var pd := button("bPed", "Brake", "tPed", "slide up for more", "under"); pd.size_flags_horizontal = Control.SIZE_EXPAND_FILL; under.add_child(pd); (t.tPed as Label).add_theme_font_size_override("font_size", 11)
+	feet = HBoxContainer.new(); feet.add_theme_constant_override("separation", 8); feet.alignment = BoxContainer.ALIGNMENT_CENTER; feet.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(feet); pin(feet, 0.5, 1, 0.5, 1, -200, -(BAR + 12 + BTN), 200, -(BAR + 12))
+	var ph := button("bPush", "Push back", "", "", "feet"); ph.visible = false; feet.add_child(ph)
 	# ---- the numbers along the bottom
 	bar = PanelContainer.new(); var bs := box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.72), Color(1, 1, 1, 0.18), 0, 0, 8, 0); bs.border_width_top = 1; bar.add_theme_stylebox_override("panel", bs); bar.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bar); pin(bar, 0, 1, 1, 1, 0, -BAR, 0, 0)
 	bar_row = HBoxContainer.new(); bar_row.alignment = BoxContainer.ALIGNMENT_CENTER; bar_row.mouse_filter = Control.MOUSE_FILTER_IGNORE; bar.add_child(bar_row)
@@ -93,7 +96,7 @@ func build() -> void:
 		var l := shade(lab("", q[1], q[2], q[3], q[4])); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.visible = false; topc.add_child(l); t[q[0]] = l
 	say_box = PanelContainer.new(); say_box.add_theme_stylebox_override("panel", box(Color(10 / 255.0, 16 / 255.0, 22 / 255.0, 0.78), Color.TRANSPARENT, 0, 7, 14, 7)); say_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; say_box.mouse_filter = Control.MOUSE_FILTER_IGNORE; say_box.modulate.a = 0; topc.add_child(say_box)
 	t["say"] = lab("", 16, 600); (t.say as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; say_box.add_child(t.say)
-	fly_ui = [colL, colR, stL, stR, pw, under, bar, tags]
+	fly_ui = [colL, colR, stL, stR, pw, under, feet, bar, tags]
 	_build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
 	resized.connect(_fit); _fit()
 
