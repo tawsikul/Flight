@@ -53,7 +53,7 @@ func _ready() -> void:
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
 	net = Net.new(); net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
-	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"))
+	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
 	pilot = cfg.get_value("game", "name", ""); var sky: String = Net.tidy(cfg.get_value("game", "sky", ""))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("code="): sky = Net.tidy(a.substr(5))
@@ -81,7 +81,11 @@ func set_plane(id: String, in_air := false) -> void:
 	_save("plane", id); start(in_air)
 
 func start(in_air := false) -> void:
-	var a: Dictionary = World.AIRPORTS[home_i]; var st := World.start_point(a, in_air)
+	var a: Dictionary = World.AIRPORTS[home_i]; var r0 := maxf(115.0, P.length + 45); var st := World.start_point(a, in_air, r0)
+	if not in_air and net != null:      # somebody already stands there: line up behind (as the browser game does)
+		for k in range(1, 6):
+			if not _taken(st.x, st.z, P.length / 2 + 45): break
+			st = World.start_point(a, false, r0 + k * (P.length + 55))
 	if in_air: s = Phys.spawn(P, st.x, st.z, st.hdg, World, 320.0, P.vApp * 1.25, 0.55, 0.0)
 	else: s = Phys.spawn(P, st.x, st.z, st.hdg, World)
 	inp.throttle = 0.55 if in_air else 0.0; inp.gear = 1; inp.flaps = 0 if in_air else int(P.get("takeoffFlap", 0)); inp.spoilers = 0; inp.rev = 0.0; inp.chute = 0; parked = not in_air; foot = 0.0
@@ -127,11 +131,21 @@ func _process(dt: float) -> void:
 		if net_log <= 0:
 			for id in net.peers: print("friend ", id, " ", net.peers[id].plane, " '", net.peers[id].n, "' at ", friends.others[id].model.position.snapped(Vector3.ONE * 0.1), " delay ", snappedf(net.tracks[id].delay(Net.now()), 1))
 			print("net: up ", net.up, " friends ", net.friends.size(), " planes ", net.peers.size(), " me at ", Vector3(s.p[0], s.p[1], s.p[2]).snapped(Vector3.ONE * 0.1)); get_tree().quit()
-	_place(dt); _camera(dt); forest.update(cam.global_position); clouds.update(cam.global_position); _hud(dt); _sound(dt)
+	_place(dt); _camera(dt); forest.update(cam.global_position); clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
 		shot_n += 1
 		if shot_n == shot_at:
 			get_viewport().get_texture().get_image().save_png("/tmp/g_shot.png"); print("saved picture; fps ", Engine.get_frames_per_second(), " ", RenderingServer.get_video_adapter_name()); get_tree().quit()
+
+func _taken(x: float, z: float, room: float) -> bool:
+	for d in net.peers.values():
+		if not d.far and d.rd == 0 and Vector2(d.f[0] - x, d.f[2] - z).length() < room: return true
+	return false
+
+## a friend appeared on the very spot where this plane stands: the one with the higher lucky number moves
+func _apart(d: Dictionary) -> void:
+	if screen == "home" or d.far or d.rd != 0 or s.wheels_down == 0 or s.air_t > 0.5 or Vector2(s.v[0], s.v[2]).length() > 3: return
+	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
 	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home"}
@@ -351,6 +365,22 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif not e.pressed and e.index == look_touch: look_touch = -1
 	elif e is InputEventScreenDrag and e.index == look_touch and screen == "fly":
 		look.x = wrapf(look.x + e.relative.x * 0.006, -PI, PI); look.y = clampf(look.y + e.relative.y * 0.005, -1.2, 1.2)
+
+## name tags (place() in game.js): friends, and the two airports
+func _tags() -> void:
+	var out := []; var vp := H.size
+	var one := func(p: Vector3, text: String, min_d: float, player: bool) -> void:
+		var d := p.distance_to(cam.global_position)
+		if d < min_d or cam.is_position_behind(p): return
+		var sp := cam.unproject_position(p) / maxf(1.0, get_window().content_scale_factor)
+		if sp.x < -0.025 * vp.x or sp.x > 1.025 * vp.x or sp.y < -0.025 * vp.y or sp.y > 1.025 * vp.y: return
+		out.append([sp, text + " " + _km(d), player])
+	if screen != "home":
+		for id in friends.others:
+			var o: Dictionary = friends.others[id]
+			if o.model.visible: one.call(o.model.position + Vector3(0, 6, 0), o.name, 60.0, true)
+		for a in World.AIRPORTS: one.call(Vector3(a.x, a.elev + 30, a.z), a.name, 2500.0, false)
+	H.set_tags(out)
 
 func _crashed() -> void:
 	H.over.visible = true; H.txt("overT", s.crashed); _play("crash", 1.0)

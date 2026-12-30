@@ -107,6 +107,19 @@ func _fit() -> void:
 			for q in (cells[id][0] as Tap).st.values(): (q as StyleBoxFlat).content_margin_left = 9 if tight else 12; (q as StyleBoxFlat).content_margin_right = 9 if tight else 12
 			(cells[id][1] as Label).add_theme_font_size_override("font_size", 16 if tight else 19)
 
+## the little name tags in the picture: a ring (filled orange for a friend) and under it the name and how far away
+var tag_pool: Array = []
+func set_tags(list: Array) -> void:      # [[screen place, text, is a player], ...]
+	while tag_pool.size() < list.size():
+		var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2); v.mouse_filter = Control.MOUSE_FILTER_IGNORE; tags.add_child(v)
+		var dot := Panel.new(); dot.custom_minimum_size = Vector2(8, 8); dot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; dot.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(dot)
+		var l := shade(lab("", 14, 600), 0.8); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(l); tag_pool.append([v, dot, l])
+	for i in tag_pool.size():
+		var q: Array = tag_pool[i]; (q[0] as Control).visible = i < list.size()
+		if i >= list.size(): continue
+		(q[2] as Label).text = list[i][1]; (q[1] as Panel).add_theme_stylebox_override("panel", box(WARM if list[i][2] else Color.TRANSPARENT, WARM if list[i][2] else Color.WHITE, 2, 4, 0, 0))
+		(q[0] as Control).reset_size(); (q[0] as Control).position = (list[i][0] as Vector2 - Vector2((q[0] as Control).size.x / 2, 6)).round()
+
 func say(s: String, secs := 3.0) -> void:
 	(t.say as Label).text = s; say_t = secs if s != "" else 0.0
 
