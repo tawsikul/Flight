@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p packs; gh release view godot-latest -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' > have.txt 2>/dev/null || true
           python3 tools/packs.py list game windows android ios | while read p f; do
-            if grep -qx "$f" have.txt; then echo "kept $f"; else ./godot --headless --path game --export-pack "$p" "$PWD/packs/$f" 2>&1 | grep -i "error" ; ls -la packs/$f | awk '{print $5, $9}'; fi
+            if grep -qx "$f" have.txt; then echo "kept $f"; else ./godot --headless --path game --export-pack "$p" "$PWD/packs/$f" 2>&1 | grep -i "error" || true; ls -la packs/$f | awk '{print $5, $9}'; fi
           done
           python3 tools/packs.py list game windows android ios | awk '{print $2}' > packs/wanted.txt
           gh release view godot-latest -R "$GITHUB_REPOSITORY" --json assets -q '.assets[] | "\(.name) \(.size)"' > packs/have-sizes.txt 2>/dev/null || true
