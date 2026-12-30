@@ -2,7 +2,9 @@
 // Some browsers build a pipeline on the very line that draws the picture: "in the background" then means that the game stands still for each one.
 // So this is found out on the device itself. how: 'free' builds do not hold up the drawing. 'help' they do, but helpers can take the weight. 'hold' they do, and nothing is built while somebody flies.
 const wait = ms => new Promise(r => setTimeout(r, ms)), mid = a => (a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : 0);
-const KEY = 'fs-gpu-build', who = () => (navigator.userAgent.match(/OS [\d_]+|Version\/[\d.]+|Chrome\/\d+/g) || []).join(' ');
+// helpers bring a graphics device each: on a tablet that is short of memory they can do more harm than good, so they are only used when asked for
+const HELP = /[?&]helpers\b/.test(globalThis.location ? location.search : '');
+const KEY = 'fs-gpu-build2', who = () => (navigator.userAgent.match(/OS [\d_]+|Version\/[\d.]+|Chrome\/\d+/g) || []).join(' ');
 export function makeBuilder(gl) {
   const cache = gl.opt.cache, has = s => gl.ready.has(s), B = { how: '', plain: 0, held: 0, helped: 0, n: 0, ms: 0, said: '', queue: [], active: 0, last: -1e9, resting: () => false }; let crew = [], on = false;
   try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o.who === who() && (o.how === 'help' || o.how === 'hold')) Object.assign(B, { how: o.how, plain: o.plain, held: o.held, helped: o.helped }); } catch { /* found out again */ }
@@ -24,7 +26,7 @@ export function makeBuilder(gl) {
     w.postMessage({ start: true, cfmt: gl.cfmt, feats: gl.asked.feats, want: gl.asked.want });
   }))).then(L => L.filter(Boolean));
   const goHome = () => { for (const h of crew) h.w.terminate(); crew = []; };
-  const staff = async () => { if (!crew.length) crew = await hire((navigator.hardwareConcurrency || 4) > 3 ? 3 : 2); return crew.length; };
+  const staff = async () => { if (!HELP) return 0; if (!crew.length) crew = await hire((navigator.hardwareConcurrency || 4) > 3 ? 3 : 2); return crew.length; };
   // finds out how this device behaves, with pipelines that are needed anyway. Nothing is drawn meanwhile
   async function find(list) {
     // the long shaders come first: they show it best. And the shortest hold counts, because while the game loads other work gets in the way, which can only make a hold look longer

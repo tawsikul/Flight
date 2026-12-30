@@ -83,7 +83,7 @@ let seenAt = 0; document.addEventListener('visibilitychange', () => { if (!docum
 let whereNow = () => null, gone1 = false; const BACK = 'fs-back';
 addEventListener('pagehide', () => { gone1 = true; }); addEventListener('pageshow', () => { if (engine && engine.lost) location.reload(); else gone1 = false; });      // leaving the page is not a fault
 canvas.addEventListener('webglcontextlost', e => {
-  e.preventDefault(); if (gone1) return; gone1 = true; const now = Date.now(), calm = document.hidden || performance.now() - seenAt < 6000 || !!(engine && /by hand/.test(engine.lostWhy)), L = store.get('engine-lost', '').split(',').filter(t => now - t < 9e5); if (!calm) L.push(now); store.set('engine-lost', L.join());
+  e.preventDefault(); if (gone1) return; gone1 = true; const now = Date.now(), calm = document.hidden || (seenAt && performance.now() - seenAt < 6000) || !!(engine && /by hand/.test(engine.lostWhy)), L = store.get('engine-lost', '').split(',').filter(t => now - t < 9e5); if (!calm) L.push(now); store.set('engine-lost', L.join());
   try { const w = whereNow(); if (w) sessionStorage.setItem(BACK, JSON.stringify({ ...w, t: now })); } catch (x) { /* it starts at the menu then */ }
   let doing = ''; try { doing = (tug ? '. Tug' : '') + (globe.on ? '. Real Earth' : '') + '. ' + P.id + ', ' + cams.id; } catch (x) { /* still starting */ }
   if (engine) { store.set('engine-try', ''); store.set('engine-why', 'the graphics chip stopped: ' + (engine.lostWhy || '').slice(0, 420) + doing); if (L.length > 1) store.set(GIVEN + (store.get('gfx', '') || 'high'), '[0,1,3,4]'); if (L.length > 2) { store.set('engine', ''); store.set('engine-lost', ''); store.set('engine-tell', '1'); } }
@@ -1112,7 +1112,7 @@ function countFrame(now) {
 }
 const CPU = { n: 0, sum: 0, all: 0 }; let shown = 0;
 // ---- the new engine: is everything built that this situation needs? If not, the picture waits a moment for it, instead of stumbling again and again afterwards
-let holding = 0, sceneWas = '', coveredWas = false; const laterOn = () => { const b = P.id, l = levBit(levelNow()); engine.builder.later([...engine.list(b, l, [7, 4, 3, 5]), ...engine.list(b, l), ...engine.known.filter(q => q[2] & l).map(q => q[0])]); }, levelNow = () => Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high';
+let holding = 0, sceneWas = ''; const laterOn = () => { const b = P.id, l = levBit(levelNow()); engine.builder.later([...engine.list(b, l, [7, 4, 3, 5]), ...engine.list(b, l), ...engine.known.filter(q => q[2] & l).map(q => q[0])]); }, levelNow = () => Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high';
 function sceneReady() {
   const dark = /night|evening|live/.test(gfx.time), wet = !/^(fair|clear)$/.test(sky.id), k = [home1.on, crew && crew.on, P.id, sky.id, gfx.time, levelNow()].join(); if (k === sceneWas) return; sceneWas = k;
   const L = engine.miss(P.id, levBit(levelNow()), [0, 1, 8, ...(home1.on ? [] : [2, 7]), ...(dark ? [3] : []), ...(wet ? [4] : []), ...(dark && wet ? [5] : []), ...(crew && crew.on ? [6] : [])]); if (!L.length) return;
@@ -1120,7 +1120,7 @@ function sceneReady() {
   holding = 1; engine.builder.need(L, (a, n) => { box.textContent = `Getting ready, ${Math.round(a / n * 100)}%`; }).then(end, end); setTimeout(end, 45000);
 }
 function frame(now) {
-  requestAnimationFrame(frame); if (engine && !sim.manual) { if (!holding) sceneReady(); const c = !!(gmap.open || atlas.open || going || document.hidden || holding); if (coveredWas && !c) { engine.again(); resized = odd = true; /* and a picture right away */ } coveredWas = c; if (holding) { last = now; return; } } if (gfx.every > 1 && (odd = !odd)) return; if (engine && !resized && engine.full()) return; resized = false; countFrame(now);
+  requestAnimationFrame(frame); if (engine && !sim.manual) { if (!holding) sceneReady(); if (holding) { last = now; return; } } if (gfx.every > 1 && (odd = !odd)) return; if (engine && !resized && engine.full()) return; resized = false; countFrame(now);
   const raw = Math.max(0, (now - last) / 1000), t0 = performance.now(); last = now;
   if (sim.manual || !raw) return;
   if (!testing && !paused) gfx.pace(engine && !engine.builder.steady(now) ? 1 : raw); let dt = Math.min(raw, 0.1);

@@ -37,11 +37,11 @@ class GL {
   constructor(canvas, dev, ctx, cfmt, naga, opt) {
     const lim = dev.limits; Object.defineProperty(this, 'canvas', { value: canvas }); this.dev = dev; this.q = dev.queue; this.ctx = ctx; this.cfmt = cfmt; this.naga = naga; this.opt = opt; this.isGPU = true; this.lost = false; this.errs = []; this.count = 0; 
     dev.addEventListener('uncapturederror', e => this.note(e.error.message));
-    dev.lost.then(i => this.gone('lost, ' + i.reason + ' ' + i.message));      // Safari may say "destroyed" when its graphics process died, so every reason counts
+    dev.lost.then(i => { const why = 'lost, ' + i.reason + ' ' + i.message; if (i.reason === 'destroyed') { this.doubt = why; this.eye.at = 1e6; } else this.gone(why); });      // Safari says "destroyed" when its graphics process died, but also when nothing is wrong at all: the eye decides
     // how much graphics memory is in use, and an eye that sees whether pictures really come out: see look()
     { const BP = {}; for (const k in FMT) BP[FMT[k][0]] = FMT[k][1]; BP[cfmt] = 4; this.mem = 0; this.memTop = 0; const ct = dev.createTexture.bind(dev), cb = dev.createBuffer.bind(dev), keep = (x, z) => { this.mem += z; this.memTop = Math.max(this.memTop, this.mem); const f = x.destroy.bind(x); x.destroy = () => { this.mem -= z; z = 0; f(); }; return x; };
       dev.createTexture = d => { const q = d.size, w = q.width || q[0], h = q.height || q[1] || 1, l = q.depthOrArrayLayers || q[2] || 1; let z = 0; for (let i = 0; i < (d.mipLevelCount || 1); i++) z += Math.max(1, w >> i) * Math.max(1, h >> i); return keep(ct(d), z * l * (BP[d.format] || 4) * (d.sampleCount || 1)); }; dev.createBuffer = d => keep(cb(d), d.size); }
-    this.eye = { n: 0, at: 0, out: 0, bad: 0, wait: 0, asked: 0, many: 3, long: 12000 /* a slow or busy chip may take its time: that alone is no fault */, a: dev.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }), b: dev.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) }; this.born = performance.now();
+    this.eye = { n: 0, at: 0, out: 0, bad: 0, good: 0, wait: 0, asked: 0, many: 3, long: 12000 /* a slow or busy chip may take its time: that alone is no fault */, a: dev.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }), b: dev.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) }; this.born = performance.now();
     this.max2 = lim.maxTextureDimension2D; this.align = Math.max(32, lim.minUniformBufferOffsetAlignment || 256);
     // uniforms go into one long buffer, written once a frame
     this.RING = 1 << 22; this.ring = new Float32Array(this.RING / 4); this.ringAt = 0; this.ringG = dev.createBuffer({ size: this.RING, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); this.g0L = new Map(); this.g0 = new Map();
@@ -63,11 +63,12 @@ class GL {
   // A number travels along with the picture every now and then and is read back. If it does not come out at the other end, the picture did not either, whatever the browser says
   look(e) {
     const E = this.eye; if (E.out) { if (++E.wait > E.many && performance.now() - E.asked > E.long) { E.wait = 0; E.asked = performance.now(); this.missed('no answer'); } return null; /* still waiting: never ask twice at once */ } if (++E.at < (E.bad ? 3 : 50)) return null; E.at = 0; E.wait = 0; E.asked = performance.now(); const n = E.out = ++E.n; this.q.writeBuffer(E.a, 0, new Uint32Array([n])); e.copyBufferToBuffer(E.a, 0, E.b, 0, 4);
-    return () => E.b.mapAsync(GPUMapMode.READ).then(() => { const v = new Uint32Array(E.b.getMappedRange())[0]; E.b.unmap(); E.said = v + ' for ' + n; return v === n; }, x => { E.said = String(x && x.message || x); return false; }).then(ok => { if (E.out !== n) return; E.out = 0; if (ok) E.bad = 0; else this.missed('the picture was refused (' + E.said.slice(0, 120) + ')'); });
+    return () => E.b.mapAsync(GPUMapMode.READ).then(() => { const v = new Uint32Array(E.b.getMappedRange())[0]; E.b.unmap(); E.said = v + ' for ' + n; return v === n; }, x => { E.said = String(x && x.message || x); return false; }).then(ok => { if (E.out !== n) return; E.out = 0; if (ok) { E.bad = 0; E.good++; this.doubt = ''; } else this.missed('the picture was refused (' + E.said.slice(0, 120) + ')'); });
   }
   // takes hold of the screen anew, right before a picture is drawn: after something covered the whole canvas a browser may go on showing the old picture
   again() { if (this.lost || this.pass || this.todo.length) return; try { this.ctx.configure(this.conf); this.fb0.T = null; this.held = (this.held || 0) + 1; } catch (e) { this.note('the screen: ' + (e.message || e)); } }
-  missed(why) { if (++this.eye.bad > 2) this.gone(why); }
+  // an eye that never saw anything on this device proves nothing: it only counts after it has seen well
+  missed(why) { const E = this.eye; if (++E.bad > 2 && E.good > 2) this.gone((this.doubt ? this.doubt + ', and ' : '') + why); }
   // ---- questions three.js asks at the start
   get drawingBufferWidth() { return this.canvas.width; } get drawingBufferHeight() { return this.canvas.height; } get drawingBufferColorSpace() { return 'srgb'; } set drawingBufferColorSpace(v) {} get unpackColorSpace() { return 'srgb'; } set unpackColorSpace(v) {}
   getContextAttributes() { return { alpha: true, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false }; }
