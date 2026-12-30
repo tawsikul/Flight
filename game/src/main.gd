@@ -34,7 +34,7 @@ var H: Hud; var screen := "home"; var paused := false; var began = false; var hu
 var ui: CanvasLayer
 var snd := {}
 var fps_t := 0.0
-var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
@@ -58,6 +58,7 @@ func _ready() -> void:
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
 	spray = Spray.new(); add_child(spray)
+	facts = JSON.parse_string(FileAccess.get_file_as_string("res://data/facts.json"))
 	net = Net.new(); net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
 	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
 	pilot = cfg.get_value("game", "name", ""); var sky: String = Net.tidy(cfg.get_value("game", "sky", ""))
@@ -208,7 +209,7 @@ func _sound(_dt: float) -> void:
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bMap", "bAtc", "bAP", "bFar", "bForm", "bAirFuel", "bTank", "bAbout", "bWx", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
+const NOT_YET := ["bMap", "bAtc", "bAP", "bFar", "bForm", "bAirFuel", "bTank", "bWx", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -254,6 +255,7 @@ func _show(m: String) -> void:
 	hud_t = 0.0
 
 func _home() -> void:
+	var fl: Array = facts.facts.get(P.id, []); H.txt("hFact", fl[0][0] if fl.size() else ""); H.b.hFact.visible = fl.size() > 0; H.b.hFact.reset_size()
 	H.cell("Plane", P.short); H.cell("From", World.AIRPORTS[home_i].name, "The island"); H.cell("To", "Anywhere", "Just fly around")
 	for q in STARTS:
 		if q[0] == start_at: H.cell("Start", q[1])
@@ -272,6 +274,14 @@ func _light_clouds() -> void:
 func _set_time(tid: String) -> void:
 	world.set_time(tid); _light_clouds(); _save("time", tid); H.txt("tTime", str(IslandScene.TIMES[tid].name).to_lower())
 	if screen == "home": _home()
+
+## the true stories about this plane, and a few numbers in words
+func _about() -> void:
+	var n := func(v: float) -> String: return str(roundi(v)) if v >= 100 else str(snappedf(v, 0.1)).trim_suffix(".0")
+	var best: Array = facts.best.get(P.id, ["", ""]); var spec := []
+	for q in [["Fastest", best[0]], ["Highest", best[1]], ["Wing span", n.call(P.span) + " m"], ["Length", n.call(P.length) + " m"], ["Weight here", (n.call(P.mass / 1000.0) + " t") if P.mass > 9999 else "%d kg" % roundi(P.mass)], ["Engines", str(int(P.get("engines", 1)))]]:
+		if q[1] != "": spec.append(q)
+	H.show_facts(P.name, spec, facts.facts.get(P.id, []))
 
 func _plane_items(after: Callable) -> Array:
 	var out := []
@@ -344,6 +354,8 @@ func _tap(id: String) -> void:
 		"hWx": H.list("Wx", [["Fair", "", true, func() -> void: pass]])
 		"hFly": _fly()
 		"palsX": H.hide_pals()
+		"hFact", "bAbout": H.shut_pick(); _about()
+		"factsX": H.hide_facts()
 
 # ---- the tug (pushBack and towing in game.js): it pushes the plane straight back out of its stand
 func _at_stand() -> bool:

@@ -290,6 +290,27 @@ func open_cams(anchor_id: String, left: Array, right: Array) -> void:
 	var a: Control = b[anchor_id]; var r := Rect2(a.global_position - global_position, a.size); menu.reset_size()
 	menu.position = Vector2(r.position.x - 8 - menu.size.x, maxf(6, size.y - maxf(46, size.y - r.end.y) - menu.size.y))
 
+# ---------------------------------------------------------------- about this plane (facts.js)
+var facts: Control
+## spec: [[word, value], ...]; stories: [[heading, text], ...]
+func show_facts(title: String, spec: Array, stories: Array) -> void:
+	if facts: facts.queue_free()
+	facts = ColorRect.new(); (facts as ColorRect).color = Color(9 / 255.0, 16 / 255.0, 23 / 255.0, 0.88); facts.set_anchors_preset(Control.PRESET_FULL_RECT); add_child(facts)
+	var sc := ScrollContainer.new(); sc.set_anchors_preset(Control.PRESET_FULL_RECT); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; facts.add_child(sc)
+	var m := MarginContainer.new(); m.size_flags_horizontal = Control.SIZE_EXPAND_FILL; m.add_theme_constant_override("margin_top", int(maxf(16, inset[1]))); m.add_theme_constant_override("margin_left", int(maxf(16, inset[0]))); m.add_theme_constant_override("margin_right", int(maxf(16, inset[2]))); m.add_theme_constant_override("margin_bottom", 28); sc.add_child(m)
+	var w := minf(640, size.x - 32); var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 0); v.custom_minimum_size.x = w; v.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; m.add_child(v)
+	var top := HBoxContainer.new(); top.add_theme_constant_override("separation", 10); v.add_child(top); var h := lab(title, 28, 700); h.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; top.add_child(h)
+	var x := button("factsX", "Close", "", "", "big"); x.looks(box(WARM, Color.TRANSPARENT, 0, 7, 22, 4), box(Color("ffa75c"), Color.TRANSPARENT, 0, 7, 22, 4)); top.add_child(x)
+	var dl := HFlowContainer.new(); dl.add_theme_constant_override("h_separation", 26); dl.add_theme_constant_override("v_separation", 6); var dm := MarginContainer.new(); dm.add_theme_constant_override("margin_top", 14); dm.add_theme_constant_override("margin_bottom", 6); dm.add_child(dl); v.add_child(dm)
+	for q in spec:
+		var c := VBoxContainer.new(); c.add_theme_constant_override("separation", -3); c.add_child(lab(q[0], 13.5, 500, Color.WHITE, 0.8)); c.add_child(lab(q[1], 19, 600)); dl.add_child(c)
+	for q in stories:
+		var hm := MarginContainer.new(); hm.add_theme_constant_override("margin_top", 20); hm.add_theme_constant_override("margin_bottom", 3); var hh := lab(q[0], 19, 700); hh.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; hh.custom_minimum_size.x = w; hm.add_child(hh); v.add_child(hm)
+		var t2 := lab(q[1], 17, 500, Color.WHITE, 0.95); t2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; t2.custom_minimum_size.x = w; t2.add_theme_constant_override("line_spacing", 3); v.add_child(t2)
+
+func hide_facts() -> void:
+	if facts: facts.queue_free(); facts = null
+
 # ---------------------------------------------------------------- fly with friends
 func _build_pals() -> void:
 	pals = PanelContainer.new(); pals.add_theme_stylebox_override("panel", box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.92), LINE, 1, 12, 16, 14)); pals.visible = false; add_child(pals)
