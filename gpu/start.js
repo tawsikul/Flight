@@ -1,6 +1,7 @@
 // Starts the WebGPU engine: the translator for the shaders, the store of shaders and pipelines that are known already, and the graphics object three.js draws with.
 import { openGPU } from './gpu.js';
 import init, * as naga from './naga.js';
+import { makeBuilder } from './build.js';
 
 // What this device had to build by itself last time is kept on it, so it is ready before it is needed
 const DB = 'flight-gpu', VER = 1;
@@ -18,9 +19,10 @@ export async function openEngine(canvas) {
   await init({ module_or_path: new URL('naga_bg.wasm', import.meta.url) });
   const words = (src, stage) => { const m = naga.parseGlsl(src, { stage }); try { const i = naga.validate(m); try { return naga.writeWgsl(m, i); } finally { i.free(); } } finally { m.free(); } };
   const cache = new Map(), S = await seed, O = await own; if (S) unpack(S, cache); const stamp = S ? S.stamp : ''; if (O && O.stamp === stamp) for (const k in O.words) cache.set(k, O.words[k]);
-  const gl = await openGPU(canvas, words, { cache }), pipes = S ? S.pipes : []; gl.known = [...pipes, ...(O && O.stamp === stamp ? O.pipes.map(t => [t, -1]) : [])];
-  // [recipe, the planes it was seen with as bits]. First what every plane needs and what this plane needs, then all the rest
-  gl.first = bit => gl.known.filter(([, m]) => m < 0 || m & 1 || (bit && m & bit)).map(q => q[0]); gl.rest = () => gl.known.map(q => q[0]);
+  const gl = await openGPU(canvas, words, { cache }), pipes = S ? S.pipes : []; gl.known = [...pipes, ...(O && O.stamp === stamp ? O.pipes.map(t => [t, '', 7]) : [])];
+  // [recipe, for each plane the first situation that needs it, the picture qualities it was seen with as bits]
+  // situations: 0 at the stand, 1 on the runway and in the air, 2 the other cameras, 3 night, 4 weather, 5 weather at night, 6 on foot, 7 effects, 8 a lighter picture, 9 not with this plane
+  const at = S && S.planes || []; gl.builder = makeBuilder(gl); gl.list = (plane, lev, tags) => { const i = at.indexOf(plane); return gl.known.filter(([, d, l]) => { if (!(l & lev)) return false; const g = !d ? 0 : i < 0 ? Math.min(...d) : +d[i]; return g < 9 && (!tags || tags.includes(g)); }).map(q => q[0]); }; gl.miss = (plane, lev, tags) => gl.list(plane, lev, tags).filter(t => !gl.ready.has(t));
   gl.keep = async () => { if (!gl.late.length) return; const w = {}, had = O && O.stamp === stamp ? O : { words: {}, pipes: [] }; const all = new Set([...had.pipes, ...gl.late]); for (const t of all) { const R = JSON.parse(t); for (const k of [R.v, R.f]) if (!(S && S.words[k]) && cache.has(k)) w[k] = cache.get(k); } if (all.size > 600) return; try { await put('own', { stamp, words: w, pipes: [...all] }); } catch (e) { /* no room: it is built again next time */ } };
   return gl;
 }

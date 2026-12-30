@@ -13,6 +13,8 @@ const WHAT = [
   ['apHdg', /lat-ctrl|HDG (sel|Switch|Mode)|HDGHOLD|hdg-trk/i], ['apHdgOff', /HDGCANCLE/i], ['apAlt', /ALT (Switch|knob)|\|Alt sel|^Alt$|alt-sel-mode|ALTHOLD|ALT Mode/i], ['apAltOff', /ALTCANCLE/i], ['apSpd', /a-thrust|spd-ctrl|SPD Switch|A\/T|autothrottle/i], ['apVs', /ver-sub|VS Switch|Vs sel/i],
   ['tHdg', /heading-bug-deg/i], ['tAlt', /target-altitude|alt-knob/i], ['tSpd', /target-speed-kt/i], ['tVs', /vertical-speed-fpm|vertical-speed-select/i], ['range', /range-nm|efis.*range/i], ['park', /brake-parking|parking/i],
 ];
+// how high each plane's autopilot may be sent, in feet: a little more than the plane ever flew
+export const topOf = P => ({ sr71: 90000, conc: 60000, f22: 65000, mig29: 60000, su35: 60000, f16: 55000, b2: 50000, f35: 50000 }[P.id] || 45000);
 // four: a plane with four engines, where the second lever belongs to the left wing
 export const role = (w, four) => { const t = (w.prop || '') + '|' + w.label; if (four && /engine\[1\]\/cutoff/i.test(t)) return 'cutL'; for (const [k, r] of WHAT) if (r.test(w.label) && /^\^/.test(r.source) || r.test(t)) return k === 'breaker' ? null : k; return null; };
 
@@ -47,7 +49,7 @@ export function makeSystems({ s, inp, set, plane, att, KT, FT }) {
       case 'apHdg': ap.hdg = keep || !ap.hdg || !ap.on || ap.nav || ap.loc === 'on'; free(); if (!keep) ap.tHdg = Math.round(att().heading) % 360; if (!ap.on) sys.engage(true); return 'Heading hold ' + on(ap.hdg); case 'apHdgOff': ap.hdg = false; return 'Heading hold off';
       case 'apAlt': ap.alt = keep || !ap.alt || !ap.on || ap.vs || ap.vnav || !!ap.gs; ap.vs = ap.vnav = false; if (ap.gs) ap.app = ap.gs = false; if (!keep) ap.tAlt = Math.max(500, Math.round(s.p[1] * FT / 100) * 100); if (!ap.on) sys.engage(true); return 'Altitude hold ' + on(ap.alt); case 'apAltOff': ap.alt = false; return 'Altitude hold off';
       case 'apSpd': ap.spd = !ap.spd || keep; ap.vnav = false; if (!keep) ap.tSpd = Math.round(s.ias * KT / 5) * 5; return 'Speed hold ' + on(ap.spd); case 'apVs': ap.vs = !ap.vs || keep; ap.vnav = false; if (ap.gs) ap.app = ap.gs = false; if (!keep) ap.tVs = Math.round(s.v[1] * FT * 60 / 100) * 100; return 'Climb rate hold ' + on(ap.vs);
-      case 'tHdg': ap.tHdg = (ap.tHdg + dir + 360) % 360; return 'Heading ' + String(Math.round(ap.tHdg)).padStart(3, '0') + '\u00b0'; case 'tAlt': ap.tAlt = clamp(ap.tAlt + dir * 100, 0, 45000); return 'Altitude ' + ap.tAlt.toLocaleString() + ' ft'; case 'tSpd': ap.tSpd = clamp(ap.tSpd + dir * 2, 60, 900); return 'Speed ' + ap.tSpd + ' kt'; case 'tVs': ap.tVs = clamp(ap.tVs + dir * 100, -6000, 6000); ap.vs = true; ap.vnav = false; return 'Climb rate ' + ap.tVs + ' ft/min';
+      case 'tHdg': ap.tHdg = (ap.tHdg + dir + 360) % 360; return 'Heading ' + String(Math.round(ap.tHdg)).padStart(3, '0') + '\u00b0'; case 'tAlt': ap.tAlt = clamp(ap.tAlt + dir * (ap.tAlt + dir > 40000 ? 500 : 100), 0, topOf(plane())); return 'Altitude ' + ap.tAlt.toLocaleString() + ' ft'; case 'tSpd': ap.tSpd = clamp(ap.tSpd + dir * 2, 60, 900); return 'Speed ' + ap.tSpd + ' kt'; case 'tVs': ap.tVs = clamp(ap.tVs + dir * 100, -6000, 6000); ap.vs = true; ap.vnav = false; return 'Climb rate ' + ap.tVs + ' ft/min';
       case 'range': sys.range = (sys.range + 1) % 4; return 'Map range ' + [8, 15, 30, 60][sys.range] + ' km';
     }
     return null;

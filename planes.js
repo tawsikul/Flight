@@ -161,7 +161,7 @@ const RAW = {
     wheelbase: 10.69, track: 5.0, gearH: 2.643, noseShare: 0.1, tailStrike: 13.5, xwind: 25, crashVz: 5, steer: 45, steerV: 11,
     autoFlap: true, flaps: [['Auto', 0], ['Auto', 1]], takeoffFlap: 1, CDflap: 0.006, CDgear: 0.012,
     chute: { CdA: 42, vmax: 112, at: [0, 0.85, 3.9] },
-    spoilers: false, mcrit: 0.94, kwave: 0.008, machMax: 3.2, vmo: 257, ram: 0.92, fins: 2, delta: true, dials: true, light: 0.36,
+    spoilers: false, mcrit: 0.94, kwave: 0.008, machMax: 3.2, vmo: 257, ram: 1.5, fins: 2, delta: true, dials: true, light: 0.36,
     eye: [0, 0.72, -14.36], wingY: 0, dihedral: 0,
   },
   // Boeing: 787-9 span 60.12 m, length 62.81 m, 2 x GEnx-1B or Trent 1000 at about 330 kN, landing weight at most 192,777 kg, 254,011 kg at take-off, Mach 0.85 cruise.

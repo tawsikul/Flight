@@ -1,6 +1,7 @@
 // A graphics object that three.js takes for WebGL2, but every picture is drawn by WebGPU.
 // The calls are written down first and sent off together at the end of the frame, so it is known in time what has to be kept in memory and what not.
 import { convert } from './glsl.js';
+import { cook, lay0, lay1, mod } from './cook.js';
 
 const FMT = {      // sized format of WebGL -> [format of WebGPU, bytes a dot, may be smoothed]
   0x8058: ['rgba8unorm', 4, 1], 0x8C43: ['rgba8unorm-srgb', 4, 1], 0x8229: ['r8unorm', 1, 1], 0x822B: ['rg8unorm', 2, 1], 0x822D: ['r16float', 2, 1], 0x822F: ['rg16float', 4, 1], 0x881A: ['rgba16float', 8, 1],
@@ -22,7 +23,7 @@ export async function openGPU(canvas, naga, opt = {}) {
   try { dev = await ad.requestDevice({ requiredFeatures: feats, requiredLimits: want }); } catch { dev = await ad.requestDevice(); }
   const ctx = canvas.getContext('webgpu'); if (!ctx) throw Error('the canvas gives no WebGPU');
   const cfmt = navigator.gpu.getPreferredCanvasFormat(); ctx.configure({ device: dev, format: cfmt, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-  const gl = new GL(canvas, dev, ctx, cfmt, naga, opt); gl.info = ad.info || {}; return gl;
+  const gl = new GL(canvas, dev, ctx, cfmt, naga, opt); gl.info = ad.info || {}; gl.asked = { feats, want }; return gl;
 }
 
 class Program { constructor() { this.id = ids++; this.sh = []; this.ok = false; this.log = ''; this.pipes = new Map(); this.groups = new Map(); this.mods = new Map(); this.last = null; this.lastG = null; } }
@@ -36,12 +37,16 @@ class GL {
   constructor(canvas, dev, ctx, cfmt, naga, opt) {
     const lim = dev.limits; Object.defineProperty(this, 'canvas', { value: canvas }); this.dev = dev; this.q = dev.queue; this.ctx = ctx; this.cfmt = cfmt; this.naga = naga; this.opt = opt; this.isGPU = true; this.lost = false; this.errs = []; this.count = 0; 
     dev.addEventListener('uncapturederror', e => this.note(e.error.message));
-    dev.lost.then(i => { this.lost = true; this.lostWhy = i.message; if (i.reason !== 'destroyed') { console.error('WebGPU lost: ' + i.message); canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true })); } });
+    dev.lost.then(i => this.gone('lost, ' + i.reason + ' ' + i.message));      // Safari may say "destroyed" when its graphics process died, so every reason counts
+    // how much graphics memory is in use, and an eye that sees whether pictures really come out: see look()
+    { const BP = {}; for (const k in FMT) BP[FMT[k][0]] = FMT[k][1]; BP[cfmt] = 4; this.mem = 0; this.memTop = 0; const ct = dev.createTexture.bind(dev), cb = dev.createBuffer.bind(dev), keep = (x, z) => { this.mem += z; this.memTop = Math.max(this.memTop, this.mem); const f = x.destroy.bind(x); x.destroy = () => { this.mem -= z; z = 0; f(); }; return x; };
+      dev.createTexture = d => { const q = d.size, w = q.width || q[0], h = q.height || q[1] || 1, l = q.depthOrArrayLayers || q[2] || 1; let z = 0; for (let i = 0; i < (d.mipLevelCount || 1); i++) z += Math.max(1, w >> i) * Math.max(1, h >> i); return keep(ct(d), z * l * (BP[d.format] || 4) * (d.sampleCount || 1)); }; dev.createBuffer = d => keep(cb(d), d.size); }
+    this.eye = { n: 0, at: 0, out: 0, bad: 0, wait: 0, asked: 0, many: 3, long: 12000 /* a slow or busy chip may take its time: that alone is no fault */, a: dev.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }), b: dev.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) }; this.born = performance.now();
     this.max2 = lim.maxTextureDimension2D; this.align = Math.max(32, lim.minUniformBufferOffsetAlignment || 256);
     // uniforms go into one long buffer, written once a frame
     this.RING = 1 << 22; this.ring = new Float32Array(this.RING / 4); this.ringAt = 0; this.ringG = dev.createBuffer({ size: this.RING, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); this.g0L = new Map(); this.g0 = new Map();
     this.zero = dev.createBuffer({ size: 64, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); this.q.writeBuffer(this.zero, 0, new Float32Array([0, 0, 0, 1]));
-    this.busy = 0; this.sentN = 0; this.doneN = 0; this.sentAt = 0; this.batch = 1; this.pre = []; this.todo = []; this.pass = null; this.bin = []; this.recs = []; this.recN = 0; this.sched = false; this.samplers = new Map(); this.layouts = new Map(); this.interns = new Map(); this.stat = { flush: 0, mid: 0, pass: 0, draws: 0, pipes: 0, pipeMs: 0, wgslMs: 0, blocks: 0, bytes: 0 };
+    this.busy = 0; this.gms = 0; this.doneAt = 0; /* gms: how long the chip works on one picture, about */ this.sentN = 0; this.doneN = 0; this.sentAt = 0; this.batch = 1; this.pre = []; this.todo = []; this.pass = null; this.bin = []; this.recs = []; this.recN = 0; this.sched = false; this.samplers = new Map(); this.layouts = new Map(); this.interns = new Map(); this.stat = { flush: 0, mid: 0, pass: 0, draws: 0, pipes: 0, pipeMs: 0, wgslMs: 0, blocks: 0, bytes: 0 };
     this.units = Array.from({ length: 32 }, () => ({ [T2D]: null, [TCUBE]: null, [TARR]: null, [T3D]: null })); this.au = 0; this.vao0 = new Vao(); this.vao = this.vao0; this.ab = null; this.rb = null; this.fbD = null; this.fbR = null; this.fb0 = new Fbo(); this.prog = null;
     this.vp = [0, 0, canvas.width, canvas.height]; this.dr = [0, 1]; this.sc = [0, 0, canvas.width, canvas.height]; this.scOn = false; this.vpO = null; this.scO = null; this.cc = [0, 0, 0, 0]; this.cd = 1;
     this.S = { bl: false, er: 0x8006, ea: 0x8006, sr: 1, dr: 0, sa: 1, da: 0, dt: false, dm: true, df: 0x201, cu: false, cf: 0x405, ff: 0x901, cm: 15, po: false, pf: 0, pu: 0, a2c: false }; this.sId = 0; this.sObj = null; this.sDirty = true; this.sMap = new Map();
@@ -53,11 +58,20 @@ class GL {
     this.mipP = new Map(); this.lin = dev.createSampler({ minFilter: 'linear', magFilter: 'linear' }); this.clearP = new Map(); this.depP = new Map();
     this.pcsG = [];
   }
+  // the graphics chip does not draw for us any more: the game hears it the same way as with the old engine, once
+  gone(why) { if (this.lost) return; this.lost = true; this.lostWhy = `${why}. ${Math.round(this.mem / 1048576)} MB in use, at most ${Math.round(this.memTop / 1048576)}, after ${Math.round((performance.now() - this.born) / 1000)} s${(this.lately || []).length ? '. New just before: ' + this.lately.map(([n, t]) => n + ' ' + Math.round((performance.now() - t) / 100) / 10 + ' s').join(', ') : ''}. Waiting ${this.busy}${this.errs.length ? '. ' + this.errs[this.errs.length - 1].slice(0, 160) : ''}`; console.error('WebGPU ' + this.lostWhy); this.canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true })); }
+  // A number travels along with the picture every now and then and is read back. If it does not come out at the other end, the picture did not either, whatever the browser says
+  look(e) {
+    const E = this.eye; if (E.out) { if (++E.wait > E.many && performance.now() - E.asked > E.long) { E.wait = 0; E.asked = performance.now(); this.missed('no answer'); } return null; /* still waiting: never ask twice at once */ } if (++E.at < (E.bad ? 3 : 50)) return null; E.at = 0; E.wait = 0; E.asked = performance.now(); const n = E.out = ++E.n; this.q.writeBuffer(E.a, 0, new Uint32Array([n])); e.copyBufferToBuffer(E.a, 0, E.b, 0, 4);
+    return () => E.b.mapAsync(GPUMapMode.READ).then(() => { const v = new Uint32Array(E.b.getMappedRange())[0]; E.b.unmap(); E.said = v + ' for ' + n; return v === n; }, x => { E.said = String(x && x.message || x); return false; }).then(ok => { if (E.out !== n) return; E.out = 0; if (ok) E.bad = 0; else this.missed('the picture was refused (' + E.said.slice(0, 120) + ')'); });
+  }
+  missed(why) { if (++this.eye.bad > 2) this.gone(why); }
   // ---- questions three.js asks at the start
   get drawingBufferWidth() { return this.canvas.width; } get drawingBufferHeight() { return this.canvas.height; } get drawingBufferColorSpace() { return 'srgb'; } set drawingBufferColorSpace(v) {} get unpackColorSpace() { return 'srgb'; } set unpackColorSpace(v) {}
   getContextAttributes() { return { alpha: true, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false }; }
   // is the graphics chip still working on the last two pictures? Then there is no point in handing it another one
-  full() { return this.busy > 1 && performance.now() - this.sentAt < 400; }
+  // Now and then one goes anyway, in case the answer got lost, but never a pile of them: each picture that waits keeps its memory
+  full() { return this.busy > 1 && performance.now() - this.sentAt < (this.busy > 3 ? 4000 : 400); }
   isContextLost() { return this.lost; } getError() { return 0; } getSupportedExtensions() { return []; }
   getExtension(n) { if (n === 'EXT_texture_filter_anisotropic') return { TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF }; if (n === 'EXT_color_buffer_float' || n === 'EXT_color_buffer_half_float' || n === 'OES_texture_float_linear') return {}; return null; }
   getShaderPrecisionFormat() { return { rangeMin: 127, rangeMax: 127, precision: 23 }; }
@@ -177,26 +191,17 @@ class GL {
     // the same point must land on the same spot in every pass, or the edges of things flicker
     if (st === 'vertex') w = w.replace(/@builtin\(position\)/g, '@invariant @builtin(position)'); C.set(key, w); this.newWords.add(key); return key;
   }
-  mod(key, name) { let m = this.mods.get(key); if (!m) this.mods.set(key, m = this.dev.createShaderModule({ label: name, code: 'diagnostic(off, derivative_uniformity);\n' + this.opt.cache.get(key) })); return m; }
+  mod(key, name) { return mod(this, key, name); }
   module(p, ints, points) {
     const k = (ints ? JSON.stringify(ints) : '') + (points ? 'P' : ''); let m = p.mods.get(k); if (m) return m; const t = performance.now(), c = p.c;
     m = { v: this.words(c.vert({ ints, points }), 'vertex', p.name), f: this.words(c.frag({ points }), 'fragment', p.name) }; p.mods.set(k, m); this.stat.wgslMs += performance.now() - t; return m;
   }
-  // which pictures a program looks at, as a layout. The same kinds always give the same object
-  lay1(kinds) { let l = this.g1L.get(kinds); if (!l) this.g1L.set(kinds, l = this.dev.createBindGroupLayout({ entries: kinds.split(' ').flatMap((q, i) => { const [f, vis, dim] = q.split(':'); return [{ binding: i * 2, visibility: +vis, texture: { sampleType: f === 'f' ? 'float' : 'unfilterable-float', viewDimension: dim } }, { binding: i * 2 + 1, visibility: +vis, sampler: { type: f === 'f' ? 'filtering' : 'non-filtering' } }]; }) })); return l; }
+  lay1(kinds) { return lay1(this, kinds); }
   // A recipe holds all a pipeline is made of, in plain words. It can be kept, sent along with the game and used again next time
-  cook(R, later) {
-    const G = [this.lay0(R.u)]; if (R.k) G.push(this.lay1(R.k)); const d = { label: R.n, layout: this.dev.createPipelineLayout({ bindGroupLayouts: G }), vertex: { module: this.mod(R.v, R.n), entryPoint: 'main', buffers: R.b }, fragment: { module: this.mod(R.f, R.n), entryPoint: 'main', targets: R.c.map(t => ({ ...t, format: t.format === 'canvas' ? this.cfmt : t.format })) }, primitive: R.p, depthStencil: R.d || undefined, multisample: R.m };
-    return later ? this.dev.createRenderPipelineAsync(d) : this.dev.createRenderPipeline(d);
-  }
-  // builds the pipelines of a list in the background. If something in the store is wrong, that one is forgotten and made afresh when it is needed. Each one that is ready is found by draw() later on
-  async warm(list, wide = 6, step) {
-    let at = 0, ok = 0; const one = async () => { while (at < list.length && !this.lost) { const s = list[at++]; if (this.ready.has(s)) { ok++; continue; } let R; try { R = JSON.parse(s); if (!this.opt.cache.has(R.v) || !this.opt.cache.has(R.f)) continue; this.dev.pushErrorScope('validation'); const P0 = this.cook(R, true), no = this.dev.popErrorScope(); const P = await P0; if (await no) throw Error('shader'); if (!this.ready.has(s)) this.ready.set(s, P); ok++; } catch (e) { this.cold = (this.cold || 0) + 1; this.coldWhy = (R && R.n || '?') + ': ' + (e.message || e); if (R) for (const k of [R.v, R.f]) { this.opt.cache.delete(k); this.mods.delete(k); } } if (step) step(ok, list.length); if (wide === 1) await new Promise(r => setTimeout(r, 60)); } };
-    await Promise.all(Array.from({ length: wide }, one)); return ok;
-  }
+  cook(R, later) { return cook(this, R, later); }
   // built on the spot: the browser says a moment later whether it was good. A bad one is never used again, so it cannot spoil a whole picture
   now(R, s) {
-    const D = this.dev; D.pushErrorScope('internal'); D.pushErrorScope('validation'); const P = this.cook(R), bad = e => { if (e) { this.dead.add(P); this.note(R.n + ': ' + e.message); } }; D.popErrorScope().then(bad, () => {}); D.popErrorScope().then(bad, () => {}); this.ready.set(s, P); this.late.push(s); return P;
+    const D = this.dev; D.pushErrorScope('internal'); D.pushErrorScope('validation'); const P = this.cook(R), bad = e => { if (e) { this.dead.add(P); this.note(R.n + ': ' + e.message); } }; D.popErrorScope().then(bad, () => {}); D.popErrorScope().then(bad, () => {}); this.ready.set(s, P); this.late.push(s); this.lately = [...(this.lately || []).slice(-3), [R.n.replace('Material', ''), performance.now()]]; if (this.builder) this.builder.last = performance.now(); return P;
   }
   note(m) { this.count = (this.count || 0) + 1; if (this.errs.length < 60) this.errs.push(m); if (this.errs.length < 8) console.error('WebGPU: ' + m); if (this.onNote) this.onNote(m); }
   // ---- where to draw
@@ -234,7 +239,7 @@ class GL {
   sw(k, v) { const S = this.S; switch (k) { case 0x0BE2: S.bl = v; break; case 0x0B71: S.dt = v; break; case 0x0B44: S.cu = v; break; case 0x8037: S.po = v; break; case 0x809E: S.a2c = v; break; case 0x0C11: if (this.scOn !== v) { this.scOn = v; this.scO = null; } return; default: return; } this.sDirty = true; }
   state() { const S = this.S, k = (S.bl ? [S.er, S.ea, S.sr, S.dr, S.sa, S.da].join() : 'n') + '|' + (S.dt ? S.df + ',' + S.dm : 'n') + '|' + (S.cu ? S.cf + ',' + S.ff : 'n' + S.ff) + '|' + S.cm + '|' + (S.po ? S.pf + ',' + S.pu : 'n') + '|' + S.a2c; let s = this.sMap.get(k); if (!s) this.sMap.set(k, s = { id: ids++, ...S }); this.sObj = s; this.sId = s.id; this.sDirty = false; return s; }
   // ---- the draw calls
-  lay0(n) { let l = this.g0L.get(n); if (!l) this.g0L.set(n, l = this.dev.createBindGroupLayout({ entries: [{ binding: 0, visibility: U.V | U.F, buffer: { hasDynamicOffset: true, minBindingSize: n } }] })); return l; }
+  lay0(n) { return lay0(this, n); }
   group0(n) { let g = this.g0.get(n); if (!g) this.g0.set(n, g = this.dev.createBindGroup({ layout: this.lay0(n), entries: [{ binding: 0, resource: { buffer: this.ringG, offset: 0, size: n } }] })); return g; }
   room(n) { const s = Math.ceil(n / this.align) * this.align; if (this.ringAt + s > this.RING) this.flush(true); const o = this.ringAt; this.ringAt += s; return o; }
   rec() { this.begin(); const i = this.recN++; return this.recs[i] || (this.recs[i] = { P: null, uo: 0, g0: null, g1: null, nv: 0, vb: new Array(12), vo: new Array(12), ib: null, ibf: '', io: 0, n: 0, inst: 1, first: 0, fi: 0, vp: null, sc: null }); }
@@ -299,11 +304,11 @@ class GL {
   soon() { if (!this.sched) { this.sched = true; queueMicrotask(() => { this.sched = false; this.flush(); }); } }
   finish() { this.flush(); }
   flush(mid) {
-    this.endPass(); if (!this.pre.length && !this.todo.length) return; const st = this.stat, pre = this.pre, L = this.todo, used = this.ringAt, bin = this.bin, cmds = []; st.flush++; if (mid) st.mid++;
+    this.endPass(); if (!this.pre.length && !this.todo.length) return; const st = this.stat, pre = this.pre, L = this.todo, used = this.ringAt, bin = this.bin, cmds = []; let seen = null; st.flush++; if (mid) st.mid++;
     this.pre = []; this.todo = []; this.bin = []; this.recN = 0; this.ringAt = 0; this.batch++; if (used) this.q.writeBuffer(this.ringG, 0, this.ring, 0, used / 4);
     if (pre.length) { const e = this.dev.createCommandEncoder(); for (const j of pre) this.mips(e, j.mip); cmds.push(e.finish()); }
-    if (L.length) { if (this.clock) this.clock.i = 0; const e = this.dev.createCommandEncoder(); for (let i = 0; i < L.length; i++) { const j = L[i]; if (j.pass) this.encode(e, j, L, i, mid); else if (j.mip) this.mips(e, j.mip); else if (j.copy) e.copyTextureToTexture({ texture: j.copy }, { texture: j.to }, j.s); else if (j.dep) this.depth(e, j); } const c = this.clock, tm = c && c.i && !c.wait ? c : null; if (tm) { e.resolveQuerySet(c.set, 0, c.i * 2, c.a, 0); e.copyBufferToBuffer(c.a, 0, c.b, 0, c.i * 16); c.wait = true; } cmds.push(e.finish()); if (tm) queueMicrotask(() => this.readClock(c.i, c.tags.slice(0, c.i))); }
-    this.q.submit(cmds); for (const b of bin) b.destroy(); if (!mid) { if (this.canvasPass) { const n = ++this.sentN; this.busy = n - this.doneN; this.sentAt = performance.now(); const done = () => { this.doneN = Math.max(this.doneN, n); this.busy = this.sentN - this.doneN; }; this.q.onSubmittedWorkDone().then(done, done); } this.canvasPass = 0; }
+    if (L.length) { if (this.clock) this.clock.i = 0; const e = this.dev.createCommandEncoder(); for (let i = 0; i < L.length; i++) { const j = L[i]; if (j.pass) this.encode(e, j, L, i, mid); else if (j.mip) this.mips(e, j.mip); else if (j.copy) e.copyTextureToTexture({ texture: j.copy }, { texture: j.to }, j.s); else if (j.dep) this.depth(e, j); } if (!mid && this.canvasPass) seen = this.look(e); const c = this.clock, tm = c && c.i && !c.wait ? c : null; if (tm) { e.resolveQuerySet(c.set, 0, c.i * 2, c.a, 0); e.copyBufferToBuffer(c.a, 0, c.b, 0, c.i * 16); c.wait = true; } cmds.push(e.finish()); if (tm) queueMicrotask(() => this.readClock(c.i, c.tags.slice(0, c.i))); }
+    this.q.submit(cmds); if (seen) seen(); for (const b of bin) b.destroy(); if (!mid) { if (this.canvasPass) { const n = ++this.sentN; this.busy = n - this.doneN; this.sentAt = performance.now(); const at = this.sentAt, done = () => { const t = performance.now(); this.gms += (Math.min(200, t - Math.max(at, this.doneAt)) - this.gms) * 0.08; this.doneAt = t; this.doneN = Math.max(this.doneN, n); this.busy = this.sentN - this.doneN; }; this.q.onSubmittedWorkDone().then(done, done); } this.canvasPass = 0; }
   }
   encode(e, p, L, i, mid) {
     const n = p.to - p.from; if (!n && !p.clr && p.clrD === null && !p.res) return; this.stat.pass++; let cv, depth, color;

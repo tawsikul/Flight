@@ -414,8 +414,8 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;un
     if (warm > 0) { warm--; return; }
     if (test) { const t = test; test = null; if (f > t.f * 0.95) { given = given.filter(i => i !== t.i); tried.add(t.i); apply(); warm = 1; } else keep_(); return; }
     if (climb) { const t = climb; climb = null; if (t.i !== undefined) { if (f > t.f * 1.07) { given.push(t.i); apply(); warm = 1; calm = -40; } else keep_(); return; } if (f > t.f * 1.1) { setScale(t.scale); top = t.scale; return; } }
-    // a device that saves its battery shows exactly 30 frames a second: that is a lock, not a lack of speed
-    const lock = slow / quick < 1.08 && Math.abs(f - 1 / 30) < 0.0014, goal = level.q > 1 && every < 2 ? Math.min(screen, 1 / 60) : 1 / 60;
+    // a device that saves its battery shows exactly 30 frames a second: that is a lock, not a lack of speed. With the new engine a picture that comes a little too late also makes it exactly 30: then the chip is seen to be busy
+    const lock = slow / quick < 1.08 && Math.abs(f - 1 / 30) < 0.0014 && !(context && context.gms > 13), goal = level.q > 1 && every < 2 ? Math.min(screen, 1 / 60) : 1 / 60;
     // A screen that shows 120 pictures a second needs every one of them in time, or the movement stutters. A device that cannot do that draws an even 60 instead, and stays cooler
     if (every < 2 && screen < 1 / 100 && f > 1 / 106) { every = 2; good = calm = 0; warm = 1; return; }
     if (f > (goal < 1 / 70 ? goal * 1.3 : 1 / 54) && !lock) { good = calm = 0; const i = GIVE.findIndex((g, k) => !tried.has(k) && !given.includes(k) && !(g.ao === 0 && !cfg.ao) && !(g.vol && !cfg.vol) && !(g.msaa && cfg.msaa <= g.msaa) && !(goal < 1 / 70 && f < 1 / 55 && k > 6)); if (i >= 0) { test = { i, f }; given.push(i); apply(); warm = Math.max(warm, 1); } return; }

@@ -1,6 +1,7 @@
 // The flight computer (MCDU / FMC) of the airliners. One set of pages for the screen in the cockpit, the keys beside it, and the big
 // copy you can open on the glass of your tablet. It works on the same route, targets and modes as the autopilot panel, so whatever you
 // change in one place shows in the other.
+import { topOf } from './systems.js';
 const W = '#eef3f6', G = '#4dff88', C = '#54d6ff', M = '#ff72f0', A = '#ffb63a', COLS = 24, FNT = 'ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace';
 const pad3 = v => String(((Math.round(v) % 360) + 360) % 360 || 360).padStart(3, '0'), up = t => String(t || '').toUpperCase(), cut = (t, n) => up(t).slice(0, n), clock = s => (s > 0 && s < 36e4 ? String(Math.floor(s / 3600)).padStart(2, '0') + String(Math.floor(s / 60) % 60).padStart(2, '0') : '----');
 const plain = t => up(t).normalize('NFD').replace(/[^A-Z0-9 .\/-]/g, '');
@@ -18,7 +19,7 @@ export function makeCdu(x) {
   // take what was typed; wrong things go back into the scratchpad with a message
   const take = (f) => { if (del) { del = false; pad = ''; f(''); v++; return; } if (!pad) return; const t = pad; const r = f(t); if (r === false) note('INVALID ENTRY'); else if (r !== 'keep') pad = ''; v++; };
   const setDest = t => { if (!t) { want({ to: null, rw: '' }); return; } const d = x.lookup(plain(t)); if (d && d.then) { busy = true; d.then(q => { busy = false; if (q) want({ to: q, rw: '' }); else { pad = pad || t; note('NOT IN DATABASE'); } v++; }, () => { busy = false; note('NO DATA LINK'); }); return; } if (!d) { note('NOT IN DATABASE'); return 'keep'; } want({ to: d, rw: '' }); };
-  const height = t => { const m = /^(FL)?(\d{1,5})$/.exec(t); if (!m) return null; const n = +m[2] * (m[1] || m[2].length <= 3 ? 100 : 1); return n >= 500 && n <= 45000 ? n : null; };
+  const height = t => { const m = /^(FL)?(\d{1,5})$/.exec(t); if (!m) return null; const n = +m[2] * (m[1] || m[2].length <= 3 ? 100 : 1); return n >= 500 && n <= topOf(P()) ? n : null; };
   const setAlt = t => { const h = height(t); if (h === null) return false; ap.tAlt = h; ap.mine.tAlt = true; if (ap.on && !ap.vnav && !ap.alt) ap.alt = true; }, setSpd = t => { const n = /^\d{2,3}$/.test(t) ? +t : 0; if (n < 60 || n > 600) return false; ap.tSpd = n; ap.mine.tSpd = true; }, setHdg = t => { const n = /^\d{1,3}$/.test(t) ? +t : -1; if (n < 0 || n > 360) return false; ap.tHdg = n % 360; ap.mine.tHdg = true; };
   const exec = () => { if (!plan) return; const q = plan; plan = null; if ('to' in q) { nav.go(q.to, q.rw || ''); if (q.to) x.tell('Route: ' + x.label(q.to) + (q.rw ? ', runway ' + q.rw : '')); } else if (q.rw) nav.runway(q.rw); x.changed(); v++; };
   const st = m => (m === true || m === 'on' ? ['ON', G] : m ? ['ARM', C] : ['OFF', W]), fl = a => (a >= 18000 ? 'FL' + Math.round(a / 100) : Math.round(a) + 'FT');

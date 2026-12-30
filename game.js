@@ -28,7 +28,7 @@ import { makeQuirks } from './quirks.js';
 import { RELAY } from './wire.js';
 import { makeMeet } from './meet.js';
 import { burn } from './wing.js';
-import { makePlane, setAniso, setSmall, loadModel } from './models.js';
+import { makePlane, setAniso, setSmall, loadModel, keepOnly } from './models.js';
 import { makeCameras, GROUPS } from './cameras.js';
 import { makeHud } from './hudview.js';
 import { buildCockpit, seatView } from './cockpit.js';
@@ -71,18 +71,25 @@ let gfx, engine = null, engineSaid = '';
 }
 try { gfx = createView(canvas, engine || undefined); } catch (e) { if (engineSaid && !/[?&]gpu\b/.test(location.search)) location.reload(); else $('fail').style.display = 'flex'; throw e; }
 const GIVEN = engine ? 'give3-' : 'give2-';
-// The new engine builds everything it was ever seen to need while the rest loads, so nothing has to be built in the middle of a flight
-const planeBit = id => 2 << Math.max(0, Object.keys(PLANES).indexOf(id)); let warmed = null, warmAt = [0, 1]; if (engine) warmed = engine.warm(engine.first(planeBit(store.get('plane', ''))), 6, (a, n) => { warmAt = [a, n]; });
+// The new engine needs its shaders built before the first picture that uses them. What the first scene needs is built while the rest loads, the rest at the menu, and nothing in the middle of a flight
+const levBit = id => ({ high: 1, medium: 2, low: 4 }[id] || 1); let warmed = null, warmAt = [0, 1]; if (engine) warmed = engine.builder.need(engine.list(PLANES[store.get('plane', '')] ? store.get('plane', '') : 'c172', levBit(store.get('gfx', 'high')), [0, 1, 8]), (a, n) => { warmAt = [a, n]; });
 loadSurf(gfx.level.q > 1 ? 512 : 256, Math.min(8, gfx.level.aniso || 4));
 const { renderer, scene } = gfx;
 const camera = new THREE.PerspectiveCamera(62, 1, 0.6, 250000);
 let cockpit = null;
 const slow = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 700;      // phones start on Medium, tablets and computers on High
 let seenAt = 0; document.addEventListener('visibilitychange', () => { if (!document.hidden) seenAt = performance.now(); });
-// if the device runs out of graphics memory, come back on the lightest setting
+// if the graphics chip stops (a tablet that is out of memory does that), the page starts again and puts you back where you were. When it goes on happening: the old engine, or the lightest picture
+let whereNow = () => null, gone1 = false; const BACK = 'fs-back';
+addEventListener('pagehide', () => { gone1 = true; }); addEventListener('pageshow', () => { if (engine && engine.lost) location.reload(); else gone1 = false; });      // leaving the page is not a fault
 canvas.addEventListener('webglcontextlost', e => {
-  e.preventDefault(); if (engine) { const n = +store.get('engine-lost', '0'); if (document.hidden || performance.now() - seenAt < 6000 || n < 1) store.set('engine-lost', String(n + 1)); else { store.set('engine', ''); store.set('engine-lost', '0'); store.set('engine-why', 'the graphics chip stopped: ' + (engine.lostWhy || '').slice(0, 200)); store.set('engine-tell', '1'); } store.set('engine-try', ''); location.reload(); return; }
-  if (store.get('gfx', '') !== 'low') { store.set('gfx', 'low'); location.reload(); } else $('fail').style.display = 'flex'; });
+  e.preventDefault(); if (gone1) return; gone1 = true; const now = Date.now(), calm = document.hidden || performance.now() - seenAt < 6000, L = store.get('engine-lost', '').split(',').filter(t => now - t < 9e5); if (!calm) L.push(now); store.set('engine-lost', L.join());
+  try { const w = whereNow(); if (w) sessionStorage.setItem(BACK, JSON.stringify({ ...w, t: now })); } catch (x) { /* it starts at the menu then */ }
+  let doing = ''; try { doing = (tug ? '. Tug' : '') + (globe.on ? '. Real Earth' : '') + '. ' + P.id + ', ' + cams.id; } catch (x) { /* still starting */ }
+  if (engine) { store.set('engine-try', ''); store.set('engine-why', 'the graphics chip stopped: ' + (engine.lostWhy || '').slice(0, 420) + doing); if (L.length > 1) store.set(GIVEN + (store.get('gfx', '') || 'high'), '[0,1,3,4]'); if (L.length > 2) { store.set('engine', ''); store.set('engine-lost', ''); store.set('engine-tell', '1'); } }
+  else if (L.length > 1) { if (store.get('gfx', '') === 'low') { $('fail').style.display = 'flex'; return; } store.set('gfx', 'low'); store.set('engine-lost', ''); }
+  location.reload();
+});
 const gave_ = id => { try { return JSON.parse(store.get(GIVEN + id, '') || (engine ? store.get('give2-' + id, '[]') : '[]')); } catch (e) { return []; } };      // the new engine starts from what the old one found out about this device, so the picture does not change step by step in front of you
  { const id = store.get('gfx', slow ? 'medium' : 'high'); gfx.setLevel(id, gave_(id)); } gfx.onTune = g => store.set(GIVEN + (Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high'), JSON.stringify(g)); setAniso(gfx.level.aniso); { const t = store.get('time', 'morning'); if (t === 'live') gfx.setSun(gfx.sunAt(Date.now(), 24.4, -new Date().getTimezoneOffset() / 4)); gfx.setTime(t); }
 let resized = false;      // a new size empties the canvas, so the next frame has to be drawn
@@ -146,6 +153,10 @@ function start(inAir, saved, onFoot) {
     const j = inAir === 'meet' ? meet.where() : arms.where(); spawn(s, P, j.x, j.z, j.hdg, env, j.y - env.height(j.x, j.z), j.V, j.thr, 0); Object.assign(inp, { rev: 0, chute: 0, pedal: 0, throttle: s.thr, flaps: 0, gear: 0, spoilers: 0, brake: 0, trim: 0 }); s.gear = 0; flock.hold();
   } else if (inAir === 'join') {      // already up there, beside a leader or behind a tanker
     const j = flock.where({ x: a.x, z: a.z, hdg: E.hdg }); spawn(s, P, j.x, j.z, j.hdg, env, j.y - env.height(j.x, j.z), j.V, j.thr, 0); Object.assign(inp, { rev: 0, chute: 0, pedal: 0, throttle: s.thr, flaps: 0, gear: P.fixedGear ? 1 : 0, spoilers: 0, brake: 0, trim: 0 }); if (!P.fixedGear) s.gear = 0; flock.placed();
+  } else if (inAir === 'high') {      // at cruising height and speed, the autopilot flying: [metres, Mach]
+    const [hi, M] = { sr71: [24000, 3.18], conc: [17000, 2.0], c172: [2400, 0.17], b2: [12000, 0.78], a225: [10000, 0.72] }[P.id] || (P.kind === 'airliner' ? [11300, 0.84] : [11000, 0.88]), A = air(hi), V = M * A.sound, hdg = E.hdg, x = E.x - E.dx * 6000, z = E.z - E.dz * 6000, hot = P.id === 'sr71' ? 0.97 : P.id === 'conc' ? 0.88 : 0.7;
+    spawn(s, P, x, z, hdg, env, hi - env.height(x, z), V, hot, 0); Object.assign(inp, { rev: 0, chute: 0, pedal: 0, throttle: s.thr, flaps: 0, gear: P.fixedGear ? 1 : 0, spoilers: 0, brake: 0, trim: 0 }); if (!P.fixedGear) s.gear = 0;
+    SYS.engage(true); SYS.ap.tHdg = Math.round(hdg) % 360; SYS.ap.tAlt = Math.round(hi * FT / 100) * 100; SYS.ap.tSpd = Math.round(V * Math.sqrt(A.sigma) * KT);
   } else if (inAir === 'far') {
     // off to one side of the line, level, wheels up, with the autopilot flying
     const [t, v, kt, i0] = { prop: [7200, 1500, 100, 0], airliner: [23000, 5200, 215, 2], fighter: [19000, 5000, 270, 0] }[P.kind], i = P.autoFlap ? 0 : i0, x = E.x - E.dx * t - E.dz * v, z = E.z - E.dz * t + E.dx * v, D = { prop: 4600, airliner: 15000, fighter: 13000 }[P.kind]; let top = 0; for (let k = 0; k <= 12; k++) top = Math.max(top, env.height(x + (E.x - x) * k / 14, z + (E.z - z) * k / 14)); const alt = Math.max(E.elev[E.e] + D * 0.0524 * 0.9, top + (P.kind === 'prop' ? 200 : 320)), hdg = (E.hdg - 32 + 360) % 360;
@@ -176,8 +187,9 @@ const feel = makeFeel(s), cams = makeCameras({ camera, look, s, env, plane: () =
 function fit(id) {
   P = PLANES[id] || PLANES.c172;
   scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); fx.clear(); DIRT.uDirt.value = 0;
-  makeCockpit(); if (engine) engine.warm(engine.first(planeBit(P.id)), 4);
+  makeCockpit(); clearTimeout(tidyT); tidyT = setTimeout(tidy, 2500);
 }
+let tidyT = 0; const tidy = () => keepOnly(new Set([P.id, ...(ride ? [ride.own] : []), ...[...others.values()].map(o => o.P.id), ...(flock ? flock.kinds() : [])]));
 function setPlane(id) { ride = null; fit(id); store.set('plane', P.id); start(began === 'stand' ? 'stand' : false); }
 
 // ---------- cockpit levers (same settings as the buttons) ----------
@@ -442,9 +454,10 @@ function holdLevel(dt, sel) {
   if (side && !sel) { const probe = a2 => { const c = Math.cos(a2), n = Math.sin(a2); let m = 0; for (const T of [12, 25, 40]) m = Math.max(m, env.height(s.p[0] + (hx * c - hz * n) * sp * T, s.p[2] + (hz * c + hx * n) * sp * T)); return m; }; if (!h.turn) h.turn = probe(0.9) < probe(-0.9) ? 1 : -1; } else h.turn = 0;
   if (!sel) h.alt = Math.max(h.alt, need); const bank = sel ? sel.bank(a) : h.turn * 27;
   // steady hands: pitch and power each get a quick part (now) and a slow part (what it settles on)
-  const fast = P.kind === 'fighter', vs = sel && sel.vs !== null ? sel.vs : clamp((h.alt - s.p[1]) * 0.12, sel ? (P.kind === 'prop' ? -4 : -9) : -5, P.kind === 'prop' ? 4 : sel ? 14 : 11), up1 = sel && h.v && vs > 1 && inp.throttle > 0.93 ? vs * clamp((s.ias - h.v + 13) / 11, 0.2, 1) : vs, ev = clamp(up1 - s.v[1], -8, 8), k = 60 / Math.max(40, s.ias), acc = (s.ias - (h.v0 ?? s.ias)) / d; h.v0 = s.ias; h.acc = (h.acc || 0) + (acc - (h.acc || 0)) * Math.min(1, dt * 2);
+  // a jet with a burner lights it when it cannot get to its speed without, and then climbs as steeply as the speed allows
+  const fast = P.kind === 'fighter', lag = sel && sel.v ? sel.v - s.ias : 0; if (fast && sel && P.thrustAB) { h.lag = lag > 5 && inp.throttle > 0.83 ? (h.lag || 0) + d : lag < 1.5 ? 0 : h.lag || 0; h.hot = h.lag > 2.5 || (h.hot && inp.throttle > 0.86 && lag > -2); } const rise = fast ? (h.hot ? 70 : 40) : P.reheat && s.p[1] > 8000 ? 20 : 14, vs = sel && sel.vs !== null ? sel.vs : clamp((h.alt - s.p[1]) * 0.12, sel ? (P.kind === 'prop' ? -4 : -9) : -5, P.kind === 'prop' ? 4 : sel ? rise : 11), up1 = sel && h.v && vs > 1 && inp.throttle > 0.93 ? vs * clamp((s.ias - h.v + 13) / 11, h.hot ? -0.05 : 0.2, 1) : vs, ev = clamp(up1 - s.v[1], -8, 8), k = 60 / Math.max(40, s.ias), acc = (s.ias - (h.v0 ?? s.ias)) / d; h.v0 = s.ias; h.acc = (h.acc || 0) + (acc - (h.acc || 0)) * Math.min(1, dt * 2);
   const fl = sel && sel.flare; h.tp = clamp(h.tp + ev * dt * (fl ? 0.75 : 0.22) * k, -10, fast ? 17 : 13); if (h.th === undefined) h.th = Math.max(inp.throttle, fast ? 0.3 : 0.4);
-  const want = clamp(h.tp + ev * (fl ? 1.9 : 0.9) * k, -12, fast ? 19 : 14), slow = h.v - s.ias, top = fast ? 0.85 : 1; h.th = clamp(h.th + slow * dt * 0.006, 0.02, top);
+  const want = clamp(h.tp + ev * (fl ? 1.9 : 0.9) * k, -12, fast ? 19 : 14), slow = h.v - s.ias, top = fast && !h.hot ? 0.85 : 1; h.th = clamp(h.th + slow * dt * 0.006, 0.02, top);
   inp.roll = clamp((bank - a.bank) * 0.022 - rb * 0.014, -0.7, 0.7); inp.pitch = clamp((want - a.pitch) * (fl ? 0.15 : 0.09) - rp * (fl ? 0.05 : 0.035), -0.6, 0.6);
   if (!sel || sel.v) set.throttle(inp.throttle + clamp(clamp(h.th + slow * 0.035 - h.acc * 0.12 + ev * 0.02, 0, top) - inp.throttle, -dt * 0.4, dt * 0.4));
 }
@@ -746,13 +759,13 @@ const home1 = makeHome({ box: $c('home'), strip: $c('strip'), pick: $c('pick'), 
   save() { store.set('trip', JSON.stringify({ from: code1(plan1.from), to: code1(plan1.to), start: plan1.start, rw: plan1.rw })); }, fly } });
 const remember = d => { if (d && d.p) { lately = [d.p, ...lately.filter(p => p !== d.p)].slice(0, 6); store.set('recent', lately.map(p => p.icao).join(' ')); } };
 async function fly() {
-  const t = plan1, where = { stand: 'stand', runway: false, far: 'far', final: true }[t.start]; remember(t.to); remember(t.from); trip2 = t.to; wantRw = t.rw; look.yaw = look.pitch = 0; look.zoom = 1; if (audio.wake) audio.wake();
+  const t = plan1, where = { stand: 'stand', runway: false, far: 'far', high: 'high', final: true }[t.start]; remember(t.to); remember(t.from); trip2 = t.to; wantRw = t.rw; look.yaw = look.pitch = 0; look.zoom = 1; if (audio.wake) audio.wake();
   if (t.from.p) { if (globe.on && globe.here === t.from.p) await again(where); else await visit(t.from.p, where); } else { home = t.from.i; if (globe.on) await visit(null, where); else start(where); }
   ways.see(true); hudT = 0; const d = nav.dest; tell((stand ? stand.name + ', ' : '') + (AIRPORTS.length ? port0().name : '') + (d && trip2 ? ' to ' + nav.name : ''));
 }
 function goHome() { if (ride) leave(); panel.toggle(false); pals.hide(); if (crew.on) crew.reset(); pickCam('chase'); plan1.plane = P.id; plan1.from = globe.on && globe.here ? { p: globe.here } : { i: home }; if (plan1.to && !!plan1.to.p !== globe.on) plan1.to = null; plan1.rw = ''; remember(plan1.from); again('stand'); paradeT = 0; home1.show(); }
 // what you chose last time
-async function lastTrip() { let q = {}; try { q = JSON.parse(store.get('trip', '{}')); } catch (e) { /* start fresh */ } if (['stand', 'runway', 'far', 'final'].includes(q.start)) plan1.start = q.start; const old = store.get('place', ''), f = q.from || (old && { c: old }); if (f && (f.i === 0 || f.i === 1)) { plan1.from = { i: f.i }; if (q.to && (q.to.i === 0 || q.to.i === 1)) plan1.to = { i: q.to.i }; } if (typeof q.rw === 'string') plan1.rw = q.rw; home1.draw(); if (inClaude) return; const B = await openBook(); lately = [...new Set([...store.get('recent', '').split(' '), ...QUICK])].map(c => c && B.code(c)).filter(Boolean).slice(0, 6); if (f && f.c && B.code(f.c)) { plan1.from = { p: B.code(f.c) }; plan1.to = q.to && q.to.c && B.code(q.to.c) ? { p: B.code(q.to.c) } : null; } if (plan1.rw && !nav.names(plan1.from).includes(plan1.rw)) plan1.rw = ''; home1.draw(); }
+async function lastTrip() { let q = {}; try { q = JSON.parse(store.get('trip', '{}')); } catch (e) { /* start fresh */ } if (['stand', 'runway', 'far', 'high', 'final'].includes(q.start)) plan1.start = q.start; const old = store.get('place', ''), f = q.from || (old && { c: old }); if (f && (f.i === 0 || f.i === 1)) { plan1.from = { i: f.i }; if (q.to && (q.to.i === 0 || q.to.i === 1)) plan1.to = { i: q.to.i }; } if (typeof q.rw === 'string') plan1.rw = q.rw; home1.draw(); if (inClaude) return; const B = await openBook(); lately = [...new Set([...store.get('recent', '').split(' '), ...QUICK])].map(c => c && B.code(c)).filter(Boolean).slice(0, 6); if (f && f.c && B.code(f.c)) { plan1.from = { p: B.code(f.c) }; plan1.to = q.to && q.to.c && B.code(q.to.c) ? { p: B.code(q.to.c) } : null; } if (plan1.rw && !nav.names(plan1.from).includes(plan1.rw)) plan1.rw = ''; home1.draw(); }
 $c('hNet').onclick = () => (pals.open ? pals.hide() : pals.show()); $c('hSet').onclick = e => { const at = e.currentTarget, next = fn => () => setTimeout(fn, 0); openMenu(at, [{ label: 'Graphics', note: gfx.level.name, pick: next(() => $c('bGfx').onclick({ currentTarget: at })) }, { label: 'Sound', note: audio.on ? 'On' : 'Off', pick: () => $c('bSound').onclick() }, { label: "Co-pilot's steps", note: guide.on ? 'On: it tells you what comes next' : 'Off: it only speaks up when something is wrong', pick: () => $c('bGuide').onclick() }]); };
 // the camera walks slowly round the parked aircraft
 let paradeT = 0; const still1 = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -902,7 +915,11 @@ function windWatch(a, kt, agl) {
 let pushed = false, rolled = false, wentUp = false, after = false, upT = 0, flapWas = 0, flapT = 0, oops = {}, offLine = 0, still = 0;
 // the runway under the wheels, seen the way the nose points
 function onRunway(h) { let b = null, bd = 1e9; for (const a of AIRPORTS.slice(0, 3)) for (const q of nav.ends(a)) { const x = s.p[0] - q.x, z = s.p[2] - q.z, al = x * q.dx + z * q.dz, ac = Math.abs(z * q.dx - x * q.dz), off = Math.abs((h - q.hdg + 540) % 360 - 180); if (al > -40 && al < q.len + 40 && ac < q.wid / 2 + 4 && off < bd) { bd = off; b = q; } } return b && { q: b, off: ((h - b.hdg + 540) % 360) - 180, a: b.a }; }
+// fast planes in thick air: the speed the skin can take is reached long before the Mach number they are famous for. Say it once in a while
+let thickT = 0, thickAt = -1e9; const needsHeight = P => { for (let h = 0; h < 30000; h += 250) { const A = air(h); if (P.machMax * A.sound * Math.sqrt(A.sigma) < P.vmo * 0.985) return Math.round(h * FT / 1000) * 1000; } return 0; };
+function thickAir() { if (!P.ram || s.wheelsDown || home1.on) return; thickT = s.ias > P.vmo * 0.94 && s.mach < P.machMax - 0.12 ? thickT + 0.1 : 0; if (thickT > 5 && performance.now() - thickAt > 120000) { thickAt = performance.now(); thickT = 0; tell(`${Math.round(P.vmo * KT / 10) * 10} knots is the limit in air this thick. Climb: Mach ${P.machMax.toFixed(1)} needs ${needsHeight(P).toLocaleString('en')} ft or more`, 7); } }
 function look2(a, kt, vs, agl) {
+  thickAir();
   if (!guide || home1.on || going || ride || flock.job || arms.target || meet.job) { if (guide && (ride || going || flock.job)) $c('guide').className = ''; return; } const dt = 0.1, low = P.wheels[1] ? P.wheels[1].r[1] : 0, ft = Math.max(0, (agl + low) * FT), ground = s.wheelsDown > 0, gk = Math.hypot(s.v[0], s.v[2]) * KT, i = inp.flaps | 0, V = f => nav.slowest(f) * KT;
   if (!ground) { upT += dt; if (!wentUp && upT > 0.3 && upT < 6 && ft < 400 && vs > 150) wentUp = true; if (ft > 2600 || (vs < -350 && ft > 500 && upT > 25)) wentUp = false; if (upT > 3) { after = true; if (bound) { bound = null; ways.hide(); } stand = ft > 200 ? null : stand; } flown0 = true; } else { if (upT > 3) wentUp = false; upT = 0; flown0 = false; }
   if (i < flapWas) { flapT = 14; oops.flaps = Math.max(oops.flaps || 0, flapWas); } else if (flapT > 0 && !guide.card) { flapT -= dt; if (flapT <= 0) oops.flaps = 0; } if (i >= (oops.flaps || 0) && !guide.card) oops.flaps = 0; flapWas = i;
@@ -1066,7 +1083,7 @@ function blow(dt) {
 const notWet = () => [yard.root, ...port.things()];
 // is something else moving close by, so that its shadow has to be drawn more often?
 const lively = () => { if (crew.on && !crew.walker.cab || yard.drive || tug) return true; const c = camera.position; for (const o of others.values()) if (o.plane.group.visible && c.distanceToSquared(o.plane.group.position) < 160000) return true; return false; };
-const sim = { THREE, quirks, facts, shock, airTime, music, meet: () => meet, arms: () => arms, flock: () => flock, openMenu, setTime, SYS, calls, feel, blow, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, yard, port, setPort, gatesOf, item: () => item, shove: () => shove, dirt: () => DIRT.uDirt.value, cabin: () => inside.get(), inside: () => inside, door: () => inside.outside(), gmap: () => gmap, radio, atc, work: v => { atWork = v; }, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
+const sim = { test: v => { testing = v; }, build: (ids, step) => engine.builder.need(ids.flatMap(id => engine.list(id, levBit(levelNow()))), step), THREE, quirks, facts, shock, airTime, music, meet: () => meet, arms: () => arms, flock: () => flock, openMenu, setTime, SYS, calls, feel, blow, wind: COUNTW, hud: dt => { hudT = 0; hud(dt); }, nav, guide: () => guide, panel: () => panel, point, menu: home1, plan: plan1, fly, goHome, showSheet, going: () => going, ways, taxiTo, pushBack, yard, port, setPort, gatesOf, item: () => item, shove: () => shove, dirt: () => DIRT.uDirt.value, cabin: () => inside.get(), inside: () => inside, door: () => inside.outside(), gmap: () => gmap, radio, atc, work: v => { atWork = v; }, tug: () => tug, stand: () => stand, home: i => { home = i; }, end: n => { wantRw = n; }, land: () => rolling, frame: t => frame(t), fx, audio, rig: () => rig, DIRT, setWet, weather, setWeather, board, leave, ride: () => ride, gave: () => gave, globe, atlas: () => atlas, visit, env, gfx, terrain, G, airports, trees: () => trees, camera, me: () => me, s, inp, net, set, act, manual: false, auto: null, att: () => attitude(s), plane: () => P, setPlane, cockpit: () => cockpit, sys: SYS, cams, crew, others, view: v => pickCam(typeof v === 'string' ? v : ['chase', 'captain', 'levers'][v]), getView: () => cams.id, look, start, tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) advance(dt); }, draw };
 let left = 0, last = performance.now();
 // the autopilot flies until you take the stick
 function autopilot(dt) {
@@ -1094,11 +1111,19 @@ function countFrame(now) {
   if (!FPS.on) return; const L = FPS.list; L.push(now); while (L.length > 3 && now - L[0] > 1000) L.shift(); if (now - FPS.at < 500 || L.length < 3) return; FPS.at = now; let worst = 0; for (let i = 1; i < L.length; i++) worst = Math.max(worst, L[i] - L[i - 1]); FPS.big.data = Math.round((L.length - 1) * 1000 / (now - L[0])) + ' FPS'; FPS.low.textContent = 'low ' + Math.round(1000 / Math.max(worst, 1));
 }
 const CPU = { n: 0, sum: 0, all: 0 }; let shown = 0;
+// ---- the new engine: is everything built that this situation needs? If not, the picture waits a moment for it, instead of stumbling again and again afterwards
+let holding = 0, sceneWas = ''; const laterOn = () => { const b = P.id, l = levBit(levelNow()); engine.builder.later([...engine.list(b, l, [7, 4, 3, 5]), ...engine.list(b, l), ...engine.known.filter(q => q[2] & l).map(q => q[0])]); }, levelNow = () => Object.keys(LEVELS).find(k => LEVELS[k] === gfx.level) || 'high';
+function sceneReady() {
+  const dark = /night|evening|live/.test(gfx.time), wet = !/^(fair|clear)$/.test(sky.id), k = [home1.on, crew && crew.on, P.id, sky.id, gfx.time, levelNow()].join(); if (k === sceneWas) return; sceneWas = k;
+  const L = engine.miss(P.id, levBit(levelNow()), [0, 1, 8, ...(home1.on ? [] : [2, 7]), ...(dark ? [3] : []), ...(wet ? [4] : []), ...(dark && wet ? [5] : []), ...(crew && crew.on ? [6] : [])]); if (!L.length) return;
+  const box = $c('wait'), t = setTimeout(() => { box.textContent = 'Getting ready'; box.classList.add('on'); }, 350), end = () => { if (!holding) return; holding = 0; clearTimeout(t); box.classList.remove('on'); last = performance.now(); laterOn(); };
+  holding = 1; engine.builder.need(L, (a, n) => { box.textContent = `Getting ready, ${Math.round(a / n * 100)}%`; }).then(end, end); setTimeout(end, 45000);
+}
 function frame(now) {
-  requestAnimationFrame(frame); if (gfx.every > 1 && (odd = !odd)) return; if (engine && !resized && engine.full()) return; resized = false; countFrame(now);
+  requestAnimationFrame(frame); if (engine && !sim.manual) { if (!holding) sceneReady(); if (holding) { last = now; return; } } if (gfx.every > 1 && (odd = !odd)) return; if (engine && !resized && engine.full()) return; resized = false; countFrame(now);
   const raw = Math.max(0, (now - last) / 1000), t0 = performance.now(); last = now;
   if (sim.manual || !raw) return;
-  if (!testing && !paused) gfx.pace(raw); let dt = Math.min(raw, 0.1);
+  if (!testing && !paused) gfx.pace(engine && !engine.builder.steady(now) ? 1 : raw); let dt = Math.min(raw, 0.1);
   beat += (dt - beat) * 0.1; owed += dt - beat; const pay = clamp(owed * 0.08, -0.0015, 0.0015); owed -= pay; if (Math.abs(owed) > 0.08) { owed = 0; beat = dt; } dt = beat + pay;
   if (paused && net.peers.size) showSheet(true); if (!going && !paused) { advance(dt); globe.step(dt); } else hudT -= dt; simT += dt * 1000; net.tick(simT - left * 1000); draw(paused ? 0 : dt); CPU.sum += performance.now() - t0; CPU.n++; CPU.all++;
   if (engine && ++shown < 400) { if (engine.count > 12) { store.set('engine', ''); store.set('engine-try', ''); store.set('engine-why', engine.errs[0].slice(0, 300)); store.set('engine-tell', '1'); location.reload(); } else if (shown === 150) store.set('engine-try', ''); }
@@ -1109,9 +1134,19 @@ const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => (ride ? { plane: ride.own } : s.crashed ? { plane: P.id } : { plane: P.id, p: s.p, v: s.v, q: s.q, w: s.w, inp: { ...inp, pitch: 0, roll: 0, yaw: 0 } }));
 say('Rolling out the plane'); await Promise.race([me.ready, new Promise(r => setTimeout(r, 15000))]);
 try { say('Warming up'); await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 6000))]); } catch (e) { /* it compiles on first use instead */ }
-if (engine) { const h = setInterval(() => say(`Warming up, ${Math.round(warmAt[0] / warmAt[1] * 100)}%`), 200); await Promise.race([warmed, new Promise(r => setTimeout(r, 20000))]); clearInterval(h); }
+if (engine) { const h = setInterval(() => say(`Building the graphics, ${Math.round(warmAt[0] / warmAt[1] * 100)}%. The first time takes the longest`), 200); await Promise.race([warmed, new Promise(r => setTimeout(r, 90000))]); clearInterval(h); }
 if ('serviceWorker' in navigator && /(\.github\.io|^localhost)$/.test(location.hostname) && !/nosw/.test(location.search) && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});      // keeps the game on the device
 if (engine) { engine.onNote = m => { store.set('engine-why', m.slice(0, 300)); }; let had = 0; setInterval(() => { if (engine.late.length !== had && !engine.lost) { had = engine.late.length; engine.keep(); } }, 15000); }
-const boot = saved => { const go = /[?&]now\b/.test(location.search) || !!(saved && saved.p); if (saved && PLANES[saved.plane] && saved.plane !== P.id) { P = PLANES[saved.plane]; scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); } makeCockpit(); start(go ? false : 'stand', saved); window.__sim = sim; if (!go) { home1.show(); lastTrip().catch(() => {}); } draw(0.016); $('loading').remove(); last = performance.now(); requestAnimationFrame(frame); if (engine) setTimeout(() => engine.warm(engine.rest(), 1), 3000); if (store.get('check', '')) import('./gpu/check.js').then(m => m.check({ S: sim, store, say: t => tell(t, 6), engine, frames: () => CPU.all })).catch(e => { store.set('check', ''); tell('The check stopped: ' + (e.message || e), 6); }); const back = go ? store.get('place', '') : ''; if (back && !inClaude) openBook().then(b => b.code(back)).then(p => p && visit(p, false, true), () => {}); };
+// what is needed to come back to this very spot after the page had to start again
+whereNow = () => {
+  if (typeof sim === 'undefined' || sim.manual || s.crashed) return null; const o = { plane: ride ? ride.own : P.id, menu: home1.on, home, icao: globe.on && globe.here ? globe.here.icao : '', at: globe.on ? [...globe.at] : null, air: !s.wheelsDown && s.p[1] - env.height(s.p[0], s.p[2]) > (P.gearH || 3) + 6, run: SYS.run, ap: { on: SYS.ap.on, tHdg: SYS.ap.tHdg, tAlt: SYS.ap.tAlt, tSpd: SYS.ap.tSpd }, view: cams.id }; store.set('plane', o.plane); if (ride || home1.on) return o;
+  return { ...o, p: [...s.p], v: [...s.v], q: [...s.q], w: [...s.w], inp: { ...inp, pitch: 0, roll: 0, yaw: 0 } };
+};
+async function comeBack(o) {
+  if (o.menu && !o.icao) return; home1.hide(); home = o.home || 0; let k = o; const kind = o.air ? 'far' : 'stand';
+  if (o.icao) { const p = (await openBook()).code(o.icao); if (!p || !(await visit(p, kind, true))) return; if (o.p && o.at) { const [la, lo] = globe.at, dx = (o.at[1] - lo) * Math.PI / 180 * 6378137 * Math.cos(la * Math.PI / 180), dz = (la - o.at[0]) * Math.PI / 180 * 6371000; k = { ...o, p: [o.p[0] + dx, o.p[1], o.p[2] + dz] }; } }
+  if (o.menu) { home1.show(); return; } if (k.p) { start(kind, k); if (o.air) { SYS.engage(!!(o.ap && o.ap.on)); if (o.ap && o.ap.on) Object.assign(SYS.ap, o.ap); } if (o.run > 0.5) { SYS.engines(1); s.run = 1; } else if (!o.air) SYS.fresh(true); if (o.view && o.view !== 'chase') pickCam(o.view); } tell('The graphics stopped for a moment. You are back where you were', 5);
+}
+const boot = saved => { const go = /[?&]now\b/.test(location.search) || !!(saved && saved.p); if (saved && PLANES[saved.plane] && saved.plane !== P.id) { P = PLANES[saved.plane]; scene.remove(me.group); rig.free(); me = makePlane(P); rig = fx.rig(me, P.id, P.span, P.length); scene.add(me.group); } makeCockpit(); start(go ? false : 'stand', saved); window.__sim = sim; if (!go) { home1.show(); lastTrip().catch(() => {}); } draw(0.016); $('loading').remove(); last = performance.now(); requestAnimationFrame(frame); if (engine) { engine.builder.resting = () => home1.on || paused || document.hidden; setTimeout(laterOn, 1500); } if (store.get('check', '')) import('./gpu/check.js').then(m => m.check({ S: sim, store, say: t => tell(t, 6), engine, frames: () => CPU.all })).catch(e => { store.set('check', ''); tell('The check stopped: ' + (e.message || e), 6); }); let was = null; try { was = JSON.parse(sessionStorage.getItem(BACK) || 'null'); sessionStorage.removeItem(BACK); } catch (e) { /* none */ } if (was && Date.now() - was.t < 6e5 && was.plane === P.id && !go) comeBack(was).catch(() => {}); const back = go ? store.get('place', '') : ''; if (back && !inClaude) openBook().then(b => b.code(back)).then(p => p && visit(p, false, true), () => {}); };
 if (engineSaid || store.get('engine-tell', '')) { store.set('engine-tell', ''); setTimeout(() => tell('The new engine had a problem, so the old one is back. The Graphics menu says why', 7), 2500); }
 if (hot && hot.ready) hot.ready(d => boot(d || {})); else boot((hot && hot.data) || {});

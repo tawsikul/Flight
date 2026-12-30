@@ -1,6 +1,6 @@
 // The main menu. Your aircraft stands behind it in the real scene; everything you choose is on one flight strip along the bottom.
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
-export const STARTS = [['stand', 'Stand', 'Parked, engines off. Start up, taxi out, take off'], ['runway', 'Runway', 'Lined up, engines running'], ['far', 'Approach', 'Out to one side, on the autopilot'], ['final', 'Short final', 'A few kilometres out, about to land']];
+export const STARTS = [['stand', 'Stand', 'Parked, engines off. Start up, taxi out, take off'], ['runway', 'Runway', 'Lined up, engines running'], ['far', 'Approach', 'Out to one side, on the autopilot'], ['high', 'Up high', 'Already at cruising height and speed. The Blackbird: Mach 3.2, 79,000 ft'], ['final', 'Short final', 'A few kilometres out, about to land']];
 // g: what the menu needs from the game (see game.js)
 export function makeHome({ box, strip, pick, g }) {
   let open = '', on = false; const t = g.trip, cells = [];

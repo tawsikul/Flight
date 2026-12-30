@@ -150,7 +150,9 @@ export function loadModel(id) {
     return { meshes, mats, parts: H.parts, rigs: H.rigs || [], wheels: H.wheels || [], screens: H.mats.sheet && H.mats.sheet.screens, switches: H.mats.sheet && H.mats.sheet.switches, movers: H.mats.sheet && H.mats.sheet.movers };
   })());
 }
-export function dropModel(id) { const p = cache[id]; if (!p) return; delete cache[id]; p.then(M => { for (const m of M.meshes) m.g.dispose(); for (const k in M.mats) { const q = M.mats[k]; if (q.map) q.map.dispose(); q.dispose(); } }); }
+export function dropModel(id) { const p = cache[id]; if (!p) return; delete cache[id]; delete cache[id + '!']; p.then(M => { for (const m of M.meshes) m.g.dispose(); for (const k in M.mats) { const q = M.mats[k]; for (const t of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (q[t]) q[t].dispose(); q.dispose(); } }, () => {}); }
+// planes that nobody flies any more give their pictures back: one plane is up to 150 MB of graphics memory, and a tablet that runs out of it stops drawing. ids: the planes that are still there
+export function keepOnly(ids) { let n = 0; for (const k in cache) if (HAVE.has(k) && !ids.has(k)) { dropModel(k); n++; } return n; }
 
 const steps = (x, t) => { for (let i = 1; i < t.length; i++) if (x <= t[i][0]) { const [a, u] = t[i - 1], [b, v] = t[i]; return u + (v - u) * (x - a) / (b - a || 1); } return t[t.length - 1][1]; };
 // how the wheels and their doors fold away: [how far down, angle]
