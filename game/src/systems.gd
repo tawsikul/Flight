@@ -57,7 +57,7 @@ func still(v: int) -> void:
 ## cold: parked with the engines off
 func fresh(cold: bool) -> void:
 	var c := 1 if cold else 0; mixture = 1.0; mags = 0 if cold else 3; cutL = c; cutR = c; still(1 - c)
-	ap.on = false; ap.nav = false; ap.vnav = false; ap.loc = false; ap.app = false; ap.gs = false; ap.vs = false; ap.hdg = true; ap.alt = true; ap.spd = true
+	ap.on = false; ap.nav = false; ap.vnav = false; ap.loc = ""; ap.app = false; ap.gs = ""; ap.vs = false; ap.hdg = true; ap.alt = true; ap.spd = true
 
 ## all engines at once, for the button outside the cockpit. Gives back what to tell the pilot ("" = nothing)
 func engines(v: bool, P: Dictionary) -> String:
@@ -73,7 +73,7 @@ func text(P: Dictionary) -> String:
 # ---------------------------------------------------------------- the autopilot's switches (systems.js). Flying to a place, the beams of a
 # runway and landing by itself (NAV, VNAV, LOC, APP) belong to nav.js and are not here yet.
 const KT := 1.943844; const FT := 3.28084
-var ap := {"on": false, "hdg": true, "alt": true, "spd": true, "vs": false, "nav": false, "vnav": false, "loc": false, "app": false, "gs": false, "tHdg": 0.0, "tAlt": 3000.0, "tSpd": 200.0, "tVs": 0.0, "mine": {}}
+var ap := {"on": false, "hdg": true, "alt": true, "spd": true, "vs": false, "nav": false, "vnav": false, "loc": "", "app": false, "gs": "", "going": 0.0, "tHdg": 0.0, "tAlt": 3000.0, "tSpd": 200.0, "tVs": 0.0, "mine": {}}
 static func top_of(P: Dictionary) -> float: return {"sr71": 90000.0, "conc": 60000.0, "f22": 65000.0, "mig29": 60000.0, "su35": 60000.0, "f16": 55000.0, "b2": 50000.0, "f35": 50000.0}.get(P.id, 45000.0)
 static func _on(v: bool) -> String: return "on" if v else "off"
 static func thousands(n: int) -> String:
@@ -93,10 +93,10 @@ func engage(v: bool, s, heading: float) -> String:
 	ap.on = v
 	if v:
 		_grab(s, heading)
-		if not ap.hdg and not ap.nav and not ap.loc: ap.hdg = true
+		if not ap.hdg and not ap.nav and ap.loc == "": ap.hdg = true
 		if not ap.vs: ap.alt = true
 		ap.spd = true
-	else: ap.nav = false; ap.vnav = false; ap.loc = false; ap.app = false; ap.gs = false; ap.vs = false
+	else: ap.nav = false; ap.vnav = false; ap.loc = ""; ap.app = false; ap.gs = ""; ap.vs = false
 	return "Autopilot " + _on(v)
 
 ## a switch of the autopilot was moved. dir: which way a number was turned. keep: hold the target that is set already, not what the
@@ -116,7 +116,7 @@ func write(k: String, dir: float, keep: bool, s, heading: float, P: Dictionary) 
 		"ap": return engage(not ap.on, s, heading)
 		"apOff": return engage(false, s, heading)
 		"apHdg":
-			ap.hdg = keep or not ap.hdg or not ap.on or ap.nav or (ap.loc is String and ap.loc == "on"); ap.nav = false
+			ap.hdg = keep or not ap.hdg or not ap.on or ap.nav or ap.loc == "on"; ap.nav = false
 			if not keep: ap.tHdg = float(roundi(heading) % 360)
 			return "Heading hold " + _on(ap.hdg)
 		"apAlt":
@@ -137,4 +137,4 @@ func write(k: String, dir: float, keep: bool, s, heading: float, P: Dictionary) 
 		"tVs": ap.tVs = clampf(ap.tVs + dir * 100, -6000, 6000); ap.vs = true; ap.vnav = false; return "Climb rate %d ft/min" % int(ap.tVs)
 	return ""
 
-func ap_text() -> String: return "on" if ap.on else "off"
+func ap_text() -> String: return ("landing" if ap.gs == "on" else ("LOC" if ap.loc == "on" else ("NAV" if ap.nav else "on"))) if ap.on else "off"

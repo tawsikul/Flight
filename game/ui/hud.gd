@@ -135,6 +135,7 @@ func tick(dt: float) -> void:
 	if say_t > 0: say_t -= dt
 	say_box.modulate.a = move_toward(say_box.modulate.a, 1.0 if say_t > 0 else 0.0, dt / 0.16)
 	if pals.visible: pals.position = ((size - pals.size) / 2).round()
+	if cur == "fly": mini_box.visible = not ap_box.visible      # the panel takes the mini map's attention (as in the browser game)
 	if ap_box.visible:
 		ap_place()
 		if not ap_rep.is_empty():      # a held + or - goes faster and faster
@@ -147,6 +148,7 @@ func power(k: float, rev: bool) -> void:
 ## what is shown: "home" (main menu), "fly", "sheet" (pause menu)
 func mode(m: String) -> void:
 	for c in fly_ui: (c as Control).visible = m == "fly" or (m == "sheet" and (c == bar or c == tags or c == mini_box))
+	cur = m
 	topc.visible = m != "sheet"; home.visible = m == "home"; sheet.visible = m == "sheet"
 	for id in ["nav", "warn", "hint"]: (t[id] as Control).visible = m == "fly" and (t[id] as Label).text != ""
 	say_box.visible = m == "fly"
@@ -326,29 +328,62 @@ func _build_ap() -> void:
 			b2.up.connect(func() -> void: ap_rep = {})
 	if BTN > 34:      # the small picture of the runway's beams (empty until the autopilot can follow them)
 		ap_ils = Control.new(); ap_ils.custom_minimum_size = Vector2(76, 76); ap_ils.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ap_ils.mouse_filter = Control.MOUSE_FILTER_IGNORE; top.add_child(ap_ils)
-		ap_ils.draw.connect(func() -> void:
-			var S := 76.0; var a := S * 0.42; var u := S * 0.32; var y := S * 0.88; var x := S * 0.88; var c := Color(1, 1, 1, 0.35); ap_ils.draw_style_box(box(Color(0, 0, 0, 0.42), Color.TRANSPARENT, 0, 6, 0, 0), Rect2(0, 0, S, S))
-			for i in [-1.0, -0.5, 0.5, 1.0]: ap_ils.draw_arc(Vector2(a + u * i, y), 2.4, 0, TAU, 16, c, 1.5, true); ap_ils.draw_arc(Vector2(x, a + u * i), 2.4, 0, TAU, 16, c, 1.5, true)
-			ap_ils.draw_line(Vector2(a, y - 6), Vector2(a, y + 6), c, 1.5); ap_ils.draw_line(Vector2(x - 6, a), Vector2(x + 6, a), c, 1.5); ap_ils.draw_line(Vector2(a, a - 9), Vector2(a, a + 9), c, 1.5); ap_ils.draw_line(Vector2(a - 9, a), Vector2(a + 9, a), c, 1.5); ap_ils.draw_line(Vector2(a - 4, a + 8), Vector2(a + 4, a + 8), c, 1.5))
+		ap_ils.draw.connect(_beams)
 	var r2 := HBoxContainer.new(); r2.add_theme_constant_override("separation", 5); col.add_child(r2)
 	for q in AP_MODES:
 		var two := _ap_two(q[1], "off"); var k: Tap = two[0]; k.size_flags_horizontal = Control.SIZE_EXPAND_FILL; r2.add_child(k); ap_mode[q[0]] = {"b": k, "s": two[2]}; var key: String = q[0]; k.tapped.connect(func() -> void: tap.emit("ap:mode:" + key))
-	var to := _ap_two("To", "pick one"); (to[0] as Tap).size_flags_horizontal = Control.SIZE_EXPAND_FILL; (to[0] as Tap).size_flags_stretch_ratio = 1.5; r2.add_child(to[0]); ap_mode["to"] = {"b": to[0], "s": to[2]}
+	var to := _ap_two("To", "pick one"); (to[0] as Tap).size_flags_horizontal = Control.SIZE_EXPAND_FILL; (to[0] as Tap).size_flags_stretch_ratio = 1.5; r2.add_child(to[0]); ap_to = {"b": to[0], "t": to[1], "s": to[2]}; b["apTo"] = to[0]; (to[0] as Tap).tapped.connect(func() -> void: tap.emit("ap:to"))
+	var rw := _ap_two("", "runway"); (rw[0] as Tap).size_flags_horizontal = Control.SIZE_EXPAND_FILL; r2.add_child(rw[0]); ap_rw = {"b": rw[0], "t": rw[1]}; b["apRw"] = rw[0]; (rw[0] as Tap).visible = false; (rw[0] as Tap).tapped.connect(func() -> void: tap.emit("ap:rw"))
 
 ## draws the panel from the autopilot's switches (draw() in panel.js)
-func ap_draw(ap: Dictionary) -> void:
-	var gs: bool = ap.gs is String and ap.gs == "on"; var v: bool = ap.vnav; var lat := "loc" if (ap.loc is String and ap.loc == "on") else ("nav" if ap.nav else "hdg")
+var ap_to := {}; var ap_rw := {}; var ap_nav = null; var cur := ""
+static func _lit(k: Tap, st: String) -> void: k.on = st == "on"; k.arm = st == "arm"
+func ap_draw(ap: Dictionary, nav) -> void:
+	ap_nav = nav
+	if not ap_box.visible: return
+	var gs: bool = ap.gs == "on"; var v: bool = ap.vnav; var lat := "loc" if ap.loc == "on" else ("nav" if ap.nav else "hdg")
 	(ap_dial.tSpd.b as Label).text = "%d kt" % roundi(ap.tSpd); (ap_dial.tHdg.b as Label).text = "%03d\u00b0" % (roundi(ap.tHdg) % 360); (ap_dial.tAlt.b as Label).text = _th(int(ap.tAlt)) + " ft"; (ap_dial.tVs.b as Label).text = ("+" if ap.tVs > 0 else "") + _th(int(ap.tVs))
-	(ap_dial.tSpd.v as Tap).on = ap.on and ap.spd; (ap_dial.tHdg.v as Tap).on = ap.on and ap.hdg and lat == "hdg"; (ap_dial.tAlt.v as Tap).on = ap.on and ap.alt and not gs and not ap.vs; (ap_dial.tVs.v as Tap).on = ap.on and ap.vs and not gs
-	var st := {"ap": ap.on, "nav": ap.nav, "vnav": v, "loc": lat == "loc", "app": gs}
-	for k in st: (ap_mode[k].b as Tap).on = st[k]; (ap_mode[k].s as Label).text = "on" if st[k] else "off"
+	_lit(ap_dial.tSpd.v, ("arm" if (v or gs) else "on") if (ap.on and ap.spd) else ""); _lit(ap_dial.tHdg.v, "on" if (ap.on and ap.hdg and lat == "hdg") else ""); _lit(ap_dial.tAlt.v, ("arm" if (v or ap.vs) else "on") if (ap.on and ap.alt and not gs) else ""); _lit(ap_dial.tVs.v, "on" if (ap.on and ap.vs and not gs) else "")
+	var st := {"ap": "on" if ap.on else "", "nav": "on" if ap.nav else "", "vnav": "on" if v else "", "loc": ap.loc, "app": "on" if gs else ("arm" if ap.app else "")}
+	for k in st: _lit(ap_mode[k].b, st[k]); (ap_mode[k].s as Label).text = "on" if st[k] == "on" else ("waiting" if st[k] == "arm" else "off")
+	var far: float = nav.far(); var q = nav.end(); (ap_to.t as Label).text = "To " + nav.long_name() if not nav.dest.is_empty() else "To"
+	(ap_to.s as Label).text = ("%d m" % (roundi(far / 10.0) * 10) if far < 950 else ("%.1f km" % (far / 1000.0) if far < 1e5 else _th(roundi(far / 1000.0)) + " km")) if (not nav.dest.is_empty() and far >= 0) else "pick one"
+	(ap_rw.b as Tap).visible = q != null
+	if q != null: (ap_rw.t as Label).text = q.name
+	if ap_ils: ap_ils.queue_redraw()
+## the beams: the diamond below shows left and right, the one beside it high and low
+func _beams() -> void:
+	var S := 76.0; var a := S * 0.42; var u := S * 0.32; var y := S * 0.88; var x := S * 0.88; ap_ils.draw_style_box(box(Color(0, 0, 0, 0.42), Color.TRANSPARENT, 0, 6, 0, 0), Rect2(0, 0, S, S))
+	var d = ap_nav.dev() if ap_nav != null else null; var ok: bool = d != null and d.t > -d.q.len * 0.6 and d.t < 46000 and absf(d.loc) < 30 and absf(d.facing) < 100; var c := Color(1, 1, 1, 0.9 if ok else 0.35)
+	for i in [-1.0, -0.5, 0.5, 1.0]: ap_ils.draw_arc(Vector2(a + u * i, y), 2.4, 0, TAU, 16, c, 1.5, true); ap_ils.draw_arc(Vector2(x, a + u * i), 2.4, 0, TAU, 16, c, 1.5, true)
+	ap_ils.draw_line(Vector2(a, y - 6), Vector2(a, y + 6), c, 1.5); ap_ils.draw_line(Vector2(x - 6, a), Vector2(x + 6, a), c, 1.5)
+	# your plane and the runway, seen from above: how the nose lies to the middle line
+	ap_ils.draw_line(Vector2(a, a - 9), Vector2(a, a + 9), c, 1.5); ap_ils.draw_line(Vector2(a - 9, a), Vector2(a + 9, a), c, 1.5); ap_ils.draw_line(Vector2(a - 4, a + 8), Vector2(a + 4, a + 8), c, 1.5)
+	if not ok: return
+	var lx := clampf(-d.loc / 2.5, -1, 1); var gy := clampf(d.gs / 0.7, -1, 1)
+	var dm := func(cx: float, cy: float, full: bool) -> void:
+		var pts := PackedVector2Array([Vector2(cx, cy - 6), Vector2(cx + 5, cy), Vector2(cx, cy + 6), Vector2(cx - 5, cy)])
+		if full: ap_ils.draw_colored_polygon(pts, WARM)
+		pts.append(pts[0]); ap_ils.draw_polyline(pts, WARM, 1.8, true)
+	dm.call(a + u * lx, y, absf(d.loc) < 2.5)
+	if d.t > 0: dm.call(x, a + u * gy, absf(d.gs) < 0.7)
+	# the runway's middle line, turned the way it lies to your nose; kept inside the picture's own square
+	var o := Vector2(a + u * lx, a); var ang := deg_to_rad(-d.facing); var dir := Vector2(sin(ang), -cos(ang)); var lim := S * 0.8; var t0 := -S; var t1 := S
+	for ax in 2:      # clip the line to 0..lim on both axes
+		var p0: float = o[ax]; var dd: float = dir[ax]
+		if absf(dd) < 1e-6:
+			if p0 < 0 or p0 > lim: return
+		else:
+			var ta := (0 - p0) / dd; var tb := (lim - p0) / dd; t0 = maxf(t0, minf(ta, tb)); t1 = minf(t1, maxf(ta, tb))
+	if t1 > t0: ap_ils.draw_line(o + dir * t0, o + dir * t1, WARM, 2.0, true)
 static func _th(n: int) -> String:
 	var t := str(absi(n)); var out := ""
 	while t.length() > 3: out = "," + t.right(3) + out; t = t.left(t.length() - 3)
 	return ("-" if n < 0 else "") + t + out
 func ap_place() -> void:
 	var w := minf(560, size.x - 2 * (COL + STICK + 46)); ap_box.custom_minimum_size.x = w; ap_box.reset_size()
-	var fh := BTN if not (b.bPush as Control).visible else BTN; ap_box.position = Vector2(((size.x - ap_box.size.x) / 2), size.y - (BAR + 18 + fh) - ap_box.size.y).round()
+	if ap_ils: ap_ils.visible = size.x > 930
+	ap_box.position = Vector2(((size.x - ap_box.size.x) / 2), size.y - (BAR + 18 + BTN) - ap_box.size.y).round()
 
 # ---------------------------------------------------------------- about this plane (facts.js)
 var facts: Control

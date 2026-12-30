@@ -10,6 +10,7 @@ const Net = preload("res://src/net.gd")
 const Friends = preload("res://src/friends.gd")
 const Stands = preload("res://src/stands.gd")
 const Systems = preload("res://src/systems.gd")
+const Nav = preload("res://src/nav.gd")
 const Cameras = preload("res://src/cameras.gd")
 const Spray = preload("res://src/spray.gd")
 const Weather = preload("res://src/weather.gd")
@@ -35,12 +36,13 @@ var H: Hud; var screen := "home"; var paused := false; var began = false; var hu
 var ui: CanvasLayer
 var snd := {}
 var fps_t := 0.0
-var weather: Weather; var ap_h = null; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
+	nav.m = self
 	World.setup()
 	planes = JSON.parse_string(FileAccess.get_file_as_string("res://data/planes.json"))
 	for k in planes: Phys.prepare(planes[k])
@@ -96,27 +98,47 @@ func set_plane(id: String, in_air = false) -> void:
 	model = PlaneModel.new(); add_child(model); model.setup(P)
 	_save("plane", id); start(in_air)
 
-## where: false = on the runway, true = short final, "stand" = parked with the engines off (start() in game.js)
+## Where a flight begins (start() in game.js): "stand" = parked, engines off; false = on the runway; true = short final;
+## "far" = further out, on the autopilot; "high" = at cruising height and speed
 func start(where = false) -> void:
-	var a: Dictionary = World.AIRPORTS[home_i]; var in_air: bool = where is bool and where; stand = {}; pushed = false; tug = null
+	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false); stand = {}; pushed = false; tug = null; rolling = false; ap_h = null
 	if where is String and where == "stand" and net != null:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
-	began = where if not (where is String and stand.is_empty()) else false
+		if stand.is_empty(): where = false
+	began = where; var kind: String = P.kind; var up: bool = where is String or where; var gear_up := 0 if not P.fixedGear else 1
+	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({})
+	inp.rev = 0.0; inp.chute = 0; inp.pedal = 0.0; inp.spoilers = 0; inp.trim = 0.0; inp.gear = 1; inp.flaps = 0; inp.brake = 0.0; foot = 0.0
 	if not stand.is_empty():
-		s = Phys.spawn(P, stand.x, stand.z, stand.hdg, World); sys.fresh(true); s.up = 0.0; s.fire = 0.0
-		inp.throttle = 0.0; inp.gear = 1; inp.flaps = 0; inp.spoilers = 0; inp.rev = 0.0; inp.chute = 0; inp.trim = 0.0; parked = true; foot = 0.0
+		s = Phys.spawn(P, stand.x, stand.z, stand.hdg, World); s.up = 0.0; s.fire = 0.0; inp.throttle = 0.0; up = false
+	elif where is String and where == "high":      # at cruising height and speed, the autopilot flying: [metres, Mach]
+		var hm: Array = {"sr71": [24000.0, 3.18], "conc": [17000.0, 2.0], "c172": [2400.0, 0.17], "b2": [12000.0, 0.78], "a225": [10000.0, 0.72]}.get(P.id, [11300.0, 0.84] if kind == "airliner" else [11000.0, 0.88])
+		var A := Phys.air(hm[0]); var V: float = hm[1] * A[2]; var x: float = E.x - E.dx * 6000; var z: float = E.z - E.dz * 6000; var hot := 0.97 if P.id == "sr71" else (0.88 if P.id == "conc" else 0.7)
+		s = Phys.spawn(P, x, z, E.hdg, World, hm[0] - World.height(x, z), V, hot, 0.0); inp.throttle = s.thr; inp.gear = gear_up
+		if not P.fixedGear: s.gear = 0.0
+		sys.engage(true, s, E.hdg); sys.ap.tHdg = float(roundi(E.hdg) % 360); sys.ap.tAlt = roundf(hm[0] * FT / 100.0) * 100; sys.ap.tSpd = float(roundi(V * sqrt(A[1]) * KT))
+	elif where is String and where == "far":      # off to one side of the line, level, wheels up, with the autopilot flying
+		var q: Array = {"prop": [7200.0, 1500.0, 100.0, 0], "airliner": [23000.0, 5200.0, 215.0, 2], "fighter": [19000.0, 5000.0, 270.0, 0]}[kind]; var i: int = 0 if P.autoFlap else q[3]
+		var x: float = E.x - E.dx * q[0] - E.dz * q[1]; var z: float = E.z - E.dz * q[0] + E.dx * q[1]; var D: float = {"prop": 4600.0, "airliner": 15000.0, "fighter": 13000.0}[kind]; var top := 0.0
+		for k in 13: top = maxf(top, World.height(x + (E.x - x) * k / 14.0, z + (E.z - z) * k / 14.0))
+		var alt := maxf(E.elev[E.e] + D * 0.0524 * 0.9, top + (200.0 if kind == "prop" else 320.0)); var hdg := fposmod(E.hdg - 32 + 360, 360.0)
+		s = Phys.spawn(P, x, z, hdg, World, alt - World.height(x, z), q[2] / KT, {"prop": 0.5, "airliner": 0.3, "fighter": 0.12}[kind], 0.0 if P.autoFlap else float(P.flaps[i][1]))
+		inp.throttle = s.thr; inp.flaps = i; inp.gear = gear_up; inp.trim = 0.0 if P.fbw else -0.1
+		if not P.fixedGear: s.gear = 0.0
+		nav.go({"i": home_i}, E.name); sys.engage(true, s, hdg); sys.ap.tHdg = float(roundi(hdg) % 360); sys.ap.tAlt = roundf(alt * FT / 100.0) * 100; sys.ap.tSpd = roundf(q[2] / 5.0) * 5
+	elif up:
+		var out := maxf(2600.0, P.vApp * 70); var x: float = E.x - E.dx * out; var z: float = E.z - E.dz * out
+		s = Phys.spawn(P, x, z, E.hdg, World, maxf(140.0, out * 0.0524), P.vApp * 1.03, {"prop": 0.45, "airliner": 0.27, "fighter": 0.14}[kind], 1.0); nav.go({"i": home_i}, E.name)
+		inp.throttle = s.thr; inp.flaps = P.flaps.size() - 1; inp.spoilers = 2 if kind == "airliner" else 0; inp.trim = 0.0 if P.fbw else -0.25
 	else:
-		var r0 := maxf(115.0, P.length + 45); var st := World.start_point(a, in_air, r0)
-		if not in_air and net != null:      # somebody already stands there: line up behind (as the browser game does)
+		var r0 := maxf(115.0, P.length + 45); var at := func(room: float) -> Vector2: return Vector2(E.x + E.dx * room, E.z + E.dz * room)
+		var st: Vector2 = at.call(r0)
+		if net != null:      # somebody already stands there: line up further along
 			for k in range(1, 6):
-				if not _taken(st.x, st.z, P.length / 2 + 45): break
-				st = World.start_point(a, false, r0 + k * (P.length + 55))
-		if in_air: s = Phys.spawn(P, st.x, st.z, st.hdg, World, 320.0, P.vApp * 1.25, 0.55, 0.0)
-		else: s = Phys.spawn(P, st.x, st.z, st.hdg, World)
-		sys.fresh(false)
-		inp.throttle = 0.55 if in_air else 0.0; inp.gear = 1; inp.flaps = 0 if in_air else int(P.get("takeoffFlap", 0)); inp.spoilers = 0; inp.rev = 0.0; inp.chute = 0; parked = not in_air; foot = 0.0
-	cam_fresh = true; look = Vector2.ZERO; owed = 0.0
-	if H: H.over.visible = false
+				if not _taken(st.x, st.y, P.length / 2 + 45): break
+				st = at.call(r0 + k * (P.length + 55))
+		s = Phys.spawn(P, st.x, st.y, E.hdg, World); inp.throttle = 0.0; inp.flaps = int(P.takeoffFlap); s.flap = float(P.flaps[inp.flaps][1])
+	parked = not up; cam_fresh = true; look = Vector2.ZERO; owed = 0.0
+	if H: H.over.visible = false; H.ap_draw(sys.ap, nav)
 
 func _curve(x: float) -> float: return signf(x) * pow(absf(x), 1.35)      # small stick moves give fine control
 func _ease(v: float, to: float, dt: float) -> float: return v + (to - v) * (1 - exp(-dt * 9))
@@ -225,8 +247,8 @@ func _sound(_dt: float) -> void:
 	_vol("wind", maxf(clampf(s.ias / 140.0, 0, 1) * 0.55, 0.9 if s.wet > 0 else 0.0) * live, (0.7 + s.ias / 300.0) * (0.6 if s.wet > 0 else 1.0)); _vol("roll", (clampf(Vector2(s.v[0], s.v[2]).length() / 60.0, 0, 1) * 0.6 if s.wheels_down > 0 else 0.0) * live, 0.7 + Vector2(s.v[0], s.v[2]).length() / 120.0)
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
-const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bMap", "bAtc", "bFar", "bForm", "bAirFuel", "bTank", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
+const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["far", "Approach", "Out to one side, on the autopilot"], ["high", "Up high", "Already at cruising height and speed. The Blackbird: Mach 3.2, 79,000 ft"], ["final", "Short final", "A few kilometres out, about to land"]]
+const NOT_YET := ["bMap", "bAtc", "bForm", "bAirFuel", "bTank", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -251,7 +273,6 @@ func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
 	for id in NOT_YET: H.b[id].off = true
-	for k in ["nav", "vnav", "loc", "app", "to"]: H.ap_mode[k].b.off = true      # flying to a place and landing by itself: not in yet
 	H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm")); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", "high"); H.txt("tTank", "never runs out")
 	H.stL.moved.connect(func(x: float, _y: float, dy: float) -> void:
 		rud_touch = signf(x) * maxf(0, absf(x) - 0.12) / 0.88
@@ -283,7 +304,7 @@ func _go_home() -> void:
 	cams.pick("chase"); H.hide_pals(); start("stand"); _show("home")
 
 func _fly() -> void:
-	look = Vector2.ZERO; start({"stand": "stand", "runway": false, "final": true}[start_at]); _show("fly"); say((stand.name + ", " if not stand.is_empty() else "") + World.AIRPORTS[home_i].name)
+	look = Vector2.ZERO; start({"stand": "stand", "runway": false, "far": "far", "high": "high", "final": true}[start_at]); _show("fly"); say((stand.name + ", " if not stand.is_empty() else "") + World.AIRPORTS[home_i].name)
 
 func _light_clouds() -> void:
 	var k: Array = IslandScene.LOOK[world.time_id]; clouds.set_sun(world.sun.global_transform.basis.z)
@@ -347,13 +368,14 @@ func _tap(id: String) -> void:
 		"bHome", "overH": _go_home()
 		"bRun": start(false); _show("fly")
 		"bStand": start("stand"); _show("fly")
+		"bFar": start("far"); _show("fly")
 		"bEng":
 			var running := sys.want_run(P) > 0.4
 			if not running and s.wheels_down > 0 and Vector2(s.v[0], s.v[2]).length() < 2: inp.throttle = 0.0; parked = true
 			var m := sys.engines(not running, P)
 			if m != "": say(m)
 		"bPush": _push_back()
-		"bAP": H.ap_box.visible = not H.ap_box.visible; H.ap_draw(sys.ap)
+		"bAP": H.ap_box.visible = not H.ap_box.visible; H.ap_draw(sys.ap, nav)
 		"bAir": start(true); _show("fly")
 		"overB": start(began)
 		"bPlane": H.open_menu("bPlane", _plane_items(func() -> void: H.shut_menu()))
@@ -385,56 +407,73 @@ func _tap(id: String) -> void:
 		"hFact", "bAbout": H.shut_pick(); _about()
 		"factsX": H.hide_facts()
 
-# ---- the autopilot (autopilot, holdLevel in game.js; steer in nav.js): it flies until you take the stick
-static func _turn_to(a: float, b: float) -> float: return fposmod(fposmod(a - b + 540, 360.0) + 360, 360.0) - 180
+# ---- the autopilot (autopilot, holdLevel in game.js; steer in nav.gd): it flies until you take the stick
 func _heading() -> float: return Phys.attitude(s).x
-func _track() -> float:
-	var g := Vector2(s.v[0], s.v[2]).length()
-	return _heading() if g < 15 else fposmod(rad_to_deg(atan2(s.v[0], -s.v[2])) + 360, 360.0)
 func _ap_tap(id: String) -> void:
 	var q := id.split(":"); var msg := ""
-	if q[1] == "mode":
-		if q[2] == "ap": msg = sys.write("ap", 0, false, s, _heading(), P)
+	if q[1] == "mode": msg = nav.press(q[2])
+	elif q[1] == "to":
+		var L := []
+		for i in World.AIRPORTS.size():
+			var a: Dictionary = World.AIRPORTS[i]; L.append([a.name, Nav.thousands(roundi(a.len)) + " m of runway", not nav.dest.is_empty() and nav.dest.i == i, func() -> void: nav.go({"i": i}); say("Next stop: " + a.name + ". Tap NAV"); H.ap_draw(sys.ap, nav)])
+		H.open_menu("apTo", L); return
+	elif q[1] == "rw":
+		var L := []
+		for e in nav.list(nav.dest): L.append(["Runway " + e.name, "%d m" % (roundi(e.len / 10.0) * 10), nav.end().name == e.name, func() -> void: nav.runway(e.name); say("Landing on runway " + e.name); H.ap_draw(sys.ap, nav)])
+		H.open_menu("apRw", L); return
 	elif q[1] == "hold": msg = sys.write(q[3], 0, sys.ap.mine.get(q[2], false), s, _heading(), P); sys.ap.mine[q[2]] = false
 	elif q[1] == "turn":
 		var n := int(q[3]); var step := 2.5 if q[2] == "tSpd" else 1.0
-		for i in absi(n): msg = sys.write(q[2], signf(n) * step, false, s, _heading(), P)
-		sys.ap.mine[q[2]] = true; msg = ""
+		for i in absi(n): sys.write(q[2], signf(n) * step, false, s, _heading(), P)
+		sys.ap.mine[q[2]] = true
 		if q[2] == "tVs": sys.ap.vs = true
 	if msg != "": say(msg)
 	if not sys.ap.on: ap_h = null
-	H.ap_draw(sys.ap)
+	H.ap_draw(sys.ap, nav)
 func _autopilot(dt: float) -> void:
 	var A: Dictionary = sys.ap
+	if not A.on: ap_h = null; rolling = false; return
+	if absf(inp.pitch) > 0.28 or absf(inp.roll) > 0.28 or s.crashed != "": sys.engage(false, s, _heading()); ap_h = null; say("Autopilot off: you have control"); return
+	var a := Phys.attitude(s)
+	if s.wheels_down > 0 and A.gs == "on": rolling = true
+	if rolling:      # it has landed: down the middle of the runway, braking
+		var r = nav.rollout(a)
+		if r == null or r.done or (inp.throttle > 0.5 and s.wheels_down > 1 and ap_h == null):
+			sys.engage(false, s, _heading()); ap_h = null; say("Autopilot off. Leave the runway at the next taxiway" if (r != null and r.done) else "Autopilot off: you have control"); return
+		ap_h = null
+		if inp.rev <= 0: inp.throttle = maxf(0.0, inp.throttle - dt * 0.6)
+		inp.pitch = 0.0 if s.wheels_down > 2 else -0.06; inp.roll = clampf(-a.z * 0.03, -0.3, 0.3); inp.yaw = r.yaw
+		if s.wheels_down > 1 and s.air_t < 0.2: inp.pedal = maxf(inp.pedal, r.brake)
+		return
+	if s.wheels_down > 0: sys.engage(false, s, _heading()); return
+	var o := nav.steer(a)
+	if o.climb and s.ias < P.vApp * 1.3: o.vs = 9.0
 	if not A.on: ap_h = null; return
-	if absf(inp.pitch) > 0.28 or absf(inp.roll) > 0.28 or s.crashed != "": sys.engage(false, s, _heading()); ap_h = null; say("Autopilot off: you have control"); H.ap_draw(A); return
-	if s.wheels_down > 0: sys.engage(false, s, _heading()); H.ap_draw(A); return
-	var a := Phys.attitude(s); var lim := 40.0 if P.kind == "fighter" else 25.0; var tr := _track()
-	var o := {"bank": 0.0, "vs": null, "alt": A.tAlt / FT if A.alt else s.p[1], "v": A.tSpd / KT if A.spd else 0.0}
-	if not A.alt and not A.vs: o.vs = 0.0
-	if A.vs:
-		o.vs = A.tVs / FT / 60.0; var gap: float = A.tAlt / FT - s.p[1]
-		if A.alt and gap * o.vs > 0 and absf(gap) < absf(s.v[1]) * 7 + 8: A.vs = false; o.vs = null; say("Levelling off at " + Systems.thousands(int(A.tAlt)) + " ft"); H.ap_draw(A)
-	if A.hdg: o.bank = clampf(_turn_to(A.tHdg + _turn_to(tr, a.x), tr) * 1.35, -lim, lim)
 	_hold_level(dt, o, a)
+	if o.idle: _throttle(inp.throttle - dt * 0.55 - maxf(0.0, dt * 0.4))
+func _throttle(v: float) -> void:
+	inp.throttle = clampf(v, 0, 1)
+	if inp.throttle > 0.02: inp.rev = 0.0
 ## steady hands: pitch and power each get a quick part (now) and a slow part (what it settles on)
 func _hold_level(dt: float, sel: Dictionary, a: Vector3) -> void:
 	if ap_h == null: ap_h = {"alt": s.p[1], "v": maxf(s.ias, P.vApp * 1.12), "tp": a.y, "p": a.y, "b": a.z, "lag": 0.0, "hot": false, "acc": 0.0, "v0": s.ias, "th": -1.0}
 	var h: Dictionary = ap_h; inp.yaw = 0.0; var d := maxf(dt, 1e-3); var rb := (fposmod(a.z - h.b + 540, 360.0) - 180) / d; var rp: float = (a.y - h.p) / d; h.b = a.z; h.p = a.y
+	if s.wheels_down > 0: inp.pitch = 0.0; inp.roll = 0.0; h.alt = s.p[1]; h.v = P.vApp * 1.15; return
 	h.alt = sel.alt
 	if sel.v > 0: h.v = sel.v
+	# a jet with a burner lights it when it cannot get to its speed without, and then climbs as steeply as the speed allows
 	var fast: bool = P.kind == "fighter"; var prop: bool = P.kind == "prop"; var lag: float = sel.v - s.ias if sel.v > 0 else 0.0
 	if fast and P.get("thrustAB", 0):
 		h.lag = h.lag + d if (lag > 5 and inp.throttle > 0.83) else (0.0 if lag < 1.5 else h.lag); h.hot = h.lag > 2.5 or (h.hot and inp.throttle > 0.86 and lag > -2)
-	var rise := (70.0 if h.hot else 40.0) if fast else (20.0 if (P.get("reheat", false) and s.p[1] > 8000) else 14.0)
+	var rise := (70.0 if h.hot else 40.0) if fast else (20.0 if (P.get("reheat", 0) and s.p[1] > 8000) else 14.0)
 	var vs: float = sel.vs if sel.vs != null else clampf((h.alt - s.p[1]) * 0.12, -4.0 if prop else -9.0, 4.0 if prop else rise)
 	var up1: float = vs * clampf((s.ias - h.v + 13) / 11.0, -0.05 if h.hot else 0.2, 1) if (h.v > 0 and vs > 1 and inp.throttle > 0.93) else vs
 	var ev := clampf(up1 - s.v[1], -8, 8); var k := 60.0 / maxf(40.0, s.ias); var acc: float = (s.ias - h.v0) / d; h.v0 = s.ias; h.acc += (acc - h.acc) * minf(1, dt * 2)
-	h.tp = clampf(h.tp + ev * dt * 0.22 * k, -10, 17.0 if fast else 13.0)
+	var fl: bool = sel.flare; h.tp = clampf(h.tp + ev * dt * (0.75 if fl else 0.22) * k, -10, 17.0 if fast else 13.0)
 	if h.th < 0: h.th = maxf(inp.throttle, 0.3 if fast else 0.4)
-	var want := clampf(h.tp + ev * 0.9 * k, -12, 19.0 if fast else 14.0); var slow: float = h.v - s.ias; var top := 0.85 if (fast and not h.hot) else 1.0; h.th = clampf(h.th + slow * dt * 0.006, 0.02, top)
-	inp.roll = clampf((sel.bank - a.z) * 0.022 - rb * 0.014, -0.7, 0.7); inp.pitch = clampf((want - a.y) * 0.09 - rp * 0.035, -0.6, 0.6)
-	if sel.v > 0: inp.throttle = clampf(inp.throttle + clampf(clampf(h.th + slow * 0.035 - h.acc * 0.12 + ev * 0.02, 0, top) - inp.throttle, -dt * 0.4, dt * 0.4), 0, 1)
+	var want := clampf(h.tp + ev * (1.9 if fl else 0.9) * k, -12, 19.0 if fast else 14.0); var slow: float = h.v - s.ias; var top := 0.85 if (fast and not h.hot) else 1.0; h.th = clampf(h.th + slow * dt * 0.006, 0.02, top)
+	inp.roll = clampf((sel.bank - a.z) * 0.022 - rb * 0.014, -0.7, 0.7); inp.pitch = clampf((want - a.y) * (0.15 if fl else 0.09) - rp * (0.05 if fl else 0.035), -0.6, 0.6)
+	if sel.v > 0: _throttle(inp.throttle + clampf(clampf(h.th + slow * 0.035 - h.acc * 0.12 + ev * 0.02, 0, top) - inp.throttle, -dt * 0.4, dt * 0.4))
 
 # ---- the tug (pushBack and towing in game.js): it pushes the plane straight back out of its stand
 func _at_stand() -> bool:
@@ -566,7 +605,7 @@ func _hud(dt: float) -> void:
 	var fighter: bool = P.get("kind", "") == "fighter" or P.get("reheat", false)
 	H.txt("vSpd", "%d kt" % kt + ("  M%.2f" % s.mach if s.mach > 0.5 else "")); H.txt("vAlt", _thousands(alt) + " ft"); H.txt("vHdg", "%03d°" % (roundi(a.x) % 360)); H.txt("vVs", ("+" if vs > 0 else "") + str(vs))
 	H.txt("vPwr", "REV %d%%" % roundi(s.rev * 100) if s.rev > 0.02 else "%d%%" % roundi(s.thr * 100) + ((" reheat" if P.get("reheat", false) else " AB") if s.burner > 0.05 and fighter else ""))
-	H.txt("vFuel", "free"); H.txt("vG", "%.1f" % (1.0 if s.wheels_down > 0 else s.g)); var port: Dictionary = World.AIRPORTS[home_i]; H.txt("vRwy", _km(Vector2(s.p[0] - port.x, s.p[2] - port.z).length()))
+	H.txt("vFuel", "free"); H.txt("vG", "%.1f" % (1.0 if s.wheels_down > 0 else s.g)); var port: Dictionary = World.AIRPORTS[home_i]; var nq = nav.end() if not nav.dest.is_empty() else null; H.txt("vRwy", _km(nav.far() if nq != null else Vector2(s.p[0] - port.x, s.p[2] - port.z).length())); H.txt("nRwy", "To " + nav.long_name() if nq != null else "To runway")
 	H.txt("tGear", "fixed" if P.fixedGear else ("down" if s.gear > 0.95 else ("up" if s.gear < 0.05 else "moving"))); H.b.bGear.off = P.fixedGear
 	H.txt("tFlap", "auto" if P.get("autoFlap", false) else str(P.flaps[inp.flaps][0]).to_lower()); H.b.bFlap.off = P.get("autoFlap", false)
 	H.txt("tSpoil", "none" if not P.spoilers else ["off", "flight", "armed"][inp.spoilers]); H.b.bSpoil.off = not P.spoilers
@@ -574,7 +613,7 @@ func _hud(dt: float) -> void:
 	H.txt("tPark", "on" if parked else "off"); H.b.bPark.on = parked; H.txt("tPlane", P.short); H.txt("tCam", cams.name_of(cams.id)); H.txt("tNext", cams.peek(1)); H.txt("tSound", "off" if muted else "on")
 	H.txt("capL", ("Reverse %d%%" % roundi(inp.rev * 100) if inp.rev > 0 else "Power %d%%" % roundi(inp.throttle * 100)) + "\u2002 Rudder " + _share(inp.yaw, "R", "L")); H.txt("capR", "Roll " + _share(inp.roll, "R", "L") + "\u2002 Pitch " + _share(inp.pitch, "up", "down"))
 	H.b.bRev.visible = P.get("reverse", 0) > 0; H.b.bRev.on = inp.rev > 0
-	H.txt("tAP", sys.ap_text()); H.b.bAP.on = sys.ap.on
+	H.txt("tAP", sys.ap_text()); H.b.bAP.on = sys.ap.on; H.ap_draw(sys.ap, nav)
 	H.txt("tEng", sys.text(P)); H.b.bEng.on = sys.want_run(P) < 0.99
 	H.b.bPush.visible = s.wheels_down > 0 and (tug != null or (_at_stand() and not pushed)); H.txt("bPush", "Stop the tug" if tug != null else "Push back")
 	var n := net.peers.size(); H.txt("tNet", ("%d friends" % n if n > 1 else "1 friend") if n else ("waiting" if net.online else ("joining" if net.code != "" else "solo")))
