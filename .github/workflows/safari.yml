@@ -1,0 +1,28 @@
+# Runs the game in a real Safari on a Mac and writes down what happens. Only for the branch safari-test, never for the live page
+name: Safari check
+on:
+  push:
+    branches: [safari-test]
+permissions:
+  contents: write
+jobs:
+  safari:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Safari ready
+        run: |
+          sw_vers; defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString; system_profiler SPDisplaysDataType | head -20
+          sudo safaridriver --enable
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install selenium
+      - name: Run
+        run: |
+          mkdir -p out; (python3 -m http.server 8123 -d . > /dev/null 2>&1 &); sleep 2
+          /tmp/v/bin/python tools/safari.py || true
+          log show --last 20m --style compact --predicate 'process CONTAINS "WebKit.GPU" AND (eventMessage CONTAINS[c] "webgpu" OR eventMessage CONTAINS[c] "error" OR eventMessage CONTAINS[c] "memory" OR messageType == fault)' 2>/dev/null | tail -150 > out/gpu.log || true
+          ls ~/Library/Logs/DiagnosticReports > out/crashes.txt 2>/dev/null || true; for f in ~/Library/Logs/DiagnosticReports/*WebKit*; do [ -f "$f" ] && head -c 60000 "$f" > "out/$(basename "$f").txt"; done; true
+      - name: Keep the results
+        run: |
+          git config user.name "Claude"; git config user.email "noreply@anthropic.com"
+          git checkout --orphan safari-results; git rm -rfq --cached .; git add -f out; git commit -qm "Safari results"; git push -f origin safari-results
