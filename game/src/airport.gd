@@ -49,15 +49,22 @@ static func things(ai: int) -> Array:
 ## (check/bake.py, tools/bake2glb.py): hangars, towers, radars, tanks, fire trucks, masts. Places are world places already.
 static func build_all(parent: Node3D) -> void:
 	var side: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://models/port.json")); var g := (load("res://models/port.glb") as PackedScene).instantiate() as Node3D; parent.add_child(g)
-	var solid := ShaderMaterial.new(); solid.shader = load("res://shaders/solid.gdshader")
+	var solid := ShaderMaterial.new(); solid.shader = load("res://shaders/solid.gdshader"); var made := {}
 	for q in side.pieces:
 		var mi := g.find_child(q.node, true, false) as MeshInstance3D
 		if mi == null: continue
-		mi.visibility_range_end = 16000; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q.cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if q.solid: mi.material_override = solid; continue
-		var m := StandardMaterial3D.new(); m.albedo_color = Color(q.color[0], q.color[1], q.color[2]).linear_to_srgb(); m.roughness = q.rough; m.metallic = q.metal; m.vertex_color_use_as_albedo = q.vc
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED if q.two else BaseMaterial3D.CULL_BACK
-		if q.map != "": m.albedo_texture = load("res://models/tex/" + q.map)
-		if q.cut > 0: m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = q.cut
-		elif q.tr: m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.albedo_color.a = q.op
-		mi.material_override = m
+		mi.visibility_range_end = q.far if q.far > 0 else 16000.0; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q.cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var glass: bool = q.solid and q.color[0] < 0.2      # the dark window glass of the terminal
+		if q.solid and not glass: mi.material_override = solid; continue
+		var key := JSON.stringify([q.map, q.color, q.rough, q.metal, q.tr, q.op, q.cut, q.vc, q.two, q.basic, q.kd, glass])
+		if not made.has(key):
+			var m := StandardMaterial3D.new(); m.albedo_color = Color(q.color[0], q.color[1], q.color[2]).linear_to_srgb(); m.roughness = q.rough; m.metallic = q.metal; m.vertex_color_use_as_albedo = q.vc and not glass
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED if q.two or q.kd or glass else BaseMaterial3D.CULL_BACK
+			if q.map != "": m.albedo_texture = load("res://models/tex/" + q.map)
+			if q.basic and not q.kd: m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED      # signs and letters carry their own light
+			if q.kd: m.roughness = 0.9
+			if glass: m.roughness = 0.05; m.metallic = 0.22; m.metallic_specular = 0.9
+			if q.cut > 0: m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = q.cut
+			elif q.tr: m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.albedo_color.a = q.op
+			made[key] = m
+		mi.material_override = made[key]
