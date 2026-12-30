@@ -7,7 +7,7 @@ export function pending(renderer, root) {
   const P = renderer.properties, seen = new Set(), out = [], mats = new Set(); let mb = 0;
   const add = t => {
     if (!t || !t.isTexture || seen.has(t)) return; seen.add(t); if (t.isRenderTargetTexture || t.isVideoTexture || t.isFramebufferTexture || t.version < 1) return; const q = P.get(t); if (q.__version === t.version) return;
-    const s = size(t); if (!s) return; const m = s[0] * s[1] * s[2] * 4 * (t.generateMipmaps ? 1.34 : 1) / 1048576; mb += m; out.push([t, m, t.generateMipmaps ? s[2] * (Math.floor(Math.log2(Math.max(s[0], s[1]))) + 1) : 1]);
+    const s = size(t); if (!s) return; const m = s[0] * s[1] * s[2] * (t.isCompressedTexture ? 1.34 : 4 * (t.generateMipmaps ? 1.34 : 1)) / 1048576; mb += m; out.push([t, m, t.generateMipmaps ? s[2] * (Math.floor(Math.log2(Math.max(s[0], s[1]))) + 1) : 1]);
   };
   root.traverseVisible(o => { const m = o.material; if (!m) return; for (const a of Array.isArray(m) ? m : [m]) if (!mats.has(a)) { mats.add(a); for (const k of KEYS) add(a[k]); const u = P.get(a).uniforms || a.uniforms; if (u) for (const k in u) { const v = u[k] && u[k].value; if (v) { if (v.isTexture) add(v); else if (Array.isArray(v) && v[0] && v[0].isTexture) v.forEach(add); } } } });
   return { list: out, mb };

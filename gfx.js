@@ -3,6 +3,7 @@
 // from the sky, and a film-style finish (bloom, tone curve, colour grade).
 import { WATER } from './water.js';
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
+import { allow } from './pics.js';
 import { SIZE, N, heights } from './world.js';
 import { nearParts } from './cells.js';
 
@@ -22,6 +23,11 @@ export const U = {
 };
 THREE.Material.prototype.onBeforeCompile = function (sh) { if (sh.uniforms) Object.assign(sh.uniforms, U); };
 // add extra shader edits to one material
+// pictures that only the island needs: over the real Earth they leave the graphics chip, and come back by themselves
+export const ISLAND = new Set();
+export const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
+// a picture drawn by hand is not needed any more once it lies on the chip: give its sheet back
+export const lend = t => { t.onUpdate = () => { t.onUpdate = null; setTimeout(() => { const c = t.image; if (c && c.getContext) { t.source.data = { width: c.width, height: c.height }; c.width = c.height = 1; } }, 2500); }; return t; };
 export function mod(mat, key, fn) { mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, U); fn(sh); }; mat.customProgramCacheKey = () => key; return mat; }
 
 export const SKY_GLSL = `
@@ -171,7 +177,7 @@ export const SOFT = sh => {
 };
 const clampN = x => (x < 0 ? 0 : x > 1 ? 1 : x);
 export function createView(canvas, context) {
-  const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: false, powerPreference: 'high-performance', depth: false, stencil: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: false, powerPreference: 'high-performance', depth: false, stencil: false }); allow(renderer);
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
   const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xffffff, 1, 2);
@@ -384,11 +390,17 @@ uniform sampler2D t,b;uniform float ex,bl,time,wh,asp,heatOn;uniform vec4 gee;un
   function sortSeat(o) { seatSuns = []; seat = o; o.scene.traverse(q => { if (q.isLight) { q.layers.enable(2); if (q.castShadow) seatSuns.push(q); } else if (q.isMesh && q.material.transparent) q.layers.set(2); }); o.scene.add(last_()); }
   const off = {};      // the speed test leaves things out through here
   const sunA = suns.slice(0, 1), sunB = suns.slice(1);
+  // The three shadow maps are drawn one after the other and each wipes its depth first: one sheet of depth is enough for all of them
+  let depths = ''; function oneDepth() {
+    const L = suns.map(l => l.shadow.map).filter(Boolean), id = L.map(m => m.texture.id + '/' + m.width).join(); if (id === depths) return; const P = renderer.properties, gl = renderer.getContext(); if (L.some(m => !P.get(m).__webglFramebuffer)) return; depths = id;
+    for (const m of L) { const a = L.find(q => q.width === m.width && q.height === m.height); if (a === m) continue; const p = P.get(m), q = P.get(a); if (!p.__webglDepthbuffer || !q.__webglDepthbuffer || p.__webglDepthbuffer === q.__webglDepthbuffer) continue; renderer.state.bindFramebuffer(gl.FRAMEBUFFER, p.__webglFramebuffer); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, q.__webglDepthbuffer); gl.deleteRenderbuffer(p.__webglDepthbuffer); p.__webglDepthbuffer = q.__webglDepthbuffer; }
+    renderer.state.bindFramebuffer(gl.FRAMEBUFFER, null); renderer.setRenderTarget(null);
+  }
   // own: my own plane. It is left out of the wide rings, because those are not drawn anew for every picture. often: something near is moving
   function render(cam, over, focus, focusR, own = null, often = false) {
     const gl = renderer.getContext(); renderer.info.reset(); ahead.set(0, 0, -1).applyQuaternion(cam.quaternion); ahead.y = 0; ahead.normalize();
     if (!off.shadows) shadows(focus, focusR, cam.position, often); if (over && (over !== seat || seatN++ % 120 === 0)) { if (over !== seat) sortSeat(over); else over.scene.traverse(q => { if (q.isMesh && q.material.transparent && q.renderOrder < 1e9) q.layers.set(2); }); }
-    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; nearParts(cam); jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } gl.tag = 'Shadows'; renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); if (newRing) base0.copy(suns[0].shadow.matrix);
+    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; nearParts(cam); jobs = [[sunA, scene, cam], [sunB, scene, cam, own]]; if (over) { over.scene.updateMatrixWorld(); jobs.push([seatSuns, over.scene, over.camera]); } gl.tag = 'Shadows'; renderer.setRenderTarget(dot); const newRing = suns[0].shadow.needsUpdate; renderer.render(pre, qc); oneDepth(); if (newRing) base0.copy(suns[0].shadow.matrix);
     gl.tag = 'The scene'; renderer.setRenderTarget(rt); renderer.setClearColor(0, 1); renderer.clear();
     if (over) { gl.depthRange(0, 0.019); part(over.scene, over.camera, true); }      // the cockpit first, so nothing is worked out behind it
     gl.depthRange(0.02, 1); part(scene, cam, !!over);

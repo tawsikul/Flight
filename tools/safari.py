@@ -39,21 +39,20 @@ def wait_game(n):
             if d.execute_script("return !!window.__sim"): up=True;break
         except Exception: pass
     log(n,'up',up);return up
-B='http://localhost:8123/';WHAT=(sys.argv[1] if len(sys.argv)>1 else 'new').split(',')
+def mem(n):
+    try:
+        d.execute_script("window.__m=0;import('./pics.js').then(m=>{const G=__sim.gfx.renderer.getContext();window.__m=[m.SMALL,(G.mem||0)>>20,(G.memTop||0)>>20,'fixed '+(G.fixed||0),'inside the chip '+(typeof GPUTextureUsage!=='undefined'&&GPUTextureUsage.TRANSIENT_ATTACHMENT),(G.errs||[]).slice(0,3),__sim.gfx.renderer.info.memory,G.isGPU?'new engine':'old engine']}).catch(e=>{window.__m=String(e)})");time.sleep(1);log('MEM',n,d.execute_script("return JSON.stringify(window.__m)"))
+    except Exception as e: log('MEM',n,str(e)[:200])
+B='http://localhost:8123/';WHAT=(sys.argv[1] if len(sys.argv)>1 else 'new,old').split(',')
 try:
     d.get(B+'files.json');log(d.execute_script("return navigator.userAgent+' webgpu '+!!navigator.gpu+' '+screen.width+'x'+screen.height+' '+devicePixelRatio"))
     if 'plain' in WHAT:
         for i,u in enumerate(('?k=gl','?k=gpu','?k=gpu&u=1','?k=gpu&a=premultiplied&u=1','?k=gpu&f=rgba8unorm&u=1')):
             d.get(B+'tools/plain.html'+u);time.sleep(4);log('plain',i,u,d.execute_script("return JSON.stringify([window.__p,innerWidth,innerHeight,document.visibilityState,document.hasFocus()])"));screen(f'0-plain{i}')
     TRIP="(async()=>{try{const m=await import('./globe.js'),B=await m.openBook();window.__v=await __sim.visit(B.code('VGHS'),'stand')}catch(e){window.__v=String(e)}})()"
-    if 'old' in WHAT:
-        d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')");d.get(B+'?nosw');wait_game('old');time.sleep(3)
-        js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(5);state('old');grab('0-old-stand');js("__sim.view('captain')");time.sleep(5);state('old');grab('0-old-cockpit');js("__sim.view('chase')");js(TRIP,'Dhaka')
-        for i in range(8): time.sleep(5);state('old')
-        grab('0-old-dhaka')
     if 'new' in WHAT:
         d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-engine','gpu');localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')")
-        d.get(B+'?nosw&rec');wait_game('start');shot('1-menu');slow('1-menu')
+        d.get(B+'?nosw&rec');wait_game('start');shot('1-menu');slow('1-menu');mem('menu')
         for i in range(4): time.sleep(3);state('menu')
         js("__sim.menu.hide();__sim.start('stand')",'stand')
         for i in range(4): time.sleep(3);state('stand')
@@ -61,13 +60,22 @@ try:
         js("__sim.start('far');__sim.view('chase')");time.sleep(8);state('air');shot('4-air');slow('air')
         js("(async()=>{try{const m=await import('./globe.js'),B=await m.openBook();window.__v=await __sim.visit(B.code('VGHS'),'stand')}catch(e){window.__v=String(e)}})()",'Dhaka')
         for i in range(10): time.sleep(5);state('Dhaka')
-        shot('5-dhaka');slow('Dhaka');js("document.getElementById('bPush').click()",'plan');time.sleep(3);screen('6-plan');js("[...document.querySelectorAll('#gmap button')].find(q=>/^Push back/.test(q.textContent)).click()",'push')
+        shot('5-dhaka');slow('Dhaka');mem('Dhaka 777');js("document.getElementById('bPush').click()",'plan');time.sleep(3);screen('6-plan');js("[...document.querySelectorAll('#gmap button')].find(q=>/^Push back/.test(q.textContent)).click()",'push')
         for i in range(8): time.sleep(4);state('push')
         shot('7-push');slow('push')
         js("return JSON.stringify(__sim.gfx.renderer.getContext().late.slice(4).map(t=>JSON.parse(t).n))",'late ones')
         for pl in ('f22','sr71','a225','c172','a388'):
             d.execute_script("localStorage.setItem('fs-plane',arguments[0]);localStorage.setItem('fs-place','')",pl);d.get(B+'?nosw&rec');wait_game(pl)
-            js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(6);state(pl);grab('8-'+pl+'-stand');js("__sim.view('captain')");time.sleep(6);state(pl);js("__sim.start('far');__sim.view('chase')");time.sleep(8);state(pl);grab('8-'+pl+'-air')
+            js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(6);state(pl);grab('8-'+pl+'-stand');js("__sim.view('captain')");time.sleep(6);state(pl);js("__sim.start('far');__sim.view('chase')");time.sleep(8);state(pl);grab('8-'+pl+'-air');mem(pl)
+            if pl=='a225':
+                js(TRIP,'Dhaka')
+                for i in range(9): time.sleep(5);state('Dhaka')
+                grab('9-a225-dhaka');mem('Dhaka a225')
+    if 'old' in WHAT:
+        d.execute_script("localStorage.clear();sessionStorage.clear();localStorage.setItem('fs-plane','b77w');localStorage.setItem('fs-gfx','high')");d.get(B+'?nosw');wait_game('old');time.sleep(3)
+        js("__sim.menu.hide();__sim.start('stand')",'stand');time.sleep(5);state('old');grab('0-old-stand');js("__sim.view('captain')");time.sleep(5);state('old');grab('0-old-cockpit');js("__sim.view('chase')");js(TRIP,'Dhaka')
+        for i in range(8): time.sleep(5);state('old')
+        grab('0-old-dhaka');mem('old engine Dhaka')
 except Exception as e: log('STOP',traceback.format_exc()[-600:])
 finally:
     try: d.quit()

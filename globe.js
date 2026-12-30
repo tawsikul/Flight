@@ -4,7 +4,7 @@ import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/
 import { makeEarth, X_, Y_, latOf, lonOf, metres } from './earth.js';
 import { findTerminal, terminalGates } from './terminal.js';
 import { AIRPORTS, PAVED, swap, DEG } from './world.js';
-import { U, mod, SOFT } from './gfx.js';
+import { U, mod, SOFT, lend } from './gfx.js';
 import { SURF, SURF_GLSL, LAYER } from './surf.js';
 import { G } from './terrain.js';
 import { findStands } from './stands.js';
@@ -122,7 +122,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     for (const t of taxi) { ribbon(o1, t, tw, up, 0.03, 15); if (p.size) ribbon(o2, t, 0.32, up, 0.06, 15); } spots(o1, pin); if (o1.p.length) g.add(shapeOf(o1, asphalt, -2.9)); if (o2.p.length) g.add(shapeOf(o2, yellow, -2.7));
     rw.forEach((r, ri) => {
       if (r.soft) return; const o = { p: [], u: [], i: [] }, n = Math.ceil(r.len / 30), W = 4; for (let j = 0; j <= n; j++) for (let i = 0; i <= W; i++) { const al = (j / n - 0.5) * r.len, ac = (i / W - 0.5) * r.wid; o.p.push(r.x + r.dx * al - r.dz * ac, r.high(al) + 0.05, r.z + r.dz * al + r.dx * ac); o.u.push(i / W, j / n); } for (let j = 0; j < n; j++) for (let i = 0; i < W; i++) { const a = j * (W + 1) + i, b = a + 1, c = a + W + 1, d = c + 1; o.i.push(a, b, c, b, d, c); } spots(o, pin);
-      r.sign = { len: r.len, wid: r.wid, hdg: r.hdg, ids: r.ids.map((v, e) => (v && /^\d/.test(v) ? v.replace(/^(\d)(?!\d)/, '0$1') : String(Math.round(((r.hdg + e * 180) % 360) / 10) || 36).padStart(2, '0'))) }; r.pic = runwayPicture(r.sign, true); r.skin = tarmac('r', r.pic, '.088,.089,.093'); g.add(shapeOf(o, r.skin, -2.8 + ri * 0.01));
+      r.sign = { len: r.len, wid: r.wid, hdg: r.hdg, ids: r.ids.map((v, e) => (v && /^\d/.test(v) ? v.replace(/^(\d)(?!\d)/, '0$1') : String(Math.round(((r.hdg + e * 180) % 360) / 10) || 36).padStart(2, '0'))) }; r.pic = lend(runwayPicture(r.sign, true)); r.skin = tarmac('r', r.pic, '.088,.089,.093'); g.add(shapeOf(o, r.skin, -2.8 + ri * 0.01));
     });
     port.pins = new Float32Array(pin);
     // lights: [across, up, back, colour, strength, slope that turns it red (0 = never), shines towards]
@@ -139,7 +139,7 @@ export function makeGlobe({ gfx, terrain, airports, trees, camera, s, onPorts, o
     port.main = main; port.elev = main.high(0); port.entry = { real: port, code: p.iata || p.icao, name: nameOf(p) + (p.iata || p.icao ? ' (' + (p.iata || p.icao) + ')' : ''), wid: main.wid, more: [], x: 0, z: 0, hdg: main.hdg, len: main.len, dx: main.dx, dz: main.dz, elev: port.elev }; return port;
   }
   // the sharp paint on a runway takes a lot of memory, so only the two main runways close by get it
-  const crisp = () => { for (const b of built.values()) { const d = Math.hypot(b.ox - s.p[0], b.oz - s.p[2]); for (const r of b.rw.slice(0, 2)) { if (!r.skin) continue; const want = d < 7000 ? true : d > 14000 ? false : !!r.fine; if (want === !!r.fine) continue; const old = r.pic; r.fine = want; r.pic = r.skin.map = runwayPicture(r.sign, !want); old.dispose(); return; } } };
+  const crisp = () => { for (const b of built.values()) { const d = Math.hypot(b.ox - s.p[0], b.oz - s.p[2]); for (const r of b.rw.slice(0, 2)) { if (!r.skin) continue; const want = d < 7000 ? true : d > 14000 ? false : !!r.fine; if (want === !!r.fine) continue; const old = r.pic; r.fine = want; r.pic = r.skin.map = lend(runwayPicture(r.sign, !want)); old.dispose(); return; } } };
   function seat(port) {                // put an airport where it belongs on the flat map
     port.ox = E.toX(port.X0); port.oz = E.toZ(port.Y0); port.sc = A.k / port.k; const g = port.group, e = port.entry; g.position.set(port.ox, 0, port.oz); g.scale.set(port.sc, 1, port.sc); g.updateMatrixWorld(true); Object.assign(e, { x: port.ox + port.main.x * port.sc, z: port.oz + port.main.z * port.sc, len: port.main.len * port.sc, wid: port.main.wid * port.sc });
   }

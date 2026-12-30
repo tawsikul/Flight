@@ -2,8 +2,9 @@
 // from where the feet and hands should be, so feet never slide and hands stay on the controls.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 import { mod } from './gfx.js';
+import { pic as load1 } from './pics.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x, a, b) => (x < a ? a : x > b ? b : x), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, TAU = Math.PI * 2;
-const tl = new THREE.TextureLoader(), pics = {}, pic = (f, srgb) => pics[f] || (pics[f] = new Promise(done => tl.load('m/' + f, t => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; done(t); }, undefined, () => done(null))));
+const pics = {}, pic = (f, srgb) => pics[f] || (pics[f] = load1('m/' + f, { srgb, aniso: 4 }));
 const store = {};
 function load(id) {
   return store[id] || (store[id] = (async () => {

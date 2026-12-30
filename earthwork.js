@@ -1,9 +1,10 @@
 // The heavy lifting for the real Earth, done beside the game so it never holds up a frame:
 // fetching ground heights, pictures and map drawings, and painting sharp ground where the free pictures are blurry.
 const VT = 'https://tiles.versatiles.org/tiles/', EOX = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/', USGS = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/';
+import { squeeze } from './squeeze.js';
 const PX = 512, clamp = (x, a, b) => (x < a ? a : x > b ? b : x), canvas = (w, h = w) => { if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const cache = new Map();             // the last things fetched, so neighbours can share them
-function keep(key, make, most = 90) { let p = cache.get(key); if (p) { cache.delete(key); cache.set(key, p); return p; } p = make(); cache.set(key, p); p.catch(() => cache.delete(key)); if (cache.size > most) cache.delete(cache.keys().next().value); return p; }
+function keep(key, make, most = 36) { let p = cache.get(key); if (p) { cache.delete(key); cache.set(key, p); return p; } p = make(); cache.set(key, p); p.catch(() => cache.delete(key)); while (cache.size > most) { const k = cache.keys().next().value, o = cache.get(k); cache.delete(k); void o; } return p; }
 async function get(url) { for (let t = 0; ; t++) { let r; try { r = await fetch(url); } catch (e) { if (t > 1) throw e; await new Promise(k => setTimeout(k, 700 * (t + 1))); continue; } if (r.ok) return r; if (r.status === 404 || r.status === 204) return null; if (t > 1) throw new Error('answer ' + r.status); await new Promise(k => setTimeout(k, 1200 * (t + 1))); } }
 const picture = (url, raw) => keep(url, async () => { const r = await get(url); if (!r) return null; return createImageBitmap(await r.blob(), raw ? { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } : undefined); });
 
@@ -142,7 +143,7 @@ async function strips(x, y) { const V = await drawing(14, x, y), o = { runway: [
 
 const JOBS = {
   async dem([z, x, y]) { const h = await heights(z, x, y); return [h, [h.buffer]]; },
-  async img([z, x, y]) { const r = await image(z, x, y); if (!r) return [null]; const im = r.im instanceof ImageBitmap ? await createImageBitmap(r.im) : r.im.transferToImageBitmap ? r.im.transferToImageBitmap() : await createImageBitmap(r.im); return [{ im, more: r.more }, [im]]; },
+  async img([z, x, y, tight]) { const r = await image(z, x, y); if (!r) return [null]; if (tight) { let c = r.im, g = c.getContext && c.getContext('2d'); if (!g || c.width !== PX) { c = canvas(PX); g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(r.im, 0, 0, PX, PX); } const o = squeeze(g.getImageData(0, 0, PX, PX).data, PX, PX); return [{ im: o, more: r.more }, [o.data.buffer]]; } const im = r.im instanceof ImageBitmap ? await createImageBitmap(r.im) : r.im.transferToImageBitmap ? r.im.transferToImageBitmap() : await createImageBitmap(r.im); return [{ im, more: r.more }, [im]]; },
   async blocks([x, y, most]) { const b = await blocks(x, y, most); return [b, [b.P.buffer, b.N.buffer, b.C.buffer, b.K.buffer, b.G.buffer, b.I.buffer]]; },
   async wet([x, y]) { const o = await wetMap(x, y); return [o, [o.buffer]]; }, async cover([x, y]) { const o = await cover(x, y); return [o, [o.buffer]]; }, async strips([x, y]) { return [await strips(x, y)]; },
 };
