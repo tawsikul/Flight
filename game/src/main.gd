@@ -79,7 +79,9 @@ func _ready() -> void:
 	weather.choose(cfg.get_value("game", "wx", "fair"))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("wx="): weather.choose(a.substr(3))
-	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
+	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); sys.tank.real = cfg.get_value("game", "fuel", "real") == "real"; _set_gfx(cfg.get_value("game", "gfx", "high"), false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("gfx="): _set_gfx(a.substr(4), false)
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("at="): var q := a.substr(3).split(","); s = Phys.spawn(P, float(q[0]), float(q[1]), float(q[2]), World); cam_fresh = true      # for tests: stand anywhere
@@ -106,7 +108,7 @@ func start(where = false) -> void:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
 	began = where; var kind: String = P.kind; var up: bool = where is String or where; var gear_up := 0 if not P.fixedGear else 1
-	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({})
+	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({}); sys.fuel_fresh(P)
 	inp.rev = 0.0; inp.chute = 0; inp.pedal = 0.0; inp.spoilers = 0; inp.trim = 0.0; inp.gear = 1; inp.flaps = 0; inp.brake = 0.0; foot = 0.0
 	if not stand.is_empty():
 		s = Phys.spawn(P, stand.x, stand.z, stand.hdg, World); s.up = 0.0; s.fire = 0.0; inp.throttle = 0.0; up = false
@@ -172,6 +174,8 @@ func _process(dt: float) -> void:
 		_autopilot(dt)
 		sys.tick(dt, P, s, inp)
 		if sys.say != null: say(sys.say, 4); sys.say = null
+		var fm = sys.fuel_step(dt, P, s)
+		if fm != null: say(fm[0], fm[1])
 		if auto != "": _auto(dt)
 		owed += dt
 		while owed >= DT:
@@ -248,7 +252,7 @@ func _sound(_dt: float) -> void:
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["far", "Approach", "Out to one side, on the autopilot"], ["high", "Up high", "Already at cruising height and speed. The Blackbird: Mach 3.2, 79,000 ft"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bAtc", "bForm", "bAirFuel", "bTank", "bGfx", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
+const NOT_YET := ["bAtc", "bForm", "bAirFuel", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -277,7 +281,7 @@ func _build_ui() -> void:
 	H.mini_box.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventScreenTouch and not e.pressed and screen == "fly": _tap("bMap"))
 	for id in NOT_YET: H.b[id].off = true
-	H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm")); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", "high"); H.txt("tTank", "never runs out")
+	H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm")); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", str(GFX[gfx].name).to_lower()); H.txt("tTank", _tank_text())
 	H.stL.moved.connect(func(x: float, _y: float, dy: float) -> void:
 		rud_touch = signf(x) * maxf(0, absf(x) - 0.12) / 0.88
 		var d := dy / (H.stL.size.x * 1.35)
@@ -388,7 +392,12 @@ func _tap(id: String) -> void:
 		"bPlane": H.open_menu("bPlane", _plane_items(func() -> void: H.shut_menu()))
 		"bSound": muted = not muted; AudioServer.set_bus_mute(0, muted); _save("muted", muted)
 		"bNet", "hNet": H.shut_pick(); _pals()
-		"hSet": H.open_menu("hSet", [["Sound", "on" if not muted else "off", false, func() -> void: _tap("bSound")]])
+		"hSet": H.open_menu("hSet", [["Graphics", GFX[gfx].name, false, func() -> void: _gfx_menu.call_deferred("hSet"), true], ["Sound", "on" if not muted else "off", false, func() -> void: _tap("bSound")]])
+		"bGfx": _gfx_menu("bGfx")
+		"bTank": H.open_menu("bTank", [["Real", "It burns, and empty tanks stop the engines", sys.tank.real, func() -> void:
+			sys.tank.real = true; _save("fuel", "real")
+			if sys.tank.kg < Systems.full(P) * 0.1: sys.tank.kg = Systems.full(P)
+			hud_t = 0.0], ["Never runs out", "Fly as long as you like", not sys.tank.real, func() -> void: sys.tank.real = false; _save("fuel", "free"); hud_t = 0.0]])
 		"hPlane": H.list("Plane", _plane_items(func() -> void: _home(); _tap("hPlane")))
 		"hFrom":
 			var L: Array = ["The island, works offline"]
@@ -595,6 +604,36 @@ static func _thousands(n: int) -> String:
 	while t.length() > 3: out = "," + t.right(3) + out; t = t.left(t.length() - 3)
 	return ("-" if n < 0 else "") + t + out
 
+# ---- how much the picture costs (LEVELS in gfx.js). Low and Medium are kept light for phones. Every level starts at its own
+# sharpness and gives some of it up when the device cannot keep its frames, then takes it back when it can.
+const GFX := {"high": {"name": "High", "note": "Best picture, for iPad and PC", "top": 1.0, "min": 0.7, "msaa": Viewport.MSAA_2X, "shadow": 4, "trees": 1.0},
+	"medium": {"name": "Medium", "note": "Lighter, for phones", "top": 0.85, "min": 0.6, "msaa": Viewport.MSAA_2X, "shadow": 2, "trees": 0.6},
+	"low": {"name": "Low", "note": "Lightest, for older phones", "top": 0.66, "min": 0.5, "msaa": Viewport.MSAA_DISABLED, "shadow": 0, "trees": 0.3}}
+var gfx := "high"; var gfx_scale := 1.0; var gfx_t := 0.0; var gfx_n := 0; var gfx_ok := 0
+func _set_gfx(id: String, keep := true) -> void:
+	gfx = id if GFX.has(id) else "high"; var L: Dictionary = GFX[gfx]; var vp := get_viewport(); gfx_scale = L.top; vp.scaling_3d_scale = gfx_scale; vp.msaa_3d = L.msaa; gfx_t = Time.get_ticks_msec() / 1000.0 + 4.0; gfx_ok = 0
+	world.shadows = L.shadow > 0; world.sun.shadow_enabled = world.shadows
+	if L.shadow > 0: world.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if L.shadow == 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	forest.set_density(L.trees)
+	if keep: _save("gfx", gfx)
+	if H: H.txt("tGfx", str(L.name).to_lower())
+func _gfx_menu(at: String) -> void:
+	var L := []; var vs := get_viewport().get_visible_rect().size * get_window().content_scale_factor * gfx_scale
+	for id in GFX:
+		var q: Dictionary = GFX[id]; L.append([q.name, ("Now %d x %d, %d frames a second" % [roundi(vs.x), roundi(vs.y), roundi(Engine.get_frames_per_second())]) if id == gfx else q.note, id == gfx, func() -> void: _set_gfx(id)])
+	H.open_menu(at, L)
+## too slow: a little less sharp. Fast again for a while: a little sharper
+func _gfx_pace() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - gfx_t < 2.0: return
+	var fps := Engine.get_frames_per_second(); gfx_t = now; var want := minf(60.0, DisplayServer.screen_get_refresh_rate() if DisplayServer.screen_get_refresh_rate() > 1 else 60.0); var L: Dictionary = GFX[gfx]
+	if fps < want * 0.82 and gfx_scale > L.min: gfx_scale = maxf(L.min, gfx_scale - 0.08); gfx_ok = 0; get_viewport().scaling_3d_scale = gfx_scale
+	elif fps > want * 0.95:
+		gfx_ok += 1
+		if gfx_ok >= 5 and gfx_scale < L.top: gfx_scale = minf(L.top, gfx_scale + 0.04); gfx_ok = 2; get_viewport().scaling_3d_scale = gfx_scale
+	else: gfx_ok = 0
+
+func _tank_text() -> String: return "%d%%, real" % ceili(sys.low(P) * 100) if sys.tank.real else "never runs out"
 func _me_now() -> Dictionary: return {"x": s.p[0], "z": s.p[2], "h": deg_to_rad(Phys.attitude(s).x), "P": P, "air": s.wheels_down == 0, "agl": maxf(1.0, s.p[1] - World.height(s.p[0], s.p[2])), "v": Vector2(s.v[0], s.v[2]).length()}
 func _pals_now() -> Array:
 	var pl: Array = []
@@ -618,7 +657,7 @@ func _hud(dt: float) -> void:
 	var fighter: bool = P.get("kind", "") == "fighter" or P.get("reheat", false)
 	H.txt("vSpd", "%d kt" % kt + ("  M%.2f" % s.mach if s.mach > 0.5 else "")); H.txt("vAlt", _thousands(alt) + " ft"); H.txt("vHdg", "%03d°" % (roundi(a.x) % 360)); H.txt("vVs", ("+" if vs > 0 else "") + str(vs))
 	H.txt("vPwr", "REV %d%%" % roundi(s.rev * 100) if s.rev > 0.02 else "%d%%" % roundi(s.thr * 100) + ((" reheat" if P.get("reheat", false) else " AB") if s.burner > 0.05 and fighter else ""))
-	H.txt("vFuel", "free"); H.txt("vG", "%.1f" % (1.0 if s.wheels_down > 0 else s.g)); var port: Dictionary = World.AIRPORTS[home_i]; var nq = nav.end() if not nav.dest.is_empty() else null; H.txt("vRwy", _km(nav.far() if nq != null else Vector2(s.p[0] - port.x, s.p[2] - port.z).length())); H.txt("nRwy", "To " + nav.long_name() if nq != null else "To runway")
+	H.txt("vFuel", "%d%%" % ceili(sys.low(P) * 100) if sys.tank.real else "free"); H.txt("tTank", _tank_text()); H.txt("vG", "%.1f" % (1.0 if s.wheels_down > 0 else s.g)); var port: Dictionary = World.AIRPORTS[home_i]; var nq = nav.end() if not nav.dest.is_empty() else null; H.txt("vRwy", _km(nav.far() if nq != null else Vector2(s.p[0] - port.x, s.p[2] - port.z).length())); H.txt("nRwy", "To " + nav.long_name() if nq != null else "To runway")
 	H.txt("tGear", "fixed" if P.fixedGear else ("down" if s.gear > 0.95 else ("up" if s.gear < 0.05 else "moving"))); H.b.bGear.off = P.fixedGear
 	H.txt("tFlap", "auto" if P.get("autoFlap", false) else str(P.flaps[inp.flaps][0]).to_lower()); H.b.bFlap.off = P.get("autoFlap", false)
 	H.txt("tSpoil", "none" if not P.spoilers else ["off", "flight", "armed"][inp.spoilers]); H.b.bSpoil.off = not P.spoilers
@@ -636,4 +675,5 @@ func _hud(dt: float) -> void:
 	for id in ["nav", "warn"]: H.t[id].visible = screen == "fly" and H.t[id].text != ""
 	if H.pals.visible: H.txt("palsSt", _pals_status())
 	fps_t -= dt
+	if screen == "fly" and shot_at < 0: _gfx_pace()
 	if H.b.fps.visible: H.txt("fps", "%d FPS" % roundi(Engine.get_frames_per_second()))

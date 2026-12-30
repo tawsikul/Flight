@@ -1,4 +1,5 @@
 extends RefCounted
+const Phys := preload("res://src/phys.gd")
 ## The engines (systems.js). An engine is no light switch. The starter turns it until it breathes by itself (0.2 of its idle speed),
 ## then the fuel is lit and it climbs to idle by its own strength. Big planes start one engine after the other. Until an engine is up
 ## it gives no push and does not listen to the lever. In flight the wind turns it already, so that goes much faster.
@@ -11,6 +12,7 @@ static func _smooth(a: float, b: float, x: float) -> float:
 	var t := clampf((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 func _two(P: Dictionary) -> int: return 2 if P.get("engines", 1) > 1 else 1
 func _wants(P: Dictionary, i: int) -> int:
+	if dry: return 0
 	if P.kind == "prop": return 1 if mags > 0 and mixture > 0.12 else 0
 	return (0 if cutR else 1) if i else (0 if cutL else 1)
 func _one(P: Dictionary, i: int) -> String:
@@ -18,6 +20,7 @@ func _one(P: Dictionary, i: int) -> String:
 	return ("right " if i else "left ") + ("engines" if P.get("engines", 1) > 2 else "engine")
 
 func want_run(P: Dictionary) -> float:
+	if dry: return 0.0
 	if P.kind == "prop": return 1.0 if mags > 0 and mixture > 0.12 else 0.0
 	var many: bool = P.get("engines", 1) > 1
 	return (0.0 if cutL else 1.0) * (0.5 if many else 1.0) + ((0.0 if cutR else 0.5) if many else 0.0)
@@ -138,3 +141,30 @@ func write(k: String, dir: float, keep: bool, s, heading: float, P: Dictionary) 
 	return ""
 
 func ap_text() -> String: return ("landing" if ap.gs == "on" else ("LOC" if ap.loc == "on" else ("NAV" if ap.nav else "on"))) if ap.on else "off"
+
+# ---------------------------------------------------------------- fuel (burn in wing.js, the tank in flock.js)
+const FUEL := {"c172": {"full": 144.0}, "b77w": {"full": 145500.0, "dry": 0.033}, "a388": {"full": 254000.0, "dry": 0.034}, "a359": {"full": 111000.0, "dry": 0.029}, "f16": {"full": 3200.0, "dry": 0.075, "wet": 0.21}, "f22": {"full": 8200.0, "dry": 0.072, "wet": 0.2}, "f35": {"full": 8390.0, "dry": 0.082, "wet": 0.21}, "mig29": {"full": 3500.0, "dry": 0.077, "wet": 0.21}, "su35": {"full": 9400.0, "dry": 0.079, "wet": 0.196}, "b2": {"full": 75750.0, "dry": 0.038}, "b789": {"full": 101000.0, "dry": 0.029}, "a225": {"full": 300000.0, "dry": 0.035}, "conc": {"full": 95680.0, "dry": 0.071, "wet": 0.121}, "sr71": {"full": 36700.0, "dry": 0.082, "wet": 0.194}}
+var dry := 0; var tank := {"kg": 100.0, "real": true, "said": 0}
+static func full(P: Dictionary) -> float: return FUEL[P.id].full
+## kilograms a second right now
+func burn(P: Dictionary, s) -> float:
+	var F: Dictionary = FUEL[P.id]
+	if run < 0.05: return 0.0
+	if P.kind == "prop": return (4 + 26 * s.thr) / 3600.0 * run
+	var sg: float = Phys.air(s.p[1])[1]; var t: float = s.thr; var idle: float = P.get("idle", 0.06); if idle == 0: idle = 0.06
+	var rh: float = P.get("reheat", 0.0); var at := rh if rh > 0 else 0.85; var hot: bool = P.kind == "fighter" or rh > 0; var d := minf(t / at, 1.0) if hot else t; var ab := clampf((t - at) / (1 - at), 0, 1) if hot else 0.0
+	return ((idle + (1 - idle) * d) * P.thrust * F.dry * (1 + 0.5 * s.mach) + ab * (float(P.get("thrustAB", 0.0)) * float(F.get("wet", 0.0)) - P.thrust * F.dry)) * pow(sg, 0.75) / 3600.0 * run
+func fuel_fresh(P: Dictionary) -> void:
+	var l: float = P.get("light", 1.0); tank.kg = full(P) * (l if l > 0 else 1.0); tank.said = 0; dry = 0
+func low(P: Dictionary) -> float: return tank.kg / full(P) if (tank.real and P.has("id")) else 1.0
+## burns the fuel; gives back what to tell the pilot ([text, seconds]) or null
+func fuel_step(dt: float, P: Dictionary, s):
+	if not tank.real: dry = 0; return null
+	var F := full(P); tank.kg = maxf(0.0, tank.kg - burn(P, s) * dt); var k: float = tank.kg / F; var d := 1 if tank.kg <= 0 else 0; var out = null
+	if d and not dry: out = ["The tanks are empty: the engines stop. Glide to a runway", 6.0]
+	dry = d; var lw := 2 if k < 0.08 else (1 if k < 0.2 else 0)
+	if lw > tank.said:
+		tank.said = lw
+		if s.wheels_down == 0 and out == null: out = [("Only " if lw > 1 else "Fuel low: ") + str(roundi(k * 100)) + "% left. Land soon", 5.0]
+	if k > 0.3: tank.said = 0
+	return out

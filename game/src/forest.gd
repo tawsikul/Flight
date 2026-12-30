@@ -115,6 +115,8 @@ func update(p: Vector3) -> void:
 	if changed or last_near.distance_squared_to(p) > 9: _near(p)
 
 ## far patches show fewer of their trees
+var density := 1.0      # the graphics level: how many of the far trees are drawn
+func set_density(v: float) -> void: density = v; _pack(last_pack)
 func _pack(p: Vector3) -> void:
 	last_pack = p
 	for key in slots:
@@ -122,7 +124,7 @@ func _pack(p: Vector3) -> void:
 		if s.mmi == null: continue
 		var dn: float = maxf(0.0, s.c.distance_to(p) - s.r - 45)
 		var keep := 1.0 if dn <= THIN else pow(THIN / dn, 1.2)
-		s.mmi.multimesh.visible_instance_count = mini(s.n, int(ceil(s.n * (keep + 0.08))) + 2)
+		s.mmi.multimesh.visible_instance_count = mini(s.n, int(ceil(s.n * (keep + 0.08) * density)) + 2)
 
 ## the trees right next to you are full models
 func _near(p: Vector3) -> void:
