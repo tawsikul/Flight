@@ -305,8 +305,8 @@ class GL {
   }
   invalidateFramebuffer(t, l) { const f = this.fbo(t); if (!f) return; if (f === this.fbD) this.endPass(); for (let i = this.todo.length - 1; i >= 0; i--) { const q = this.todo[i]; if (!q.pass || q.f !== f) continue; if (l.includes(0x8CE0)) q.keepC = false; if (l.includes(0x8D00) || l.includes(0x821A)) q.keepD = false; break; } }
   readPixels(x, y, w, h, f, ty, dst) {
-    const F = this.fbR, a = F && F.c[0]; if (!a || !a.x.gpu || !dst) return; this.flush(); const bpp = a.x.f[1], row = Math.ceil(w * bpp / 256) * 256, b = this.dev.createBuffer({ size: row * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = this.dev.createCommandEncoder(); e.copyTextureToBuffer({ texture: a.x.gpu, mipLevel: a.l, origin: [x, y, a.z] }, { buffer: b, bytesPerRow: row }, [w, h]); this.q.submit([e.finish()]);
-    return this.reading = b.mapAsync(GPUMapMode.READ).then(() => { const s = new Uint8Array(b.getMappedRange()), o = new Uint8Array(dst.buffer, dst.byteOffset, dst.byteLength); for (let j = 0; j < h; j++) o.set(s.subarray(j * row, j * row + w * bpp), j * w * bpp); b.unmap(); b.destroy(); });      // the numbers arrive a moment later
+    const F = this.fbR, a = F && F.c[0]; if (!a || !a.x.gpu || !dst) return; this.flush(); const bpp = a.x.f[1], row = Math.ceil(w * bpp / 256) * 256, b = this.dev.createBuffer({ size: row * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), tx = a.x.gpu, at = { mipLevel: a.l, origin: [x, y, a.z] }, ask = () => { const e = this.dev.createCommandEncoder(); e.copyTextureToBuffer({ texture: tx, ...at }, { buffer: b, bytesPerRow: row }, [w, h]); this.q.submit([e.finish()]); return b.mapAsync(GPUMapMode.READ); };
+    return this.reading = (this.chain ? this.chain.then(ask) : ask()).then(() => { const s = new Uint8Array(b.getMappedRange()), o = new Uint8Array(dst.buffer, dst.byteOffset, dst.byteLength); for (let j = 0; j < h; j++) o.set(s.subarray(j * row, j * row + w * bpp), j * w * bpp); b.unmap(); b.destroy(); });      // the numbers arrive a moment later
   }
   // a picture of what is on the canvas right now (for tests and screenshots)
   async grab(type = 'image/jpeg', q = 0.93) {

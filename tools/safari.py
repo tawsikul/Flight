@@ -1,4 +1,4 @@
-import time,json,sys,traceback
+import time,json,sys,traceback,subprocess,base64
 from selenium import webdriver
 OUT=[];t0=time.time()
 def log(*a):
@@ -17,8 +17,14 @@ def js(s,n=''):
     try: r=d.execute_script(s);log('ran',n or s[:80],'' if r is None else str(r)[:600])
     except Exception as e: log('EXC',n or s[:80],str(e)[:300])
 def shot(n):
-    try: d.save_screenshot(f'out/{n}.png')
-    except Exception as e: log('shot',str(e)[:120])
+    # the driver's own screenshot leaves the drawing out: the real screen, and the picture read back from the graphics chip
+    try: subprocess.run(['screencapture','-x','-t','jpg',f'out/{n}-screen.jpg'],timeout=20)
+    except Exception as e: log('screen',str(e)[:120])
+    try:
+        r=d.execute_async_script("const f=arguments[0],S=window.__sim;if(!S)return f('');const g=S.gfx.renderer.getContext();S.manual=true;requestAnimationFrame(()=>{try{S.draw(0);(g.isGPU?g.grab('image/jpeg',.85):Promise.resolve(S.gfx.renderer.domElement.toDataURL('image/jpeg',.85))).then(u=>{S.manual=false;f(u)},e=>{S.manual=false;f('E '+e)})}catch(e){S.manual=false;f('E '+e)}})")
+        if r.startswith('data:'): open(f'out/{n}.jpg','wb').write(base64.b64decode(r.split(',')[1]))
+        else: log('grab',n,r[:200])
+    except Exception as e: log('grab',n,str(e)[:160])
 try:
     B='http://localhost:8123/'
     d.get(B+'files.json');log(d.execute_script("return navigator.userAgent+' webgpu '+!!navigator.gpu+' '+screen.width+'x'+screen.height+' '+devicePixelRatio"))
