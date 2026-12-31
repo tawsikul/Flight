@@ -1,4 +1,5 @@
 extends RefCounted
+const Atc := preload("res://src/atc.gd")
 ## Other players (net.js and wire.js of the browser game). Everyone with the same code meets in one private sky, at the game's own relay.
 ## The messages are the same as the browser game's, sealed the same way, so a phone app, an iPad app, a PC and a browser all see each other.
 ## (The browser game also tries a straight line from device to device; the apps talk through the relay only.)
@@ -78,7 +79,7 @@ static func read(d) -> Variant:
 		"o": d.o if _nums(d.get("o"), 2, 400) else [0.0, 0.0], "c": d.c if _nums(d.get("c"), 6, 2) else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "n": clean_name(d.get("n")),
 		"rd": int(d.rd) if _num(d.get("rd"), 1e9) else 0, "mn": _num(d.get("mn"), 2) and d.mn == 1, "rv": _num(d.get("rv"), 2) and d.rv == 1, "pc": _num(d.get("pc"), 2) and d.pc == 1,
 		"thr": clampf(d.thr, 0, 1) if _num(d.get("thr")) else 0.5, "gear": clampf(d.gear, 0, 1) if _num(d.get("gear")) else 1.0, "down": _num(d.get("down"), 2) and d.down == 1,
-		"plane": pl if pl is String and rx.search(pl) != null else "c172"}
+		"plane": pl if pl is String and rx.search(pl) != null else "c172", "tx": Atc.good_tx(d.get("tx")), "tw": d.get("tw") is bool and d.tw}
 
 func _put(id: String, raw) -> void:
 	var d = read(raw)
@@ -148,6 +149,7 @@ func pack(g: Dictionary, t: float) -> Dictionary:
 		"thr": _r(s.thr, 100), "gear": _r(s.gear, 50), "down": 1 if s.crashed != "" else 0, "plane": g.plane, "gd": _r(g.gd, 100) if g.gd != null else null}
 	if g.get("name", "") != "": d["n"] = g.name
 	if g.get("mn", false): d["mn"] = 1
+	if g.get("tx") != null: d["tx"] = g.tx
 	if s.rev > 0.02: d["rv"] = 1
 	if s.chute > 0.05: d["pc"] = 1
 	return d

@@ -13,6 +13,8 @@ const Systems = preload("res://src/systems.gd")
 const Nav = preload("res://src/nav.gd")
 const Ways = preload("res://src/ways.gd")
 const Guide = preload("res://src/guide.gd")
+const Radio = preload("res://src/radio.gd")
+const Atc = preload("res://src/atc.gd")
 const Cameras = preload("res://src/cameras.gd")
 const Spray = preload("res://src/spray.gd")
 const Weather = preload("res://src/weather.gd")
@@ -38,7 +40,7 @@ var H: Hud; var screen := "home"; var paused := false; var began = false; var hu
 var ui: CanvasLayer
 var snd := {}
 var fps_t := 0.0; var fps_worst := 0.0
-var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var guide := Guide.new(); var trip_to := -1; var want_rw := ""; var up_t := 0.0; var went_up := false; var after := false; var flown0 := false; var flap_t := 0.0; var g_flap_was := 0; var oops := {}; var still_t := 0.0; var rolled := false; var down1 := 0.0; var off_line := 0.0; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var guide := Guide.new(); var radio: Radio; var atc := Atc.new(); var trip_to := -1; var want_rw := ""; var up_t := 0.0; var went_up := false; var after := false; var flown0 := false; var flap_t := 0.0; var g_flap_was := 0; var oops := {}; var still_t := 0.0; var rolled := false; var down1 := 0.0; var off_line := 0.0; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
@@ -53,6 +55,7 @@ func _ready() -> void:
 	world = IslandScene.new(); add_child(world)
 	forest = Forest.new(); add_child(forest)
 	ways = Ways.new(); add_child(ways)
+	radio = Radio.new(); add_child(radio); radio.show.connect(func(t: String, secs: float) -> void: say(t, secs)); atc.radio = radio; atc.m = self
 	clouds = Clouds.new(); add_child(clouds); _light_clouds()
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.6; cam.far = 120000; add_child(cam); cam.make_current()
 	weather = Weather.new(); add_child(weather)
@@ -118,6 +121,7 @@ func start(where = false) -> void:
 	began = where; var kind: String = P.kind; var up: bool = where is String or where; var gear_up := 0 if not P.fixedGear else 1
 	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({}); sys.fuel_fresh(P); ways.hide_line(); bound = {}
 	if trip_to >= 0 and (not stand.is_empty() or (where is bool and not where)): nav.go({"i": trip_to})      # the trip you planned: the autopilot knows where to
+	atc.reset()
 	rolled = false; went_up = false; after = false; flown0 = false; up_t = 0.0; flap_t = 0.0; still_t = 0.0; g_flap_was = 0; oops = {}; down1 = 0.0; off_line = 0.0; guide.reset()
 	inp.rev = 0.0; inp.chute = 0; inp.pedal = 0.0; inp.spoilers = 0; inp.trim = 0.0; inp.gear = 1; inp.flaps = 0; inp.brake = 0.0; foot = 0.0
 	if not stand.is_empty():
@@ -193,6 +197,10 @@ func _process(dt: float) -> void:
 			Phys.step(s, inp, DT, World, weather.wind); owed -= DT
 			if s.crashed != "" and not H.over.visible: _crashed()
 	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = IslandScene.LOOK[world.time_id][7]; friends.update(dt)
+	atc.update(dt)
+	for id in net.peers:      # what friends say on the radio
+		var d: Dictionary = net.peers[id]
+		if not d.far and d.get("tx") != null: atc.hear(d)
 	if net_log > 0:
 		net_log -= dt
 		if net_log <= 0:
@@ -221,7 +229,7 @@ func _apart(d: Dictionary) -> void:
 	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
-	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home"}
+	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent()}
 
 func _place(dt: float) -> void:
 	var k := owed      # the flight model is a little behind the picture: carry it forward so the picture is smooth
@@ -263,7 +271,7 @@ func _sound(_dt: float) -> void:
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["far", "Approach", "Out to one side, on the autopilot"], ["high", "Up high", "Already at cruising height and speed. The Blackbird: Mach 3.2, 79,000 ft"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bAtc", "bForm", "bAirFuel", "bSong"]      # in the browser game, not in this one yet: shown, but dimmed
+const NOT_YET := ["bForm", "bAirFuel", "bSong"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -412,6 +420,10 @@ func _tap(id: String) -> void:
 		"bNet", "hNet": H.shut_pick(); _pals()
 		"hSet": H.open_menu("hSet", [["Graphics", GFX[gfx].name, false, func() -> void: _gfx_menu.call_deferred("hSet"), true], ["Sound", "on" if not muted else "off", false, func() -> void: _tap("bSound")], ["Co-pilot's steps", "On: it tells you what comes next" if guide.on else "Off: it only speaks up when something is wrong", false, func() -> void: _tap("bGuide")]])
 		"bGfx": _gfx_menu("bGfx")
+		"bAtc":
+			radio.load_voices(); var L := []
+			for q in atc.menu(): L.append([q[0], q[1], false, func() -> void: atc.pick(q[2])])
+			H.open_menu("bAtc", L)
 		"bGuide": guide.on = not guide.on; _save("steps", "on" if guide.on else "off"); H.guide_key = "?"; hud_t = 0.0
 		"bTank": H.open_menu("bTank", [["Real", "It burns, and empty tanks stop the engines", sys.tank.real, func() -> void:
 			sys.tank.real = true; _save("fuel", "real")
@@ -707,6 +719,46 @@ func _gfx_pace() -> void:
 	else: gfx_ok = 0
 
 static func _gap(a: int, b: int) -> String: return "Round and back" if a == b else "13 km"      # the two airports of the island (gap in game.js)
+# ---- what the radio needs to know about the flight (the x of makeAtc in game.js)
+func _start_end() -> Dictionary:
+	var L := Nav.ends_of(World.AIRPORTS[home_i]); var E: Dictionary = nav.best(L, 0, 0, false)
+	for e in L:
+		if e.name == want_rw: E = e
+	return E
+func atc_phase() -> String:
+	var a := Phys.attitude(s)
+	if s.wheels_down > 0:
+		var rw = _on_runway(a.x)
+		if after: return "landed"
+		if rw != null and absf(rw.off) < 40: return "line"
+		if not stand.is_empty() and not rolled and not pushed: return "gate" if stand.get("in", false) else "stand"
+		return "taxi"
+	var d = nav.dev() if nav.end() != null else null
+	return "climb" if went_up else ("final" if (d != null and d.dist < 14000 and absf(d.facing) < 60) else "fly")
+func atc_rw_out() -> String:
+	var r = _on_runway(Phys.attitude(s).x) if s.wheels_down > 0 else null
+	return str(r.q.name) if r != null else str(_start_end().get("name", "36"))
+func atc_rw_in() -> String:
+	var q = nav.end(); return str(q.name) if q != null else str(_start_end().get("name", "36"))
+## somebody else stands or rolls on a runway
+func atc_busy_runway() -> bool:
+	for id in net.peers:
+		var d: Dictionary = net.peers[id]
+		if d.far or d.rd != 0 or d.f[1] - World.height(d.f[0], d.f[2]) > 12: continue
+		for ai in mini(3, World.AIRPORTS.size()):
+			for q in Nav.ends_of(World.AIRPORTS[ai]):
+				var x: float = d.f[0] - q.x; var z: float = d.f[2] - q.z; var al: float = x * q.dx + z * q.dz
+				if al > 0 and al < q.len and absf(z * q.dx - x * q.dz) < q.wid / 2 + 3: return true
+	return false
+## the friend who works in the tower, or null
+func atc_tower_man():
+	for id in net.peers:
+		if net.peers[id].get("tw", false) and not net.peers[id].far: return net.peers[id]
+	return null
+func atc_has_wash() -> bool: return false      # the wash bay is not in this game yet
+func atc_did(k: String) -> void:
+	if k == "push" and not stand.is_empty() and s.wheels_down > 0 and Vector2(s.p[0] - stand.x, s.p[2] - stand.z).length() < 30 and tug == null: H.big.show_map("push", _me_now(), _pals_now(), H.mini_on)
+	if k == "taxi" and not after: _taxi_to(_start_end())
 func _tank_text() -> String: return "%d%%, real" % ceili(sys.low(P) * 100) if sys.tank.real else "never runs out"
 # ---- what the plane is doing right now, for the co-pilot (onRunway, look2 in game.js). Ten times a second
 func _on_runway(h: float):
