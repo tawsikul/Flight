@@ -136,6 +136,8 @@ func set_plane(id: String, in_air = false) -> void:
 	model = PlaneModel.new(); add_child(model); model.setup(P)
 	if fx: fx.rig(id); fx.clear(); rig = fx.make_rig(model, P)
 	if pit != null: pit.queue_free(); pit = null
+	cams.plane = id
+	if not cams.fits(cams.id): cams.pick("captain")
 	_save("plane", id); start(in_air)
 
 ## Where a flight begins (start() in game.js): "stand" = parked, engines off; false = on the runway; true = short final;
@@ -335,14 +337,51 @@ func _place(dt: float) -> void:
 	model.visible = true; model.from_inside(view == "pilot" and pit != null and pit.ok)
 	if view == "pilot" and not (pit != null and pit.ok): model.visible = false
 	var cold: bool = sys.want_run(P) < 0.4 and sys.run < 0.05      # parked with the engines off: only the steady lamps
-	model.lights(sim_t / 1000.0, world.look()[7], {"nav": 1.0, "beacon": 0.0 if cold else 1.0, "strobe": 0.0 if cold else 1.0})
+	model.lights(sim_t / 1000.0, world.look()[7], {"nav": float(sys.L.nav), "beacon": 0.0 if cold else float(sys.L.beacon), "strobe": 0.0 if cold else float(sys.L.strobe)})
 	model.pose({"rev": s.rev, "thr": s.thr, "gear": s.gear, "burner": s.burner, "ail": s.ail, "el": s.el, "rud": s.rud, "flap": s.flap, "spoil": s.spoil, "alpha": 0.0 if s.wheels_down else s.alpha, "steer": s.nose if s.wheels_down else 0.0,
 		"speed": Vector2(s.v[0], s.v[2]).length(), "touch": s.on, "down": s.wheels_down > 0, "comp": s.comp, "sq": s.sq, "run": sys.run}, dt)
 
+var swing := {"winL": 0.0, "winR": 0.0, "doorL": 0.0, "doorR": 0.0}; var agree_t := 0.0
+# a finger in the cockpit: on a lever (grab) or a switch (knob)
+var grab := ""; var knob = null; var grab_i := -1; var grab_at := Vector2.ZERO; var grab_n := 0; var grab_far := false
+func _pit_down(e: InputEventScreenTouch) -> void:
+	var vp := get_viewport().get_visible_rect().size; grab_i = e.index; grab_at = e.position; grab_n = 0; grab_far = false; grab = pit.lever_at(e.position, vp, cam.fov); knob = null if grab != "" else pit.switch_at(e.position, vp, cam.fov)
+	if grab != "" and not grab in ["brake", "gear"]: _lever(grab, pit.along(grab, e.position, vp, cam.fov))
+func _pit_drag(e: InputEventScreenDrag) -> bool:      # true: the finger moves something, so the head stays still
+	var d: Vector2 = e.position - grab_at
+	if d.length() > 10: grab_far = true
+	if grab != "":
+		if not grab in ["brake", "gear"] or grab_far: _lever(grab, pit.along(grab, e.position, get_viewport().get_visible_rect().size, cam.fov))
+		return true
+	if knob != null and knob.k == "a":
+		var n := int((d.x - d.y) / 9.0)
+		if n != grab_n: _switch(knob, n - grab_n); grab_n = n
+		return true
+	return false
+func _pit_up() -> void:
+	if grab in ["brake", "gear"] and not grab_far: _lever(grab, 0.0 if (inp.brake if grab == "brake" else inp.gear) > 0.5 else 1.0)
+	if knob != null and not grab_far: _switch(knob, 0)
+	grab = ""; knob = null; grab_i = -1
+func _lever(k: String, v: float) -> void:
+	match k:
+		"thr": inp.throttle = v; if v > 0: inp.rev = 0.0
+		"spoil": if P.spoilers: inp.spoilers = roundi(v * 2)
+		"flaps": if not P.get("autoFlap", false): inp.flaps = roundi(v * (P.flaps.size() - 1))
+		"trim": if not P.fbw: inp.trim = v * 2 - 1
+		"brake": if (inp.brake > 0.5) != (v > 0.5): _tap("bPark")
+		"gear": if (inp.gear > 0.5) != (v > 0.5): _tap("bGear")
+func _switch(w: Dictionary, turn: int) -> void:
+	var r: Array = pit.flip(w, turn); _play("click", 0.5, 1.5 if turn != 0 else 1.1); var t = null; var k: String = w.role
+	if k in ["apNav", "apVnav", "apLoc", "apApp"]: var pm: String = nav.press({"apNav": "nav", "apVnav": "vnav", "apLoc": "loc", "apApp": "app"}[k]); say(pm if pm != "" else Pit.says(w)); pit.agree(sys, inp); return
+	if k == "park": _tap("bPark"); return
+	if k in ["apHdgOff", "apAltOff"]: sys.ap["hdg" if k == "apHdgOff" else "alt"] = false; t = ("Heading" if k == "apHdgOff" else "Altitude") + " hold off"
+	elif k in ["ap", "apOff", "apHdg", "apAlt", "apSpd", "apVs", "tHdg", "tAlt", "tSpd", "tVs"]: t = sys.write(k, r[1], false, s, Phys.attitude(s).x, P)
+	elif k != "": t = sys.moved(k, r[0], w, P, inp)
+	say(t if t != null and str(t) != "" else Pit.says(w)); pit.agree(sys, inp)
 ## the cockpit round you (inCockpit in game.js): built the first time you look, fed with what the plane does now
 func _pit(dt: float) -> void:
 	var on := view == "pilot"
-	if on and pit == null and Pit.has(P.id): pit = Pit.new(); add_child(pit); pit.setup(P.id); model.from_inside(true)
+	if on and pit == null and Pit.has(P.id): pit = Pit.new(); add_child(pit); pit.setup(P.id); pit._fingers(sys); pit.agree(sys, inp); model.from_inside(true)
 	var prop: bool = P.kind == "prop"; var run: float = sys.run; var k := 1 - exp(-dt * 1.2); var n1: float = 0.0 if prop else (20 + 78 * maxf(s.thr, s.rev * 0.72)) * run
 	eng.n1 += (((700 + 1950 * s.thr) / 27 * run if prop else n1) - eng.n1) * minf(1.0, k * (2 if run < 1 else 1)); var hot := minf(1.0, run * 1.4); eng.egt += (((560 + 180 * s.thr) if prop else (390 + 380 * s.thr + 120 * s.burner)) * hot + 25 * (1 - hot) - eng.egt) * k * 0.6; rev_now += (inp.rev - rev_now) * (1 - exp(-dt * 7))
 	if pit == null: return
@@ -351,13 +390,16 @@ func _pit(dt: float) -> void:
 	var a := Phys.attitude(s); var gr := Vector2(s.v[0], s.v[2]).length(); var go := gr > 12; var vl := (Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).inverse() * Vector3(s.v[0], s.v[1], s.v[2])); var vs: float = s.v[1] * FT * 60; var rate: float = 9.81 * tan(deg_to_rad(clampf(a.z, -75, 75))) / maxf(gr, 30) * 57.3 if go else 0.0
 	var v := {"rev": rev_now, "ias": s.ias * KT, "mach": s.mach, "alt": s.p[1] * FT, "vs": vs, "vsf": vs / 60, "roll": a.z, "pitch": a.y, "hdg": a.x, "turn": clampf(rate / 3, -2, 2), "slip": clampf(-vl.x / gr * 8, -1, 1) if go else 0.0, "elev": -inp.pitch, "ail": inp.roll, "rud": inp.yaw, "rpm": (700 + 1950 * s.thr) * run, "n1": eng.n1, "n2": 60 * run + 0.4 * eng.n1,
 		"thr": inp.throttle, "spoil": inp.spoilers / 2.0, "flaps": s.flap if P.get("autoFlap", false) else inp.flaps / maxf(1.0, P.flaps.size() - 1), "brake": inp.brake, "trim": inp.trim, "gear": inp.gear}
+	for k2 in swing: swing[k2] += (sys.open[k2] - swing[k2]) * (1 - exp(-dt * 4))
+	v.merge(swing)
 	if pit.file == "a388" and v.rev > 0: v.thr = -0.24 * v.rev
 	if P.get("dials", false): v.merge(_dials(a, run))
-	pit.look(cams.head); pit.sync(v, dt); pit.light(world.lit.get("ex", 1.0), {}, sys.power() if sys.has_method("power") else true, dt)
+	pit.look(cams.head); pit.sync(v, dt); var se := int(Cameras.CAMS[cams.cur].get("seat", 0)); pit.sit(P.kind, se, cams.head.origin, not sys.ap.on, Vector2(look.x, -look.y - 0.1), inp.get("pedal", 0.0), dt); pit.light(world.lit.get("ex", 1.0), {"dome": sys.dome, "flood": sys.flood, "panel": sys.panel}, sys.power(), dt); agree_t -= dt
+	if agree_t < 0: agree_t = 0.4; pit.agree(sys, inp)
 	var q = nav.end() if not nav.dest.is_empty() else null; var hm: Dictionary = q if q != null else World.AIRPORTS[clampi(home_i, 0, World.AIRPORTS.size() - 1)]; var hx: float = hm.x - s.p[0]; var hz: float = hm.z - s.p[2]; var dv = nav.dev() if q != null and s.wheels_down == 0 else null; var ils = null
 	if dv != null and dv.t > -q.len * 0.5 and dv.t < 46000 and absf(dv.loc) < 32: ils = {"loc": dv.loc, "gs": dv.gs, "gs_on": dv.t > 0, "name": "ILS %s  %.1f km" % [str(q.get("name", "")), dv.dist / 1000]}
 	var agl: float = s.p[1] - World.height(s.p[0], s.p[2]); var gt := "DOWN" if P.get("fixedGear", false) or s.gear > 0.98 else ("UP" if s.gear < 0.02 else "MOVING"); var fuel: float = sys.tank.kg
-	pit.page({"speed": s.ias * KT, "mach": s.mach, "alt": s.p[1] * FT, "agl": agl * FT, "ground": s.wheels_down > 0, "vs": vs, "heading": a.x, "pitch": a.y, "bank": a.z, "g": 1.0 if s.wheels_down > 0 else s.g, "gs": gr * KT, "stall": s.stall > 0.35, "x": s.p[0], "z": s.p[2], "range": 15.0 if gr > 90 else 8.0, "ap": sys.ap_text() if sys.ap.on else "", "ils": ils, "route": nav.drawn() if q != null else [], "to": nav.short_name() if q != null else "", "home": "%.1f km" % (Vector2(hx, hz).length() / 1000), "home_hdg": atan2(hx, -hz) * 57.3,
+	pit.page({"speed": s.ias * KT, "mach": s.mach, "alt": s.p[1] * FT, "agl": agl * FT, "ground": s.wheels_down > 0, "vs": vs, "heading": a.x, "pitch": a.y, "bank": a.z, "g": 1.0 if s.wheels_down > 0 else s.g, "gs": gr * KT, "stall": s.stall > 0.35, "x": s.p[0], "z": s.p[2], "range": [8.0, 15.0, 30.0, 60.0][sys.reach] if sys.reach else (15.0 if gr > 90 else 8.0), "ap": sys.ap_text() if sys.ap.on else "", "ils": ils, "route": nav.drawn() if q != null else [], "to": nav.short_name() if q != null else "", "home": "%.1f km" % (Vector2(hx, hz).length() / 1000), "home_hdg": atan2(hx, -hz) * 57.3,
 		"vapp": roundi(P.vApp * KT / 5) * 5, "vr": roundi(P.vRotate * KT / 5) * 5, "slip": atan2(vl.x, -vl.z) if go else 0.0, "path": atan2(vl.y, -vl.z) if go else 0.0, "engines": int(P.get("engines", 1)), "prop": prop, "n1": eng.n1, "rpm": eng.n1 * 27, "egt": eng.egt, "burner": s.burner, "power": s.thr, "gear": 1.0 if P.get("fixedGear", false) else s.gear, "teb": P.get("teb", [16, 16]), "flow": _flow(dt), "fuel": fuel, "low": fuel < 0.2 * float(P.get("fuel", fuel)), "pic": Pit.Screens.island() if not globe.on else null,
 		"lines": [["GEAR", gt, gt == "MOVING"], ["FLAPS", "%d%%" % roundi(s.flap * 100) if s.flap > 0.01 else "UP"], ["SPEED BRAKE", "OUT" if s.spoil > 0.05 else "OFF", s.spoil > 0.05], ["BRAKES", "PARK" if inp.brake > 0.5 else "OFF", inp.brake > 0.5], ["TRIM", "%+d%%" % roundi(inp.trim * 100)], ["G", "%.1f" % (1.0 if s.wheels_down > 0 else s.g), absf(s.g) > 7]]}, Time.get_ticks_msec() / 1000.0)
 var fuel_was := -1.0; var flow_now := 0.0
@@ -648,6 +690,11 @@ func _tap(id: String) -> void:
 				else: say("Walk back to the plane first")
 			elif crew.why() != "": say(crew.why())
 			else: _fade(func() -> void: crew.out())
+		"bSeat":
+			var ks := ["captain", "first", "third", "fourth"].filter(cams.fits); cams.pick(ks[(maxi(0, ks.find(cams.id)) + 1) % ks.size()]); look = Vector2.ZERO; say(cams.name_of(cams.id))
+		"bLit":
+			var q: Array = [["Panel light", 0.0, 0.4, 0.65], ["Lights off", 0.0, 0.0, 0.5], ["All on", 0.85, 0.7, 0.75]][0 if sys.dome > 0.15 else (1 if sys.flood > 0.05 else 2)]; sys.dome = q[1]; sys.flood = q[2]; sys.panel = q[3]; say(q[0])
+			if pit != null: pit.agree(sys, inp)
 		"bNext":
 			cams.step(1); look = Vector2.ZERO
 			if H.menu_for == "bCam" and H.menu.visible: _open_cams()
@@ -908,7 +955,7 @@ func _open_cams() -> void:
 		if (Cameras.GROUPS[i][1] as Array).has(cams.id): mine = i
 	for i in Cameras.GROUPS.size():
 		var g: Array = Cameras.GROUPS[i]; L.append([g[0], i == mine, func() -> void: cams.pick(g[1][0]); look = Vector2.ZERO; _open_cams()])
-	for k in Cameras.GROUPS[mine][1]: R.append([cams.name_of(k), k == cams.id, func() -> void: cams.pick(k); look = Vector2.ZERO; _open_cams()])
+	for k in (Cameras.GROUPS[mine][1] as Array).filter(cams.fits): R.append([cams.name_of(k), k == cams.id, func() -> void: cams.pick(k); look = Vector2.ZERO; _open_cams()])
 	H.open_cams("bCam", L, R)
 
 # ---- fly with friends
@@ -949,9 +996,14 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
 		if e.pressed and (H.menu.visible or H.pals.visible) and screen != "home": H.shut_menu(); if H.pals.visible and not H.pals.get_global_rect().has_point(e.position): H.hide_pals()
 		# a finger on the open picture swings the camera round the plane
-		if e.pressed and look_touch < 0 and not H.over_ui(e.position): look_touch = e.index
-		elif not e.pressed and e.index == look_touch: look_touch = -1
+		if e.pressed and look_touch < 0 and not H.over_ui(e.position):
+			look_touch = e.index
+			if view == "pilot" and pit != null and pit.ok and screen == "fly": _pit_down(e)
+		elif not e.pressed and e.index == look_touch:
+			look_touch = -1
+			if grab_i == e.index and pit != null: _pit_up()
 	elif e is InputEventScreenDrag and e.index == look_touch and screen == "fly":
+		if grab_i == e.index and pit != null and _pit_drag(e): return
 		look.x = wrapf(look.x + e.relative.x * 0.006, -PI, PI); look.y = clampf(look.y + e.relative.y * 0.005, -1.2, 1.2)
 
 ## name tags (place() in game.js): friends, and the two airports
@@ -1155,7 +1207,7 @@ func _hud(dt: float) -> void:
 	H.txt("tPark", "on" if parked else "off"); H.b.bPark.on = parked; H.txt("tPlane", P.short); H.txt("tCam", cams.name_of(cams.id)); H.txt("tNext", cams.peek(1)); H.txt("tSound", "off" if muted else "on")
 	var afoot: bool = crew.on; var can_out: bool = crew.why() == ""; H.stL.reach = 0.55 if afoot else 1.3
 	for id in ["bEng", "bGear", "bSpoil", "bTrim", "bFlap", "bPark", "bAP"]: H.b[id].visible = not afoot
-	H.pw.visible = not afoot and screen == "fly"; H.b.bOut.visible = crew.near() if afoot else can_out; H.txt("bOut", "Get in" if afoot else "Get out")
+	H.pw.visible = not afoot and screen == "fly"; H.b.bOut.visible = crew.near() if afoot else can_out; H.txt("bOut", "Get in" if afoot else "Get out"); H.b.bSeat.visible = view == "pilot" and not afoot and cams.seats().size() > 1; H.b.bLit.visible = view == "pilot" and not afoot; H.txt("tLit", "all on" if sys.dome > 0.15 else ("panel" if sys.flood > 0.05 else "off"))
 	if afoot: H.txt("capL", "Walk / run"); H.txt("capR", "Look")
 	else: H.txt("capL", ("Reverse %d%%" % roundi(inp.rev * 100) if inp.rev > 0 else "Power %d%%" % roundi(inp.throttle * 100)) + "\u2002 Rudder " + _share(inp.yaw, "R", "L")); H.txt("capR", "Roll " + _share(inp.roll, "R", "L") + "\u2002 Pitch " + _share(inp.pitch, "up", "down"))
 	H.b.bRev.visible = P.get("reverse", 0) > 0; H.b.bRev.on = inp.rev > 0

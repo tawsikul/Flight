@@ -1,15 +1,15 @@
 extends RefCounted
 ## The cameras (cameras.js): the same ones, in the same places, with the same names and groups as the browser game.
-## Not here yet: the other seats and close-ups inside the cockpit, walking, and the two cameras you fly yourself (Free, Drone).
+## Not here yet: the two cameras you fly yourself (Free, Drone).
 const World = preload("res://src/world.gd")
 const CAMS := {
-	"captain": {"name": "Captain", "seat": 0}, "chase": {"name": "Chase", "orbit": 1},
+	"captain": {"name": "Captain", "seat": 0}, "first": {"name": "First officer", "seat": 1}, "third": {"name": "Back seat", "seat": 2}, "fourth": {"name": "Back seat", "seat": 3}, "instr": {"name": "Instruments", "seat": 0, "part": 0}, "levers": {"name": "Levers", "seat": 0, "part": 1}, "chase": {"name": "Chase", "orbit": 1},
 	"locked": {"name": "Locked", "orbit": 1, "rigid": 1, "az": 0.0, "el": 17.0, "d": 1.0}, "side": {"name": "Side", "orbit": 1, "az": 90.0, "el": 7.0, "d": 0.95}, "scenic": {"name": "Scenic", "orbit": 1, "az": 138.0, "el": 11.0, "d": 0.9},
 	"scenictop": {"name": "Scenic top", "orbit": 1, "az": 52.0, "el": 44.0, "d": 1.0}, "circle": {"name": "Circling", "orbit": 1, "az": 20.0, "el": 14.0, "d": 1.05, "spin": 9.0},
 	"tail": {"name": "Tail", "mount": 1}, "belly": {"name": "Belly", "mount": 1}, "lwing": {"name": "Left wing", "mount": 1}, "rwing": {"name": "Right wing", "mount": 1}, "tip": {"name": "Wing tip", "mount": 1}, "wheels": {"name": "Wheels", "mount": 1}, "engine": {"name": "Engine", "mount": 1}, "front": {"name": "Front", "mount": 1},
 	"tower": {"name": "Tower", "world": 1}, "spotter": {"name": "Spotter", "world": 1}, "flyby": {"name": "Fly-by", "world": 1}, "topdown": {"name": "Top down", "down": 1.7, "noseUp": 1}, "overhead": {"name": "Overhead", "down": 9.0},
 	"movie": {"name": "Movie"}, "walk": {"name": "On foot", "walk": 1}}
-const GROUPS := [["Cockpit", ["captain"]], ["Outside", ["chase", "locked", "side", "scenic", "scenictop", "circle"]], ["On the plane", ["tail", "belly", "lwing", "rwing", "tip", "wheels", "engine", "front"]], ["World", ["tower", "spotter", "flyby", "topdown", "overhead"]], ["Movie", ["movie"]]]
+const GROUPS := [["Cockpit", ["captain", "first", "third", "fourth", "instr", "levers"]], ["Outside", ["chase", "locked", "side", "scenic", "scenictop", "circle"]], ["On the plane", ["tail", "belly", "lwing", "rwing", "tip", "wheels", "engine", "front"]], ["World", ["tower", "spotter", "flyby", "topdown", "overhead"]], ["Movie", ["movie"]]]
 # Cameras bolted to each plane: right, up, back from its balance point in metres, then which way they point (degrees right of straight ahead, degrees up)
 const MOUNT := {
 	"c172": {"tail": [0, 1.75, 4.2, 0, -9], "belly": [0, -0.84, 3.7, 0, 3], "lwing": [-0.95, 0.12, 2.3, -44, 9], "rwing": [0.85, 0.75, -1.9, 132, 0], "tip": [-5.7, 1.7, 1.7, 62, -14], "wheels": [-2.7, -0.5, -2.3, 151, -7], "engine": [1.9, 0.55, -3.9, -133, -11], "front": [0.9, 0.95, -4.2, -166, -10]},
@@ -27,6 +27,13 @@ const MOUNT := {
 	"a388": {"tail": [0, 14.2, 30.2, 0, -13], "belly": [0, -4.4, 21, 0, -3], "lwing": [-4.2, 3.0, 16.5, -48, -9], "rwing": [4.2, 3.0, -15, 134, -10], "tip": [-38.6, 4.4, 21, 56, -7], "wheels": [0, -5.4, -10, 180, -2], "engine": [-7.5, 0.3, -21, -146, -8], "front": [8, 4.6, -43, -154, -8]}}
 const TOWERS := [{"across": 452.0, "along": -190.0, "h": 58.0}, {"across": 104.0, "along": -330.0, "h": 16.0}]      # beside the runway, metres
 
+# where everybody sits, in metres from the captain's eyes: right, up, back, and their names; and where the close looks point: right, up (radians), zoom
+const SEATS := {"c172": [["Pilot", 0, 0, 0], ["Co-pilot", 0.42, 0, 0], ["Back seat left", 0, 0, 0.76], ["Back seat right", 0.42, 0, 0.76]], "a388": [["Captain", 0, 0, 0], ["First officer", 1.12, 0, 0], ["Observer", 0.56, 0.12, 1.05]], "b77w": [["Captain", 0, 0, 0], ["First officer", 1.14, 0, 0], ["Observer", 0.57, 0.12, 1.05]], "conc": [["Captain", 0, 0, 0], ["First officer", 1.04, 0, 0], ["Flight engineer", 0.84, 0, 1.35]], "b2": [["Pilot", 0, 0, 0], ["Mission commander", 1.32, 0, 0]]}
+const SAME := {"a359": "a388", "b789": "b77w", "a225": "conc"}
+const PART := {"c172": [[0.1, -0.42, 1.5], [0.42, -0.72, 1.7]], "f16": [[0, -0.62, 1.45], [-0.92, -0.86, 1.25]], "f22": [[0, -0.55, 1.35], [-0.8, -0.95, 1.4]], "f35": [[0, -0.5, 1.35], [-0.85, -0.85, 1.4]], "a388": [[0.06, -0.6, 1.5], [0.95, -0.95, 1.4]], "a359": [[0.06, -0.6, 1.5], [0.95, -0.95, 1.4]], "b77w": [[0.1, -0.44, 1.5], [0.85, -0.72, 1.4]], "b2": [[0, -0.58, 1.35], [-0.72, -0.98, 1.4]], "sr71": [[0, -0.56, 1.35], [-0.72, -0.98, 1.4]], "mig29": [[0, -0.56, 1.35], [-0.72, -0.98, 1.4]], "su35": [[0, -0.56, 1.35], [-0.72, -0.98, 1.4]], "b789": [[0.1, -0.42, 1.5], [0.80, -0.80, 1.4]], "a225": [[0.1, -0.50, 1.4], [0.86, -0.80, 1.4]], "conc": [[0.1, -0.50, 1.4], [0.86, -0.80, 1.4]]}
+var plane := "c172"
+func seats() -> Array: return SEATS.get(SAME.get(plane, plane), [["Pilot", 0, 0, 0]])
+func fits(k: String) -> bool: return int(CAMS[k].get("seat", 0)) < seats().size()
 var id := "chase"; var cur := "chase"; var fresh := true; var zoom := 1.0; var t := 0.0
 var cam_dir := Vector3(0, 0, -1); var off := Vector3.ZERO; var spot := Vector3.ZERO; var spot_set = false; var spot_t := 0.0; var auto := 62.0
 var film_left := 0.0; var film_seen: Array = []
@@ -34,10 +41,10 @@ var head := Transform3D.IDENTITY      # in the captain's seat: how the eyes are 
 var look := Vector2.ZERO          # x: turned (yaw), y: tilted, as the game keeps them (y is minus the browser game's pitch)
 var dist_k := 1.0                 # tests: nearer or further
 
-func name_of(k: String) -> String: return CAMS[k].name
+func name_of(k: String) -> String: return seats()[CAMS[k].seat][0] if CAMS[k].has("seat") and not CAMS[k].has("part") and fits(k) else CAMS[k].name
 func all() -> Array:
 	var out := []
-	for g in GROUPS: out.append_array(g[1])
+	for g in GROUPS: out.append_array((g[1] as Array).filter(fits))
 	return out
 func peek(d: int) -> String:
 	var a := all(); return name_of(a[(a.find(id) + d + a.size()) % a.size()])
@@ -48,7 +55,7 @@ func inside() -> bool: return CAMS[cur].has("seat")
 func use(k: String) -> void:
 	cur = k; fresh = true; spot_set = false; t = 0.0; look = Vector2.ZERO; zoom = 1.0
 func pick(k: String) -> void:
-	if not CAMS.has(k): return
+	if not CAMS.has(k) or not fits(k): return
 	id = k
 	if k == "movie": film_left = 0.0; film_seen = []
 	else: use(k)
@@ -90,7 +97,9 @@ func update(dt: float, cam: Camera3D, s, P: Dictionary, p: Vector3, eye: Vector3
 		var m: Array = MOUNT.get(P.id, MOUNT.c172)[cur]; cam.near = 0.3
 		cam.global_transform = Transform3D(Basis(qp) * Basis.from_euler(Vector3(clampf(deg_to_rad(m[4]) + pitch, -1.5, 1.5), -deg_to_rad(m[3]) - yaw, 0), EULER_ORDER_YXZ), p + qp * Vector3(m[0], m[1], m[2])); cam.fov = _zoomed(62, zoom)
 	else:      # the captain's seat
-		cam.near = 0.06; cam.fov = _zoomed(62, zoom); head = Transform3D(Basis.from_euler(Vector3(pitch * 0.9 - 0.1, -yaw, 0), EULER_ORDER_YXZ), Vector3.ZERO)
+		cam.near = 0.06; cam.fov = _zoomed(62, zoom); var st: Array = seats()[int(c.seat)] if int(c.seat) < seats().size() else seats()[0]; var by := 0.0; var bp := -0.1
+		if c.has("part"): var q: Array = PART.get(plane, PART.c172)[c.part]; by = q[0]; bp = q[1]; cam.fov = _zoomed(62, zoom * q[2])
+		head = Transform3D(Basis.from_euler(Vector3(clampf(pitch * 0.9 + bp, -1.45, 1.35), -(yaw + by), 0), EULER_ORDER_YXZ), Vector3(st[1], st[2], st[3]))
 		cam.global_transform = Transform3D(Basis(qp) * head.basis, p + qp * (eye + head.origin))
 	fresh = false
 

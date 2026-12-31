@@ -168,3 +168,105 @@ func fuel_step(dt: float, P: Dictionary, s):
 		if s.wheels_down == 0 and out == null: out = [("Only " if lw > 1 else "Fuel low: ") + str(roundi(k * 100)) + "% left. Land soon", 5.0]
 	if k > 0.3: tank.said = 0
 	return out
+
+# ---------------------------------------------------------------- the switches in the cockpit (systems.js): what each one is, by its own name; the first match wins
+const WHAT := [
+	["breaker", "circuit-breakers|xfr|jettison|oxy|hydraul|bleed|contact/engine|cdu/display|_Cover|obogs"],
+	["winL", "Open/Close Left Window"],
+	["winR", "Open/Close Right Window"],
+	["doorL", "(Open|Close|Open/Close) Left Door"],
+	["doorR", "(Open|Close|Open/Close) Right Door"],
+	["land", "landing-?light|lighting/ldg"],
+	["taxi", "taxi-?light|RwayLight|lighting/taxi"],
+	["strobe", "strobe"],
+	["beacon", "beacon|anti-collision"],
+	["logo", "logo"],
+	["nav", "nav-lights|lighting/nav$|wing-tail|extknob"],
+	["dome", "dome-white-norm|dome-?intenc|flood-norm|flood-inst|console-flood|dome-white$"],
+	["panel", "instruments-norm|instpnl|pri-inst-pnl|panel-flood|master-bright|console-primary|consoleknob|overhead-intenc|integ"],
+	["avionics", "master-avionics|power-ufc|power-mmc"],
+	["battery", "master-bat|battery-switch|battswitch|ess_bat|elec.*main-pwr"],
+	["gen", "master-alt|gen-switch|/gen1|/gen2"],
+	["cutL", "engine(\\[0\\])?/cutoff|cutoff-release"],
+	["cutR", "engine\\[[123]\\]/cutoff"],
+	["mixture", "engine/mixture"],
+	["mags", "magnetos"],
+	["start", "ign-start|autostart|StartIgnition|jfs-start|apustart"],
+	["apNav", "^LNAV Switch"],
+	["apVnav", "^VNAV Switch"],
+	["apLoc", "^(LOC Switch|Loc$)"],
+	["apApp", "^APP Switch"],
+	["ap", "ap[12]-master|\\bAP btn|afds/inputs/AP$|Autopilot Arm|ap-engage|autopilot/.*engage"],
+	["apOff", "AP-disengage|trim-ap-disc"],
+	["apHdg", "lat-ctrl|HDG (sel|Switch|Mode)|HDGHOLD|hdg-trk"],
+	["apHdgOff", "HDGCANCLE"],
+	["apAlt", "ALT (Switch|knob)|\\|Alt sel|^Alt$|alt-sel-mode|ALTHOLD|ALT Mode"],
+	["apAltOff", "ALTCANCLE"],
+	["apSpd", "a-thrust|spd-ctrl|SPD Switch|A/T|autothrottle"],
+	["apVs", "ver-sub|VS Switch|Vs sel"],
+	["tHdg", "heading-bug-deg"],
+	["tAlt", "target-altitude|alt-knob"],
+	["tSpd", "target-speed-kt"],
+	["tVs", "vertical-speed-fpm|vertical-speed-select"],
+	["range", "range-nm|efis.*range"],
+	["park", "brake-parking|parking"]]
+static var _what: Array = []
+var L := {"nav": 1, "beacon": 1, "strobe": 1, "land": 0, "taxi": 0, "logo": 1}; var battery := 1; var gen := 1; var avionics := 1; var dome := 0.0; var flood := 0.35; var panel := 0.6; var open := {"winL": 0, "winR": 0, "doorL": 0, "doorR": 0}; var reach := 0
+static func role(w: Dictionary, four: bool) -> String:
+	if _what.is_empty():
+		for q in WHAT: _what.append([q[0], RegEx.create_from_string("(?i)" + q[1]), str(q[1]).begins_with("^")])
+	var label := str(w.label); var t := str(w.get("prop", "")) + "|" + label
+	if four and t.to_lower().contains("engine[1]/cutoff"): return "cutL"
+	for q in _what:
+		if (q[2] and (q[1] as RegEx).search(label) != null) or (q[1] as RegEx).search(t) != null: return "" if q[0] == "breaker" else q[0]
+	return ""
+## the value now: the switch in the cockpit shows it. null = it does not follow anything
+func reads(k: String, inp: Dictionary):
+	if L.has(k): return L[k]
+	if open.has(k): return open[k]
+	match k:
+		"park": return inp.brake
+		"cutL": return cutL
+		"cutR": return cutR
+		"mags": return mags
+		"mixture": return mixture
+		"battery": return battery
+		"gen": return gen
+		"avionics": return avionics
+		"dome": return dome
+		"panel": return panel
+		"ap": return 1 if ap.on else 0
+		"apHdg": return 1 if ap.hdg else 0
+		"apNav": return 1 if ap.nav else 0
+		"apVnav": return 1 if ap.vnav else 0
+		"apLoc": return 1 if ap.loc != "" and not ap.app else 0
+		"apApp": return 1 if ap.app else 0
+		"apAlt": return 1 if ap.alt else 0
+		"apSpd": return 1 if ap.spd else 0
+		"tHdg", "tAlt", "tSpd", "tVs": return ap[k]
+	return null
+func power() -> bool: return battery > 0 or (gen > 0 and run > 0.4)
+## a switch was moved. Gives back what to tell the pilot, or null when it is none of ours
+func moved(k: String, v: float, w: Dictionary, P: Dictionary, inp: Dictionary):
+	var b := 1 if v > 0.5 else 0
+	if L.has(k): L[k] = b; return {"nav": "Navigation lights ", "beacon": "Beacon ", "strobe": "Strobe lights ", "land": "Landing lights ", "taxi": "Taxi lights ", "logo": "Tail lights "}[k] + _on(b > 0)
+	if open.has(k): open[k] = 1 - open[k]; return {"winL": "Left window ", "winR": "Right window ", "doorL": "Left door ", "doorR": "Right door "}[k] + ("open" if open[k] else "closed")
+	match k:
+		"dome", "panel":
+			var lo: float = w.get("lo", 0.0); var q := clampf((v - lo) / maxf(1e-3, float(w.get("hi", 1.0)) - lo), 0, 1)
+			if k == "dome": dome = q
+			else: panel = q
+			return ("Cabin light " if k == "dome" else "Panel light ") + "%d%%" % roundi(q * 100)
+		"battery": battery = b; return "Battery " + _on(b > 0) + ("" if b or (gen and run > 0.5) else ": screens and lights go dark")
+		"gen": gen = b; return "Generator " + _on(b > 0)
+		"avionics": avionics = b; return "Avionics " + _on(b > 0)
+		"mixture": mixture = v; return "Mixture cut: the engine stops" if v < 0.12 else "Mixture %d%%" % roundi(v * 100)
+		"mags": mags = clampi(roundi(v), 0, 3); return ["Ignition off: the engine stops", "Ignition right", "Ignition left", "Ignition both"][mags]
+		"cutL", "cutR":
+			if k == "cutL": cutL = b
+			else: cutR = b
+			return (("Left engine " if k == "cutL" else "Right engine ") if P.get("engines", 1) > 1 else "Engine ") + ("fuel cut" if b else "fuel on")
+		"start": cutL = 0; cutR = 0; mags = 3; mixture = maxf(mixture, 0.9); return "Engine start"
+		"park": inp.brake = float(b); return "Parking brake " + _on(b > 0)
+		"range": reach = (reach + 1) % 4; return "Map range %d km" % [8, 15, 30, 60][reach]
+	return null

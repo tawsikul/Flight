@@ -39,6 +39,132 @@ static func place(an: Array, v: Dictionary) -> Transform3D:
 		else: out = out * Transform3D(Basis.IDENTITY, a * y)
 	return out
 
+# ---------------------------------------------------------------- your own body in the seat, hands on the controls (seated() in crew.js)
+const Person := preload("res://src/person.gd")
+const DRESS := {"prop": "ga", "fighter": "jet", "airliner": "cap"}
+const LAP := [10, -6, 8, 10, 14, 20, 10, 17, 24, 12, 20, 28, 14, 23, 32, 16, 0, 0, 0, 0]
+static var grips := {}; var me: Person; var mem := {}
+func _dress(kind: String) -> void:
+	if grips.is_empty(): grips = JSON.parse_string(FileAccess.get_file_as_string("res://data/seats.json"))
+	me = Person.new(); add_child(me); me.setup(DRESS.get(kind, "ga")); me.recorded = false
+	for mi: MeshInstance3D in me.body:
+		var tag := str(mi.name).get_slice("__", 0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if not tag in ["suit", "shoe", "hand"]: mi.visible = false; continue      # you do not see your own head
+		var o := mi.get_surface_override_material(0) as StandardMaterial3D; var s := ShaderMaterial.new(); s.shader = load("res://shaders/pit.gdshader"); s.set_shader_parameter("u_map", o.albedo_texture); s.set_shader_parameter("has_map", o.albedo_texture != null); s.set_shader_parameter("one_side", tag == "suit")
+		s.set_shader_parameter("u_col", Vector4(o.albedo_color.srgb_to_linear().r, o.albedo_color.srgb_to_linear().g, o.albedo_color.srgb_to_linear().b, 1.0)); s.set_shader_parameter("u_rough", o.roughness); mi.set_surface_override_material(0, s); mats.append(s); mi.custom_aabb = AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6)); mi.extra_cull_margin = 16000.0
+	for q in ["u_dome_at", "u_flood_a", "u_flood_b"]:
+		for mi: MeshInstance3D in me.body:
+			var s := mi.get_surface_override_material(0) as ShaderMaterial
+			if s != null: s.set_shader_parameter(q, (mats[0] as ShaderMaterial).get_shader_parameter(q))
+func _part(n: String) -> Transform3D:
+	for p in parts:
+		if p.name == n: return (p.g as Node3D).transform
+	return Transform3D.IDENTITY
+static func _v(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
+static func _a(v: Vector3) -> Array: return [v.x, v.y, v.z]
+## seat: which chair; flies: hands on the controls; look: turned and tilted head; pedal: how hard the brakes are pressed
+func sit(kind: String, seat: int, at: Vector3, flies: bool, look: Vector2, pedal: float, dt: float) -> void:
+	if me == null: _dress(kind)
+	if not me.ok: return
+	var all: Array = grips.HOLDS.get(id, grips.HOLDS.c172); var H = all[seat] if seat < all.size() else null; var B: Dictionary = H if H != null else grips.REST; var S := {"lean": B.get("lean", 0.1), "short": B.get("short", 0.0), "feet": {}, "hands": {}}
+	if B.has("elbow"): S["elbow"] = B.elbow
+	for f in ["L", "R"]:
+		var t: Array = B.feet[f]; var p := _v(t)
+		if H != null: p = (_part(t[4]) * p if t.size() > 4 and t[4] != null else p) - at
+		S.feet[f] = [p.x, p.y + 0.022 * pedal, p.z - 0.012 * pedal, float(t[3]) - 0.30 * pedal]
+		var on: bool = H != null and flies; var h: Dictionary = (H if on else grips.REST).hands[f]; var q := {"c": h.get("c", 1.05)}; var fd := _v(h.f); var n := _v(h.n)
+		if on: var T := _part(h.on) if h.get("on") != null else Transform3D.IDENTITY; q["w"] = T * _v(h.w) - at; fd = T.basis * fd; n = T.basis * n; q["g"] = h.g
+		else: fd = fd.normalized(); n = n.normalized(); q["w"] = _v(h.p) - fd * 0.092 - n * 0.022; q["g"] = LAP
+		var m: Dictionary = mem.get(f, {}); var key := "hold%d" % seat if on else "lap"      # a hand moves from one place to the next, it does not jump
+		if m.is_empty(): m = {"key": key, "t": 9.0, "from": null, "last": null}; mem[f] = m
+		if m.key != key: m.key = key; m.t = 0.0; m.from = m.last
+		m.t += dt; var w: Vector3 = q.w; var g: Array = q.g
+		if m.from != null and m.t < 0.7:
+			var x: float = m.t / 0.7; var k := x * x * (3 - 2 * x); w = (m.from[0] as Vector3).lerp(w, k) + Vector3(0, sin(PI * k) * 0.05, 0); fd = (m.from[1] as Vector3).lerp(fd, k); n = (m.from[2] as Vector3).lerp(n, k); var g2: Array = []
+			for j in 20: g2.append(lerpf(m.from[3][j], g[j], minf(1, k * 1.4)))
+			g = g2
+		m.last = [w, fd, n, g]; S.hands[f] = {"w": _a(w), "f": _a(fd), "n": _a(n), "g": g, "c": q.c}
+	me.pose({"mode": "sit", "speed": 0.0, "seat": S, "bend": [0.0, 0.0, 0.0], "tuck": 0.2 * smoothstep(0.25, 1.0, -look.y), "look": [clampf(-look.x * 0.3, -0.25, 0.25), 0.0]}, dt); me.position = at - me.sit_eye
+
+# ---------------------------------------------------------------- fingers on switches and levers
+const LEVERS := {"thr": 0.0, "spoil": 0.0, "flaps": 0.0, "brake": 0.0, "trim": -1.0, "gear": 0.0}      # what a lever drives, and its lowest value
+const PANES := {"c172": [["Open/Close Left Window", [-0.31, -0.13, 0.06], 0.2], ["Open/Close Right Window", [0.73, -0.13, 0.06], 0.2]]}
+var levers := {}; var eyes := Transform3D.IDENTITY; var press: Array = []
+func _fingers(Sys) -> void:
+	for q in PANES.get(file, []): sw.append({"label": q[0], "c": q[1], "r": q[2], "k": "m", "prop": "", "now": 0.0, "to": 0.0, "mv": [], "pane": true})
+	for w in sw: w["role"] = Sys.role(w, file == "a388"); w["at"] = Vector3(w.c[0], w.c[1], w.c[2]); w["n"] = 0
+	for id2 in LEVERS:      # each lever's grip: the point that travels furthest from its hinge
+		var best := 0.004
+		for p in parts:
+			var ri := -1
+			for i in p.an.size():
+				if p.an[i].ch == id2: ri = i; break
+			if ri < 0: continue
+			var r: Dictionary = p.an[ri]; var far := Vector3.ZERO; var fd := -1.0; var mid := Vector3.ZERO; var n := 0; var c := Vector3(r.c[0], r.c[1], r.c[2]); var ax := Vector3(r.a[0], r.a[1], r.a[2])
+			for mi in (p.g as Node3D).get_children():
+				if not mi is MeshInstance3D: continue
+				var V: PackedVector3Array = (mi as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+				for j in range(0, V.size(), 3):
+					mid += V[j]; n += 1; var d := (V[j] - c).cross(ax).length() if r.k == "r" else 0.0
+					if d > fd: fd = d; far = V[j]
+			if n == 0: continue
+			var grip := far if r.k == "r" else mid / n; var v0 := {id2: LEVERS[id2]}; var v1 := {id2: 1.0}; var L := (place(p.an, v0) * grip).distance_to(place(p.an, v1) * grip)
+			if L > best: best = L; levers[id2] = {"p": p, "grip": grip}
+## where a point of the cockpit is on the glass, and how deep. vp: the size of the picture, fov: up and down
+func _spot(p: Vector3, vp: Vector2, fov: float) -> Vector3:
+	var q := eyes.affine_inverse() * p; var k := vp.y / (2 * tan(deg_to_rad(fov) / 2)); return Vector3(vp.x / 2 + q.x / maxf(-q.z, 1e-4) * k, vp.y / 2 - q.y / maxf(-q.z, 1e-4) * k, -q.z)
+func _near(L: Dictionary, id2: String, at: Vector2, vp: Vector2, fov: float) -> Vector2:      # how far the finger is from the lever's path, and where on it (0..1)
+	var b := Vector2(1e9, 0)
+	for i in 25:
+		var v := val.duplicate(); v[id2] = lerpf(LEVERS[id2], 1.0, i / 24.0); var s := _spot(place(L.p.an, v) * L.grip, vp, fov)
+		if s.z > 0.03:
+			var d := Vector2(s.x, s.y).distance_to(at)
+			if d < b.x: b = Vector2(d, i / 24.0)
+	return b
+func lever_at(at: Vector2, vp: Vector2, fov: float) -> String:
+	var best := ""; var bd := maxf(40.0, vp.y * 0.055)
+	for id2 in levers:
+		var L: Dictionary = levers[id2]; var s := _spot(place(L.p.an, val) * L.grip, vp, fov)
+		if s.z > 0.03 and Vector2(s.x, s.y).distance_to(at) < bd: bd = Vector2(s.x, s.y).distance_to(at); best = id2
+	return best
+func along(id2: String, at: Vector2, vp: Vector2, fov: float) -> float: return _near(levers[id2], id2, at, vp, fov).y
+func switch_at(at: Vector2, vp: Vector2, fov: float):
+	var k := vp.y / (2 * tan(deg_to_rad(fov) / 2)); var d := (eyes.basis * Vector3((at.x - vp.x / 2) / k, -(at.y - vp.y / 2) / k, -1)).normalized(); var best = null; var bs := 1.35
+	for w in sw:
+		var p: Vector3 = w.at - eyes.origin; var t := p.dot(d)
+		if t < 0.08: continue
+		var sc: float = sqrt(maxf(0, p.length_squared() - t * t)) / (float(w.r) + t * 0.013) + t * 0.12 + (0.3 if w.has("pane") else 0.0)
+		if sc < bs: bs = sc; best = w
+	return best
+## a tap flips, steps or presses; dragging (turn: steps) turns a knob. Gives back [new value, which way]
+func flip(w: Dictionary, turn := 0) -> Array:
+	var v: float = w.to; var dir := 1.0; var list: Array = w.v if w.get("v") is Array else [0, 1]
+	match str(w.k):
+		"t": v = 0.0 if v > 0.5 else 1.0
+		"c": w.n = int(w.n) + 1; v = float(list[int(w.n) % list.size()])
+		"a":
+			var lo: float = w.lo; var hi: float = w.hi; var step: float = w.step; dir = float(turn) if turn != 0 else 1.0; v += maxf(step, (hi - lo) / 60) * turn if turn != 0 else (step if hi - lo <= 6 and step >= 0.5 else (hi - lo) / 5)
+			if v > hi + 1e-6: v = hi if turn != 0 and not w.get("wrap", 0) else lo
+			if v < lo - 1e-6: v = hi if w.get("wrap", 0) else lo
+		_: press.append([w, 0.22]); w.to = 1.0; return [1.0, dir]
+	w.to = v
+	for q in sw:
+		if not is_same(q, w) and w.role != "" and q.role == w.role and q.k == w.k and q.k != "m": q.to = v
+	return [v, dir]
+static func says(w: Dictionary) -> String:
+	var t := str(w.label)
+	if w.k == "t": return t + (": on" if w.to > 0.5 else ": off")
+	if w.k == "a": return t + ": " + (str(roundi(w.to)) if w.hi - w.lo > 6 else "%d%%" % roundi((w.to - w.lo) / maxf(1e-3, w.hi - w.lo) * 100))
+	return t
+## put the switches where the systems are
+func agree(sys, inp: Dictionary) -> void:
+	for w in sw:
+		if w.role == "" or w.k == "m": continue
+		var v = sys.reads(w.role, inp)
+		if v == null: continue
+		if w.k == "t": w.to = 1.0 if v > 0.5 else 0.0
+		elif w.role in ["mags", "mixture", "cutL", "cutR"]: w.to = float(v)
+		elif w.role in ["dome", "panel"] and w.k == "a": w.to = lerpf(w.lo, w.hi, v)
 func _exit_tree() -> void: Screens.quit()
 func setup(plane: String) -> void:
 	id = plane; file = INSIDE.get(plane, plane)
@@ -102,7 +228,7 @@ func _throw(w: Dictionary) -> void:
 		var v := val.duplicate(); v["v"] = w.now; var t := place(movers[i].an, v); var o: int = (i + 1) * 16; var b := t.basis
 		for q in [[0, b.x], [4, b.y], [8, b.z], [12, t.origin]]: tab[o + q[0]] = q[1].x; tab[o + q[0] + 1] = q[1].y; tab[o + q[0] + 2] = q[1].z
 ## how the eyes sit: turned and shifted, in the cockpit's own axes
-func look(eyes: Transform3D) -> void: Air.put("g_pit", Projection(eyes.affine_inverse()))
+func look(e: Transform3D) -> void: eyes = e; Air.put("g_pit", Projection(e.affine_inverse()))
 ## v: live figures by channel name
 func sync(v: Dictionary, dt: float) -> void:
 	val.merge(v, true); var air: float = val.get("winL", 0.0) + val.get("winR", 0.0) * 3 + val.get("doorL", 0.0) * 7 + val.get("doorR", 0.0) * 11; var moved := absf(air - float(val.get("_air", -1))) > 1e-4; val["_air"] = air
@@ -110,6 +236,10 @@ func sync(v: Dictionary, dt: float) -> void:
 		var k := ""
 		for r in p.an: k += str(roundi(float(val.get(r.ch, 0.0)) * (20 if r.ch in ["hdg", "roll", "pitch"] else 400))) + ","
 		if k != p.key: p.key = k; (p.g as Node3D).transform = place(p.an, val)
+	for q in press:
+		q[1] -= dt
+		if q[1] <= 0: q[0].to = 0.0
+	press = press.filter(func(q) -> bool: return q[1] > 0)
 	var ch := false; var e := 1 - exp(-dt * 22)
 	for w in sw:
 		if w.now == w.to and not (moved and w.mv.any(func(i) -> bool: return movers[i].an.any(func(r) -> bool: return r.ch.begins_with("win") or r.ch.begins_with("door")))): continue

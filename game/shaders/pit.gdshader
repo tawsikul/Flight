@@ -6,7 +6,7 @@ render_mode cull_disabled, fog_disabled, ambient_light_disabled;
 global uniform mat4 g_pit;           // cockpit -> eyes
 uniform sampler2D u_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_hide : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D t_hide_n : filter_linear_mipmap, repeat_enable;      // a scan of real leather
-uniform bool has_map = false; uniform bool letters = false; uniform bool glow = false;
+uniform bool has_map = false; uniform bool letters = false; uniform bool glow = false; uniform bool one_side = false;      // one_side: clothes, seen only from outside
 uniform vec4 u_col = vec4(1.0); uniform float u_rough = 0.6; uniform float u_metal = 0.0;
 uniform bool has_sw = false; uniform sampler2D t_sw : filter_nearest;      // where every small switch is now: four columns a row
 uniform float u_fill = 1.1;          // light from all sides, so the shade is never black
@@ -26,6 +26,7 @@ void vertex() {
 }
 vec3 lamp(vec3 at, vec3 c, float reach, vec3 p, vec3 n) { vec3 d = at - p; float r2 = dot(d, d), r = sqrt(r2); float f = clamp(1.0 - pow(r / reach, 4.0), 0.0, 1.0); return c * f * f / max(r2, 0.01) * max(dot(n, d / max(r, 0.001)), 0.0); }
 void fragment() {
+	if (one_side && !FRONT_FACING) discard;
 	vec3 c = u_col.rgb * COLOR.rgb; float al = u_col.a; float ro = u_rough; vec3 ink = vec3(0.0);
 	if (has_map) {
 		vec4 t = texture(u_map, UV);
