@@ -14,6 +14,7 @@ const WEATHER := {
 	"fog": {"name": "Fog", "note": "You see about 600 m. Clear above it", "cover": 0.0, "light": 0.8, "puffs": 0.3, "see": 620.0, "low": 70.0, "wet": 0.15, "wind": [1.0, 0.1, 0.0]},
 	"snow": {"name": "Snow", "note": "Snowfall, white land, slippery runway", "cover": 1.0, "light": 0.42, "puffs": 0.0, "see": 3200.0, "low": 2400.0, "snow": 1.0, "wind": [5.0, 1.2, 35.0]}}
 const DECK := 1750.0; const THICK := 170.0
+const DROPS := 9000; var drops: MultiMeshInstance3D; var drop_mat: ShaderMaterial; var deck: MeshInstance3D; var deck_mat: ShaderMaterial; var drop_off := Vector3.ZERO; var last_cam := Vector3.ZERO; var had_cam := false; var drop_n := 5000; var fov := 62.0; var inside := false
 var id := "fair"; var W: Dictionary = WEATHER.fair; var murk := 0.0; var wet_now := 0.0; var snow_now := 0.0; var fall_now := 0.0; var clock := 0.0; var flash := 0.0; var next_bolt := 6.0
 var hill := 0.0; var heat := 0.0; var air_at := Vector2(1e9, 0); var rough := 0.0; var sun_up := 0.4; var night := 0.0
 var cell := {"on": false, "x": 0.0, "z": 0.0, "R": 850.0, "A": 0.0, "key": ""}
@@ -30,6 +31,22 @@ func _ready() -> void:
 		m.albedo_color = Color(0.82, 0.86, 0.92, 0.32) if kind == 0 else Color(1, 1, 1, 0.85); m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y if kind == 0 else BaseMaterial3D.BILLBOARD_ENABLED; m.cull_mode = BaseMaterial3D.CULL_DISABLED; q.material = m; p.mesh = q; p.top_level = true; add_child(p)
 		if kind == 0: rain = p
 		else: snow = p
+	# what falls, as in the browser game: one box of drops round the camera (shaders/drops.gdshader)
+	var r := Rng.new(91); var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; var am := ArrayMesh.new(); var ar := []; ar.resize(Mesh.ARRAY_MAX)
+	ar[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-1, 0, 0), Vector3(1, 0, 0), Vector3(1, 1, 0), Vector3(-1, 1, 0)]); ar[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3]); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ar)
+	mm.mesh = am; mm.instance_count = DROPS; mm.visible_instance_count = 0
+	for i in DROPS: mm.set_instance_transform(i, Transform3D.IDENTITY); mm.set_instance_custom_data(i, Color(r.next(), r.next(), r.next(), r.next()))
+	drop_mat = ShaderMaterial.new(); drop_mat.shader = load("res://shaders/drops.gdshader"); drop_mat.render_priority = 6
+	drops = MultiMeshInstance3D.new(); drops.multimesh = mm; drops.material_override = drop_mat; drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; drops.custom_aabb = AABB(Vector3(-30, -30, -30), Vector3(60, 60, 60)); drops.top_level = true; drops.visible = false; add_child(drops)
+	# the grey layer: a wide ring of sky at 1750 m that follows you (shaders/deck.gdshader)
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var SEG := 64; var RINGS := 24
+	for i in RINGS:
+		var r0 := 90000.0 * pow(float(i) / RINGS, 2.6); var r1 := 90000.0 * pow(float(i + 1) / RINGS, 2.6)
+		for j in SEG:
+			var a0 := TAU * j / SEG; var a1 := TAU * (j + 1) / SEG; var p00 := Vector3(cos(a0) * r0, 0, sin(a0) * r0); var p01 := Vector3(cos(a1) * r0, 0, sin(a1) * r0); var p10 := Vector3(cos(a0) * r1, 0, sin(a0) * r1); var p11 := Vector3(cos(a1) * r1, 0, sin(a1) * r1)
+			for v in [p00, p10, p11, p00, p11, p01]: st.add_vertex(v)
+	deck_mat = ShaderMaterial.new(); deck_mat.shader = load("res://shaders/deck.gdshader"); deck_mat.set_shader_parameter("u_detail", load("res://tex/detail.webp")); deck_mat.render_priority = -3
+	deck = MeshInstance3D.new(); deck.mesh = st.commit(); deck.material_override = deck_mat; deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; deck.custom_aabb = AABB(Vector3(-95000, -10, -95000), Vector3(190000, 20, 190000)); deck.top_level = true; deck.visible = false; add_child(deck)
 
 # ---------- the real weather at a place on Earth, right now (livewx.js) ----------
 var live := {"name": "Live", "note": "The real weather there right now", "puffs": 1.0, "wind": [3.0, 0.5, 30.0]}
@@ -115,7 +132,17 @@ func update(dt: float, cam: Vector3, me: PackedFloat64Array) -> void:
 	World.wet = wet_now > 0.35; World.grip = 0.42 if snow_now > 0.4 else (0.62 if World.wet else 1.0)
 	murk += ((3.0 / W.see if W.has("see") else 0.0) - murk) * k
 	var snowing := snow_now > 0.4 and not W.has("rain"); var wd := wind(PackedFloat64Array([cam.x, cam.y, cam.z]), clock)
-	rain.emitting = fall_now > 0.05 and not snowing; snow.emitting = fall_now > 0.05 and snowing
+	rain.emitting = false; snow.emitting = false
+	# drops: fall and wind, seen from a moving camera (the box wraps round you, so the same few thousand drops are always near)
+	var fall := 1.3 if snowing else 8.5; var cv := cam - last_cam; last_cam = cam; var jump := cv.length() > 40.0 or not had_cam or dt <= 0.0; had_cam = true; var vel := Vector3.ZERO if jump else cv / maxf(dt, 0.001)
+	var D := Vector3(wd[0] * dt, -fall * dt, wd[2] * dt)
+	for i in 3: drop_off[i] = fposmod(drop_off[i] + (D[i] - (0.0 if jump else cv[i])) / 22.0, 1.0)
+	var run := Vector3(wd[0] - vel.x, -fall - vel.y, wd[2] - vel.z) * (0.006 if snowing else 0.02)
+	if run.length() > 2.2: run = run.normalized() * 2.2
+	drop_mat.set_shader_parameter("u_off", drop_off); drop_mat.set_shader_parameter("u_run", run); drop_mat.set_shader_parameter("u_kind", 1.0 if snowing else 0.0); drop_mat.set_shader_parameter("u_amt", minf(1.0, fall_now * 1.6) * (1.0 - 0.6 * _smooth(110, 330, vel.length())))
+	drop_mat.set_shader_parameter("u_pix", 1.7 * tan(deg_to_rad(fov) / 2.0) / maxf(float(get_viewport().size.y) * get_viewport().scaling_3d_scale, 300.0)); drop_mat.set_shader_parameter("u_in", 1.6 if inside else 0.3)
+	drops.visible = fall_now > 0.02; drops.global_position = cam; drops.multimesh.visible_instance_count = roundi(drop_n * clampf(0.25 + fall_now * 0.75, 0, 1))
+	var cover: float = W.get("cover", 0.0); deck.visible = cover > 0.0; deck.global_position = Vector3(cam.x, 1750.0, cam.z); deck_mat.set_shader_parameter("u_cov", (1.25 if cover >= 1.0 else 0.62) if cover > 0.0 else 0.0); deck_mat.set_shader_parameter("u_low", 1.0 if W.get("bolt", false) else 0.0)
 	rain.global_position = cam + Vector3(0, 14, 0); snow.global_position = cam + Vector3(0, 6, 0)
 	rain.direction = Vector3(wd[0] / 28.0, -1, wd[2] / 28.0).normalized(); snow.direction = Vector3(wd[0] / 2.0, -1, wd[2] / 2.0).normalized()
 	flash = maxf(0.0, flash - dt * 4.5)

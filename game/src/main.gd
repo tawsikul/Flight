@@ -272,7 +272,7 @@ func _process(dt: float) -> void:
 		if net_log <= 0:
 			for id in net.peers: print("friend ", id, " ", net.peers[id].plane, " '", net.peers[id].n, "' at ", friends.others[id].model.position.snapped(Vector3.ONE * 0.1), " delay ", snappedf(net.tracks[id].delay(Net.now()), 1))
 			print("net: up ", net.up, " friends ", net.friends.size(), " planes ", net.peers.size(), " me at ", Vector3(s.p[0], s.p[1], s.p[2]).snapped(Vector3.ONE * 0.1)); get_tree().quit()
-	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.is_night() else 0.0; weather.update(dt, cam.global_position, s.p)
+	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.is_night() else 0.0; weather.fov = cam.fov; weather.inside = view == "pilot"; weather.drop_n = 9000 if gfx == "high" else (5000 if gfx == "medium" else 2400); weather.update(dt, cam.global_position, s.p)
 	world.set_weather(weather.W.get("cover", 0.0), weather.W.get("light", 1.0), weather.murk, weather.wet_now, weather.snow_now, weather.flash, weather.W.get("low", 2400.0)); clouds.puffs = weather.W.get("puffs", 1.0); Air.put("g_cloud_p", Vector4(Clouds.WR / 2, Clouds.WR / 2, 1.0 / Clouds.WR, 0.0 if weather.W.get("cover", 0.0) > 0.9 else (0.36 if weather.id == "cloudy" else 0.72)))
 	# a wing tip ripping through the water: spray there, the rush of it, and a word about it
 	if "wetshow" in OS.get_cmdline_user_args(): s.wet = 1; s.wet_v = 70.0; s.wet_at = PackedFloat64Array([s.p[0] - 9, s.p[1] - 1.0, s.p[2] - 6]); s.v[2] = -0.001      # for a test picture
