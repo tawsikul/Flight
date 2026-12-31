@@ -12,6 +12,7 @@ const LOOK := {      # sky top, sky at the horizon, sunlight colour and strength
 	"sunset": [Color(0.42, 0.55, 0.74), Color(0.80, 0.76, 0.70), Color(1.0, 0.80, 0.62), 0.78, 1.0, 1.0, Color(0.78, 0.74, 0.72), 0.15],
 	"dusk": [Color(0.30, 0.30, 0.48), Color(0.72, 0.56, 0.62), Color(0.80, 0.60, 0.70), 0.14, 0.70, 1.0, Color(0.45, 0.38, 0.48), 0.75],
 	"night": [Color(0.015, 0.03, 0.09), Color(0.05, 0.08, 0.16), Color(0.55, 0.66, 1.0), 0.30, 0.40, 1.15, Color(0.04, 0.06, 0.11), 1.0]}
+var sunh_task := -1; var sunh_dir := Vector3.ZERO; var sunh_want := Vector3.ZERO; var sunh_out := PackedFloat32Array(); var sunh_tex: ImageTexture; var island_on := true
 var refl_vp: SubViewport; var refl_cam: Camera3D; var refl_env: Environment; var refl_t := 0; var refl_was := false; var refl_fresh := true; var refl_p := Vector3.ZERO; var refl_q := Quaternion(); var refl_fov := 0.0; var shore := 1e9; var sea_seen := true; var refl_k := 1.0
 var sea: MeshInstance3D; var sea_mat: ShaderMaterial; var hgt_soft: ImageTexture; var air: Air; var sky_mat: ShaderMaterial; var lit := {}; var fog_low := 2400.0; var dark_k := 0.0; var ground_mats: Array = []; var wx := {"cover": 0.0, "light": 1.0, "murk": 0.0, "flash": 0.0}
 var time_id := "morning"; var lamps: Lamps
@@ -87,7 +88,12 @@ func set_time(id: String) -> void:
 	if lamps: lamps.set_dark(dark_k)
 	# the sky, the haze and the light on land, sea, trees and clouds: the browser game's own sums (air.gd)
 	var T: Dictionary = Air.daylight(sun0.el, sun0.az) if live else Air.TIMES[id]
-	var lit_n: int = lit.get("n", 0) + 1; lit = air.apply(T, wx.cover * (1.0 if wx.cover >= 1.0 else 0.86), light, wx.murk > 0.002, wx.flash); Air.put("g_fog", Vector4(wx.murk if wx.murk > 2e-6 else 0.0, fog_low, 0, 0)); lit["n"] = lit_n; sky_mat.set_shader_parameter("tick", randf())
+	var lit_n: int = lit.get("n", 0) + 1; lit = air.apply(T, wx.cover * (1.0 if wx.cover >= 1.0 else 0.86), light, wx.murk > 0.002, wx.flash); Air.put("g_fog", Vector4(wx.murk if wx.murk > 2e-6 else 0.0, fog_low, 0, 0)); lit["n"] = lit_n; env.fog_sky_affect = 0.0      # the sky's own shader lays the fog over it
+	if mobile:      # what keeps the engine's own light (planes, buildings, people) follows the same sums under cloud and in fog
+		var cv: float = wx.cover * (1.0 if wx.cover >= 1.0 else 0.86); var ak: Vector3 = lit.amb_k; var ac: Color = k[8]
+		sun.light_energy = k[3] * lit.open * (pow(light, -0.5) if cv > 0 else 1.0); var al: float = Vector3(ak.x, ak.y, ak.z).dot(Vector3(0.2126, 0.7152, 0.0722)) * lerpf(1.0, 1.18, cv); var an: float = ac.get_luminance(); env.ambient_light_color = ac.lerp(Color(an, an, an * 1.03), cv) * al; env.ambient_light_energy = k[4] + 2.5 * wx.flash
+		if wx.murk > 2e-6: var fc: Vector3 = lit.fog_c * lit.ex; env.fog_light_color = Color(fc.x, fc.y, fc.z)
+	_sunline_want(lit.dir, island_on and lit.sun_i > 0.01); sky_mat.set_shader_parameter("tick", randf())
 	_tune()
 
 static var star_tex: ImageTexture
@@ -161,6 +167,34 @@ func _sea() -> void:
 	var pm := PlaneMesh.new(); pm.size = Vector2(400000, 400000); pm.subdivide_width = 8; pm.subdivide_depth = 8
 	sea = MeshInstance3D.new(); sea.mesh = pm; sea.material_override = sea_mat; sea.position.y = 0.0; sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(sea)
 
+## Mountain shadows (sunline() in gfx.js): walk away from the sun row by row, carrying the shadow line down as it goes. The result is a map of
+## "how high must you be here to see the sun", which the shaders read (cloud_shade). Worked out on a helper thread: it is half a million sums.
+func _sunline(d: Vector3) -> void:
+	var N: int = World.N; var V1 := N + 1; var H := World.heights; var out := PackedFloat32Array(); out.resize(V1 * V1)
+	var X := absf(d.x) > absf(d.z); var a := d.x if X else d.z; var b := d.z if X else d.x; var sl := b / maxf(absf(a), 1e-6); var run := World.SIZE / N * sqrt(1.0 + sl * sl); var drop := run * maxf(d.y, 0.02) / maxf(Vector2(d.x, d.z).length(), 1e-6)
+	var r := V1 - 1 if a > 0 else 0; var dr := -1 if a > 0 else 1; var pv := PackedFloat32Array(); pv.resize(V1); pv.fill(-500.0); var nx := PackedFloat32Array(); nx.resize(V1)
+	for k in V1:
+		for c in V1:
+			var q := clampf(c + sl, 0.0, V1 - 1.001); var i := int(q); var f := q - i; var s := (pv[i] * (1.0 - f) + pv[i + 1] * f - drop) if k > 0 else -500.0; var o := (c * V1 + r) if X else (r * V1 + c)
+			out[o] = maxf(-500.0, s); nx[c] = maxf(s, H[o])
+		var sw := pv; pv = nx; nx = sw; r += dr
+	sunh_out = out
+func _sunline_want(d: Vector3, on: bool) -> void:
+	if not on: sunh_want = Vector3.ZERO; Air.put("g_sun_hp", Vector4(0, 0, 0, 0)); return
+	sunh_want = d
+func _sunline_poll() -> void:
+	if sunh_task >= 0:
+		if not WorkerThreadPool.is_task_completed(sunh_task): return
+		WorkerThreadPool.wait_for_task_completion(sunh_task); sunh_task = -1; var V1: int = World.N + 1
+		var im := Image.create_from_data(V1, V1, false, Image.FORMAT_RF, sunh_out.to_byte_array()); im.convert(Image.FORMAT_RH); sunh_out = PackedFloat32Array()
+		if sunh_tex == null: sunh_tex = ImageTexture.create_from_image(im); Air.put("g_sun_h", sunh_tex)
+		else: sunh_tex.update(im)
+		if sunh_want != Vector3.ZERO and island_on: Air.put("g_sun_hp", Vector4(World.SIZE, 0, 0, 0))
+	if sunh_want != Vector3.ZERO and sunh_want.distance_to(sunh_dir) > 0.004:
+		sunh_dir = sunh_want; var d := sunh_dir; sunh_task = WorkerThreadPool.add_task(func() -> void: _sunline(d))
+func _exit_tree() -> void:
+	if sunh_task >= 0: WorkerThreadPool.wait_for_task_completion(sunh_task); sunh_task = -1
+
 ## The land, the planes and the sky mirrored in the sea (mirror() in terrain.js): a second, small picture taken from under the water looking up,
 ## which the sea's shader lays on the waves. Only when you are low and there is sea in front of you, and only every second frame.
 func _mirror_make(aspect: float) -> void:
@@ -168,6 +202,7 @@ func _mirror_make(aspect: float) -> void:
 	add_child(refl_vp); refl_cam = Camera3D.new(); refl_cam.cull_mask = 0xFFFFF & ~(1 << 19); refl_vp.add_child(refl_cam); refl_cam.current = true; sea.layers = 1 << 19
 	sea_mat.set_shader_parameter("u_refl", refl_vp.get_texture())
 func mirror(cam: Camera3D, allow: bool) -> void:
+	_sunline_poll()
 	var p := cam.global_position; var on := allow and sea.is_visible_in_tree() and p.y < 700.0 and p.y > 0.5
 	if not on:
 		if refl_was: sea_mat.set_shader_parameter("u_refl_k", 0.0)
@@ -216,6 +251,8 @@ func _strip(a: Dictionary, al0: float, ac0: float, l: float, w: float, mat: Mate
 
 ## the island and everything on it: away while you fly over the real Earth
 func show_island(v: bool) -> void:
+	island_on = v; _sunline_want(lit.get("dir", Vector3.UP), v and lit.get("sun_i", 0.0) > 0.01)
+	if v and sunh_tex != null and sunh_task < 0: Air.put("g_sun_hp", Vector4(World.SIZE, 0, 0, 0))
 	for c in get_children():
 		if c is Node3D and not (c is DirectionalLight3D): (c as Node3D).visible = v
 func tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial: return _tar(tint, slabs, map)

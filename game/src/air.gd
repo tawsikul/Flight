@@ -13,7 +13,7 @@ const NAMES := {"g_sky": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_cloud": R
 	"g_sun_dir": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_e": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_col": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_fog_c": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_amb_up": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_amb_dn": RenderingServer.GLOBAL_VAR_TYPE_VEC3,
 	"g_haze": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_fog": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_cloud_p": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_cam": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_sun_hp": RenderingServer.GLOBAL_VAR_TYPE_VEC4}
 static var ready := false; static var blank: ImageTexture
-var data: PackedByteArray; var els: Array = []; var raws := {}; var tex: ImageTexture; var key := ""; var now := {}; var sky_avg := Vector3.ZERO; var sky_top := Vector3.ZERO
+var data: PackedByteArray; var els: Array = []; var raws := {}; var tex: ImageTexture; var key := ""; var now := {}; var sky_avg := Vector3.ZERO; var sky_top := Vector3.ZERO; var clear_avg := Vector3.ZERO; var clear_top := Vector3.ZERO
 
 ## the shared values must exist before any shader that names them is loaded
 static func declare() -> void:
@@ -77,6 +77,8 @@ static func sun_light(dir: Vector3, dust: float) -> Vector3:
 		r += exp(-h / 8000.0); m += exp(-h / 1200.0); z += maxf(0.0, 1.0 - absf(h - 25000.0) / 15000.0)
 	if not ok: r = 1e7; m = 1e7; z = 1e7; s = 1.0
 	return Vector3(exp(-(BR[0] * r * s + dust * 1.1 * m * s + BO[0] * z * s)), exp(-(BR[1] * r * s + dust * 1.1 * m * s + BO[1] * z * s)), exp(-(BR[2] * r * s + dust * 1.1 * m * s + BO[2] * z * s)))
+static func _fill(c: Vector3, fill: float) -> Vector3:
+	var l := c.dot(Vector3(0.2126, 0.7152, 0.0722)); return Vector3(l, l, l).lerp(c, 0.4) * Vector3(1.03, 1.0, 0.98) * fill
 ## the numbers for a sun height that is not one of the fixed times (daylight() in gfx.js)
 static func daylight(el: float, az: float) -> Dictionary:
 	if el < -7: var n: Dictionary = TIMES.night.duplicate(); n.az = fposmod(az + 150.0, 360.0); return n
@@ -92,7 +94,7 @@ func apply(T: Dictionary, cover: float, light: float, fog: bool, flash := 0.0) -
 	var low := clampf((T.el + 1.5) / 4.0, 0, 1); var open := pow(1.0 - cover, 1.6) * (0.5 if fog else 1.0); var k := "%.3f %.3f %.3f %s" % [T.el, cover, light, moon]
 	var ex: float = T.exp * (pow(light, -0.5) if cover > 0 else 1.0)
 	if k != key:
-		key = k; var raw := _clear(T.el, moon); var pic := _compose(raw, 0.0, Vector3.ZERO, M, cover <= 0.0)
+		key = k; var raw := _clear(T.el, moon); var pic := _compose(raw, 0.0, Vector3.ZERO, M, cover <= 0.0); clear_avg = sky_avg; clear_top = sky_top
 		var dn := (s * 5.2 * low * maxf(0.0, d.y) + sky_avg * PI) * light * Vector3(0.97, 1.0, 1.05) / PI
 		if cover > 0.0: pic = _compose(raw, cover, dn, M, true)
 		var im := Image.create_from_data(W, HH * 2, false, Image.FORMAT_RGBAF, pic.to_byte_array()); im.convert(Image.FORMAT_RGBAH)
@@ -103,4 +105,7 @@ func apply(T: Dictionary, cover: float, light: float, fog: bool, flash := 0.0) -
 	put("g_sky_turn", a / TAU); put("g_ex", ex); put("g_sun_dir", d); put("g_sun_e", s * (sun_i if sun_i > 0.01 else 0.0) * ex); put("g_sun_col", s * ex); put("g_sun_k", open); put("g_night", 1.0 if moon else clampf((-2.0 - T.el) / 6.0, 0, 1))
 	put("g_haze", Vector4(T.haze, 1500.0, 0.22 if T.el < 2 else (0.03 if T.el < 10 else 0.0), 0)); put("g_fill", 1.25 if cover > 0.5 else T.get("fill", 2.1)); put("g_mist", 0.0 if cover > 0.5 else T.mist)
 	var fog_c := dn2 * (1.0 if fog else 0.95); put("g_fog_c", fog_c * ex); var up := sky_avg * PI + Vector3.ONE * flash * 2.0; put("g_amb_up", up * ex); var dnc := Vector3(0.13, 0.15, 0.085) * (sky_top * 1.6 + s * kk) * PI; put("g_amb_dn", dnc * ex)
-	return {"dir": d, "sun": s, "sun_i": sun_i, "ex": ex, "open": open, "low": low, "fog_c": fog_c, "up": up, "dn": dnc, "avg": sky_avg, "top": sky_top, "moon": moon, "fill": 1.25 if cover > 0.5 else T.get("fill", 2.1)}
+	# how much less (and how much greyer) the soft light is under this weather than under a clear sky: for materials that keep the engine's own light
+	var fill_now: float = 1.25 if cover > 0.5 else T.get("fill", 2.1); var mid_now: Vector3 = dnc.lerp(sky_avg * PI, 0.75) * ex; var k0 := 5.2 * low * maxf(0.0, d.y) / 3.14; var mid_clear: Vector3 = (Vector3(0.13, 0.15, 0.085) * (clear_top * 1.6 + s * k0) * PI).lerp(clear_avg * PI, 0.75) * T.exp
+	var amb_k: Vector3 = _fill(mid_now, fill_now) / _fill(mid_clear, T.get("fill", 2.1)).max(Vector3.ONE * 1e-6)
+	return {"amb_k": amb_k, "dir": d, "sun": s, "sun_i": sun_i, "ex": ex, "open": open, "low": low, "fog_c": fog_c, "up": up, "dn": dnc, "avg": sky_avg, "top": sky_top, "moon": moon, "fill": 1.25 if cover > 0.5 else T.get("fill", 2.1)}
