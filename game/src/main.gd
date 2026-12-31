@@ -92,11 +92,14 @@ func _ready() -> void:
 	get_tree().create_timer(3.0).timeout.connect(func() -> void:
 		var b := ConfigFile.new(); b.load("user://boot.cfg"); b.set_value("boot", "tries", 0); b.save("user://boot.cfg"))
 	world.set_time(cfg.get_value("game", "time", "morning")); _light_clouds()
+	if world.time_id == "live": _sun_now.call_deferred()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("time="): world.set_time(a.substr(5)); _light_clouds()
-	weather.choose(cfg.get_value("game", "wx", "fair"))
+	wx_saved = str(cfg.get_value("game", "wx", "fair")); if wx_saved == "live": wx_saved = "fair"
+	weather.choose(wx_saved); wxe = str(cfg.get_value("game", "wxe", "live"))
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("wx="): weather.choose(a.substr(3))
+		if a.begins_with("wx="): weather.choose(a.substr(3)); wxe = ""
+		if a.begins_with("tiles="): WX = a.substr(6) + "/wx"; OM = a.substr(6) + "/om"
 	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); trip_to = clampi(int(cfg.get_value("game", "to", -1)), -1, World.AIRPORTS.size() - 1); want_rw = str(cfg.get_value("game", "rw", "")); guide.on = cfg.get_value("game", "steps", "off") == "on"; sys.tank.real = cfg.get_value("game", "fuel", "real") == "real"; _set_gfx(cfg.get_value("game", "gfx", "high"), false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("gfx="): _set_gfx(a.substr(4), false)
@@ -134,13 +137,23 @@ func visit(p, air) -> void:
 	if going: return
 	going = true; H.trip_show(("To " + Globe.town(p)) if p != null else "To the island"); await get_tree().process_frame; await get_tree().process_frame
 	if p == null:
-		globe.go_home(); home_i = isle_i; _save("place", ""); start(air)
+		globe.go_home(); home_i = isle_i; _save("place", "")
+		if weather.id == "live": _set_weather(wx_saved)
+		start(air)
 	else:
 		if not globe.on: isle_i = home_i
 		var port = await globe.go(p, H.trip_step)
 		if port == null:
-			globe.go_home(); home_i = isle_i; _save("place", ""); start(false); going = false; H.trip_hide(); say("Could not load the map. Check the internet", 5); return
-		home_i = 0; trip_to = -1; _save("place", p.icao); start(air); _camera(0.0); await globe.settle(H.trip_step)
+			globe.go_home(); home_i = isle_i; _save("place", "")
+			if weather.id == "live": _set_weather(wx_saved)
+			start(false); going = false; H.trip_hide(); say("Could not load the map. Check the internet", 5); return
+		home_i = 0; trip_to = -1; _save("place", p.icao); start(air)
+		if wxe == "live":      # the real weather there, waited for a moment only
+			if weather.id != "live": _set_weather("live")
+			wx_at = null; _live_now(2); var w0 := Time.get_ticks_msec()
+			while wx_busy and Time.get_ticks_msec() - w0 < 5000: await get_tree().process_frame
+		_camera(0.0); await globe.settle(H.trip_step)
+	if world.time_id == "live": _sun_now()
 	going = false; H.trip_hide()
 
 func start(where = false) -> void:
@@ -235,7 +248,7 @@ func _process(dt: float) -> void:
 		while owed >= DT:
 			Phys.step(s, inp, DT, World, weather.wind); owed -= DT
 			if s.crashed != "" and not H.over.visible: _crashed()
-	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = IslandScene.LOOK[world.time_id][7]; friends.update(dt)
+	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = world.look()[7]; friends.update(dt)
 	atc.update(dt)
 	for id in net.peers:      # what friends say on the radio
 		var d: Dictionary = net.peers[id]
@@ -245,12 +258,17 @@ func _process(dt: float) -> void:
 		if net_log <= 0:
 			for id in net.peers: print("friend ", id, " ", net.peers[id].plane, " '", net.peers[id].n, "' at ", friends.others[id].model.position.snapped(Vector3.ONE * 0.1), " delay ", snappedf(net.tracks[id].delay(Net.now()), 1))
 			print("net: up ", net.up, " friends ", net.friends.size(), " planes ", net.peers.size(), " me at ", Vector3(s.p[0], s.p[1], s.p[2]).snapped(Vector3.ONE * 0.1)); get_tree().quit()
-	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.time_id == "night" else 0.0; weather.update(dt, cam.global_position, s.p)
+	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.is_night() else 0.0; weather.update(dt, cam.global_position, s.p)
 	world.set_weather(weather.W.get("cover", 0.0), weather.W.get("light", 1.0), weather.murk, weather.wet_now, weather.snow_now, weather.flash); clouds.puffs = weather.W.get("puffs", 1.0)
 	# a wing tip ripping through the water: spray there, the rush of it, and a word about it
 	if "wetshow" in OS.get_cmdline_user_args(): s.wet = 1; s.wet_v = 70.0; s.wet_at = PackedFloat64Array([s.p[0] - 9, s.p[1] - 1.0, s.p[2] - 6]); s.v[2] = -0.001      # for a test picture
 	spray.feed(s.wet > 0 and s.crashed == "", Vector3(s.wet_at[0], s.wet_at[1], s.wet_at[2]), s.wet_v, Vector3(s.v[0], 0, s.v[2]).normalized()); wet_say -= dt
 	if s.wet > 0 and wet_say <= 0 and screen == "fly": wet_say = 5.0; say("%s wing is cutting through the water" % ("Left" if s.wet == 1 else "Right"), 3)
+	wx_tick += dt; sun_tick += dt
+	if wx_tick > 15: wx_tick = 0.0; _live_now()
+	if sun_tick > 20:
+		sun_tick = 0.0
+		if world.time_id == "live" and Time.get_ticks_msec() / 1000.0 - sun_t > 240: _sun_now()
 	globe.step(dt if screen != "sheet" or not paused else 0.0); _place(dt); _camera(dt); globe.draw()
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
@@ -287,7 +305,7 @@ func _place(dt: float) -> void:
 	model.quaternion = Quaternion(s.q[0], s.q[1], s.q[2], s.q[3])
 	model.visible = view != "pilot"
 	var cold: bool = sys.want_run(P) < 0.4 and sys.run < 0.05      # parked with the engines off: only the steady lamps
-	model.lights(sim_t / 1000.0, IslandScene.LOOK[world.time_id][7], {"nav": 1.0, "beacon": 0.0 if cold else 1.0, "strobe": 0.0 if cold else 1.0})
+	model.lights(sim_t / 1000.0, world.look()[7], {"nav": 1.0, "beacon": 0.0 if cold else 1.0, "strobe": 0.0 if cold else 1.0})
 	model.pose({"rev": s.rev, "thr": s.thr, "gear": s.gear, "burner": s.burner, "ail": s.ail, "el": s.el, "rud": s.rud, "flap": s.flap, "spoil": s.spoil, "alpha": 0.0 if s.wheels_down else s.alpha, "steer": s.nose if s.wheels_down else 0.0,
 		"speed": Vector2(s.v[0], s.v[2]).length(), "touch": s.on, "down": s.wheels_down > 0, "comp": s.comp, "sq": s.sq, "run": sys.run}, dt)
 
@@ -366,7 +384,7 @@ func _build_ui() -> void:
 	H.mini_box.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventScreenTouch and not e.pressed and screen == "fly": _tap("bMap"))
 	for id in NOT_YET: H.b[id].off = true
-	H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm")); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", str(GFX[gfx].name).to_lower()); H.txt("tTank", _tank_text())
+	H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm")); H.txt("tTime", _time_name().to_lower()); H.txt("tGfx", str(GFX[gfx].name).to_lower()); H.txt("tTank", _tank_text())
 	H.stL.moved.connect(func(x: float, y2: float, dy: float) -> void:
 		pad_l = Vector2(x, y2)
 		if crew.on: rud_touch = 0.0; return
@@ -396,7 +414,7 @@ func _home() -> void:
 	H.cell("To", Globe.town(to_p) if to_p != null else (str(isles[trip_to].name) if (trip_to >= 0 and from_p == null) else "Anywhere"), _gap2(from_p, to_p) if to_p != null else (_gap(_plan_i(), trip_to) if (trip_to >= 0 and from_p == null) else "Just fly around"))
 	for q in STARTS:
 		if q[0] == start_at: H.cell("Start", q[1], "Runway " + want_rw if want_rw != "" else "")
-	H.cell("Time", IslandScene.TIMES[world.time_id].name); H.cell("Wx", weather.W.name)
+	H.cell("Time", _time_name()); H.cell("Wx", "Real weather" if _sky_plan() == "live" else str(weather.table(_sky_plan()).name))
 
 func _go_home() -> void:
 	cams.pick("chase"); H.hide_pals(); start("stand"); _show("home")
@@ -442,15 +460,67 @@ func _last_trip() -> void:
 	if screen == "home": _home()
 
 func _light_clouds() -> void:
-	var k: Array = IslandScene.LOOK[world.time_id]; clouds.set_sun(world.sun.global_transform.basis.z)
+	var k: Array = world.look(); clouds.set_sun(world.sun.global_transform.basis.z)
 	clouds.set_light((k[2] as Color) * (k[3] * 2.4), (k[0] as Color).lerp(k[1], 0.3) * 1.15, (k[1] as Color) * 0.85)
 
+# ---------- the real weather and the real time of day over the real Earth (liveNow, sunNow, clockAt in game.js; livewx.js) ----------
+static var WX := "https://flight-relay.tawsikul.workers.dev"; static var OM := "https://api.open-meteo.com"
+var wx_busy := false; var wx_t := -1e9; var wx_at = null; var wx_tick := 0.0; var sun_t := -1e9; var sun_tick := 0.0; var wxe := "live"; var wx_saved := "fair"
+func _get_json(url: String):
+	var h := HTTPRequest.new(); h.timeout = 9.0; add_child(h)
+	if h.request(url, ["Origin: https://tawsikul.github.io"]) != OK: h.queue_free(); return null
+	var r: Array = await h.request_completed; h.queue_free()
+	if r[0] != HTTPRequest.RESULT_SUCCESS or r[1] != 200: return null
+	return JSON.parse_string((r[3] as PackedByteArray).get_string_from_utf8())
+## first the nearest airport's own report, otherwise what the weather model says for the spot
+func _live_weather(lat: float, lon: float) -> bool:
+	var spare = null; var L = await _get_json("%s/wx?at=%.1f,%.1f" % [WX, lat, lon])
+	if L is Array:
+		var now := Time.get_unix_time_from_system(); var best = null; var bd := 170.0
+		for mm in L:
+			if not (mm is Dictionary) or now - float(mm.get("t", 0)) >= 3 * 3600: continue
+			var d := Vector2((float(mm.lon) - lon) * cos(deg_to_rad((lat + float(mm.lat)) / 2)), float(mm.lat) - lat).length() * 111.2
+			if d < bd: bd = d; best = mm
+		if best != null:
+			if bd < 60: weather.live_set(Weather.read_report(best)); return true
+			spare = best
+	var j = await _get_json("%s/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility&wind_speed_unit=ms" % [OM, lat, lon])
+	if j is Dictionary and j.get("current") is Dictionary: weather.live_set(Weather.read_model(j.current)); return true
+	if spare != null: weather.live_set(Weather.read_report(spare)); return true
+	return false
+func _live_now(force := 0) -> void:
+	var at = globe.spot() if globe.on else null
+	if at == null or weather.id != "live" or wx_busy: return
+	var n := Time.get_ticks_msec() / 1000.0
+	if force == 0 and wx_at != null and n - wx_t < 600 and Globe.Earth.metres(at[0], at[1], wx_at[0], wx_at[1]) < 60000: return
+	wx_busy = true; wx_t = n; wx_at = at
+	if await _live_weather(at[0], at[1]):
+		if weather.id == "live" and globe.on: weather.choose("live", force == 2); H.txt("tWx", "Live")
+	else: wx_t = n - 540
+	wx_busy = false
+func _place_now(p = null) -> Array:
+	if p != null: return [p.lat, p.lon]
+	var e = globe.spot() if globe.on else null
+	return [e[0], e[1]] if e != null else [24.4, Time.get_time_zone_from_system().bias / 4.0]
+func _clock_at(p = null) -> String:
+	if p != null or (globe.on and globe.spot() != null):
+		var d := Time.get_time_dict_from_unix_time(int(Time.get_unix_time_from_system()) + roundi(_place_now(p)[1] / 15.0) * 3600); return "%02d:%02d sun time" % [d.hour, d.minute]
+	var l := Time.get_time_dict_from_system(); return "%02d:%02d" % [l.hour, l.minute]
+func _sun_now() -> void:
+	sun_t = Time.get_ticks_msec() / 1000.0; var q := _place_now(); world.set_sun(IslandScene.sun_at(Time.get_unix_time_from_system(), q[0], q[1])); _light_clouds()
+func _time_name() -> String: return "Live" if world.time_id == "live" else str(IslandScene.TIMES[world.time_id].name)
+## the weather the home screen's trip will have
+func _sky_plan() -> String: return "live" if (from_p != null and wxe == "live") else ("fair" if weather.id == "live" else weather.id)
+
 func _set_weather(wid: String) -> void:
-	weather.choose(wid); _save("wx", wid); H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm"))
+	weather.choose(wid); H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm"))
+	if wid != "live": wx_saved = wid; _save("wx", wid)
 	if screen == "home": _home()
 
 func _set_time(tid: String) -> void:
-	world.set_time(tid); _light_clouds(); _save("time", tid); H.txt("tTime", str(IslandScene.TIMES[tid].name).to_lower())
+	_save("time", tid); world.set_time(tid)
+	if tid == "live": _sun_now()
+	_light_clouds(); H.txt("tTime", _time_name().to_lower())
 	if screen == "home": _home()
 
 ## the true stories about this plane, and a few numbers in words
@@ -572,12 +642,22 @@ func _tap(id: String) -> void:
 			H.list("Start", L)
 		"hTime", "bTime":
 			var L := []
+			L.append(["Live", ("The real time " + ("there" if from_p != null else "where you are") + ": " + _clock_at(from_p)) if id == "hTime" else "The real time here: " + _clock_at(), world.time_id == "live", func() -> void: _set_time("live")])
 			for tid in IslandScene.TIMES: L.append([IslandScene.TIMES[tid].name, "", tid == world.time_id, func() -> void: _set_time(tid)])
 			if id == "hTime": H.list("Time", L)
 			else: H.open_menu("bTime", L)
 		"hWx", "bWx":
 			var L := []
-			for wid in Weather.WEATHER: L.append([Weather.WEATHER[wid].name, Weather.WEATHER[wid].note, wid == weather.id, func() -> void: _set_weather(wid)])
+			if id == "hWx":      # the weather of the trip you are planning
+				if from_p != null: L.append(["Real weather", weather.live.note, _sky_plan() == "live", func() -> void: wxe = "live"; _save("wxe", "live"); _home()])
+				for wid in Weather.WEATHER: L.append([Weather.WEATHER[wid].name, Weather.WEATHER[wid].note, wid == _sky_plan(), func() -> void:
+					if from_p != null: wxe = ""; _save("wxe", "")
+					_set_weather(wid)])
+			else:
+				if globe.on: L.append(["Live", weather.live.note, weather.id == "live", func() -> void: _set_weather("live"); wxe = "live"; _save("wxe", "live"); _live_now(1); say("Live" + (": wind %d knots" % roundi(weather.live.wind[0] * KT) if weather.live.wind[0] > 6 else ""))])
+				for wid in Weather.WEATHER: L.append([Weather.WEATHER[wid].name, Weather.WEATHER[wid].note, wid == weather.id, func() -> void:
+					_set_weather(wid); say(str(weather.W.name) + (": wind %d knots" % roundi(weather.W.wind[0] * KT) if weather.W.wind[0] > 6 else ""))
+					if globe.on: wxe = ""; _save("wxe", "")])
 			if id == "hWx": H.list("Wx", L)
 			else: H.open_menu("bWx", L)
 		"hFly": _fly()

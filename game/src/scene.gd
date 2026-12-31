@@ -33,11 +33,31 @@ func set_weather(cover: float, light: float, murk: float, wet: float, snow: floa
 	if same: return
 	wx = {"cover": cover, "light": light, "murk": murk, "flash": flash}; set_time(time_id)
 
+# ---------- the real time of day at a place (sunAt, daylight in gfx.js) ----------
+var sun0 := {"el": 24.0, "az": 118.0}
+## where the sun stands at a moment (seconds since 1970) over a place
+static func sun_at(secs: float, lat: float, lon: float) -> Dictionary:
+	var R := PI / 180.0; var n := secs / 86400.0 - 10957.5; var L := fmod(280.46 + 0.9856474 * n, 360.0); var g := (357.528 + 0.9856003 * n) * R; var l := (L + 1.915 * sin(g) + 0.02 * sin(2 * g)) * R; var ob := 23.439 * R
+	var dec := asin(sin(ob) * sin(l)); var ra := atan2(cos(ob) * sin(l), cos(l)); var st := (280.46062 + 360.98564737 * n + lon) * R; var H := st - ra; var f := lat * R
+	var el := asin(sin(f) * sin(dec) + cos(f) * cos(dec) * cos(H)); var az := atan2(-sin(H), tan(dec) * cos(f) - sin(f) * cos(H)); return {"el": el / R, "az": fposmod(az / R + 360.0, 360.0)}
+func set_sun(o: Dictionary) -> void:
+	sun0 = o
+	if time_id == "live": set_time("live")
+## the look for any height of the sun: between the hand-made ones on either side
+func _live_look() -> Array:
+	var el: float = sun0.el
+	if el < -7: return LOOK.night
+	var steps := [[-7.0, "night"], [-1.5, "dusk"], [5.5, "sunset"], [24.0, "morning"], [56.0, "noon"]]; var e := minf(56.0, el); var i := 1
+	while steps[i][0] < e: i += 1
+	var a: Array = LOOK[steps[i - 1][1]]; var b: Array = LOOK[steps[i][1]]; var k := clampf((e - steps[i - 1][0]) / (steps[i][0] - steps[i - 1][0]), 0, 1); var out := []
+	for j in a.size(): out.append((a[j] as Color).lerp(b[j], k) if a[j] is Color else lerpf(a[j], b[j], k))
+	return out
 func set_time(id: String) -> void:
-	if not TIMES.has(id): id = "morning"
-	time_id = id; var t: Dictionary = TIMES[id]; var k: Array = LOOK[id]; var el := deg_to_rad(t.el); var az := deg_to_rad(t.az)
+	if not TIMES.has(id) and id != "live": id = "morning"
+	time_id = id; var live := id == "live"; var moon: bool = live and sun0.el < -7
+	var t: Dictionary = ({"el": TIMES.night.el, "az": fposmod(sun0.az + 150.0, 360.0)} if moon else sun0) if live else TIMES[id]; var k: Array = _live_look() if live else LOOK[id]; var el := deg_to_rad(t.el); var az := deg_to_rad(t.az)
 	var to_sun := Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))      # north is -z, east is +x
-	if id == "dusk": to_sun = Vector3(to_sun.x, 0.035, to_sun.z).normalized()      # the sun is just under the edge of the world: the last light comes in flat
+	if id == "dusk" or (live and not moon and sun0.el < 2.0): to_sun = Vector3(to_sun.x, 0.035, to_sun.z).normalized()      # the sun is just under the edge of the world: the last light comes in flat
 	sun.look_at_from_position(Vector3.ZERO, -to_sun, Vector3.UP); sun.light_color = k[2]; sun.light_energy = k[3]
 	sky_mat.sky_top_color = k[0]; sky_mat.sky_horizon_color = k[1]; sky_mat.ground_horizon_color = (k[1] as Color).lerp(k[0], 0.15); sky_mat.ground_bottom_color = (k[0] as Color).lerp(Color(0.2, 0.25, 0.22), 0.5) * (1.0 if k[7] < 0.5 else 0.3)
 	env.ambient_light_energy = k[4]; env.ambient_light_color = (Color(0.80, 0.80, 0.78) as Color).lerp(k[0], 0.5 * k[7]); env.tonemap_exposure = k[5]; env.fog_light_color = k[6]
@@ -176,3 +196,7 @@ func _airports() -> void:
 		else:
 			line.call(-90, 46, 440, 0.25); line.call(120, 24, 0.25, 40)
 
+
+## the look of this moment, whichever way the time was chosen
+func look() -> Array: return _live_look() if time_id == "live" else LOOK[time_id]
+func is_night() -> bool: return time_id == "night" or (time_id == "live" and sun0.el < -7)

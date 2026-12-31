@@ -31,8 +31,41 @@ func _ready() -> void:
 		if kind == 0: rain = p
 		else: snow = p
 
+# ---------- the real weather at a place on Earth, right now (livewx.js) ----------
+var live := {"name": "Live", "note": "The real weather there right now", "puffs": 1.0, "wind": [3.0, 0.5, 30.0]}
+func table(n: String) -> Dictionary: return live if n == "live" else WEATHER.get(n, WEATHER.fair)
+## cover 0..1, see in metres (0 = far), rain and snow 0..1, wind in m/s
+func live_set(o: Dictionary) -> Dictionary:
+	var c: float = o.cover; var wet: float = maxf(o.rain, 0.0); var sn: float = o.snow; var Wn := {"name": "Live", "wind": [o.wind, maxf(0.15, o.gust), o.from], "puffs": 0.12 if c < 0.12 else (0.45 if c < 0.3 else (1.0 if c < 0.6 else 0.5))}
+	if c >= 0.88: Wn.merge({"cover": 1.0, "light": 0.3 if wet > 0.5 else 0.45, "puffs": 0.0, "see": 24000.0, "low": 2400.0}, true)
+	elif c >= 0.6: Wn.merge({"cover": 0.72, "light": 0.55, "see": 36000.0, "low": 2600.0}, true)
+	if o.see > 0:
+		Wn["see"] = clampf(o.see * 1.1, 250, 1200) if o.see < 1100 else clampf(o.see * 2.1, 3500, 40000); Wn["low"] = 90.0 if o.see < 1100 else 750.0; Wn["foggy"] = o.see < 1100
+		if not Wn.has("light"): Wn["light"] = 0.9
+	if wet > 0: Wn["rain"] = wet; Wn["wet"] = clampf(0.4 + wet * 0.6, 0, 1); Wn["see"] = minf(Wn.get("see", 1e9), 16000 - wet * 9000); Wn["low"] = 2400.0
+	if sn > 0: Wn["snow"] = sn; Wn["see"] = minf(Wn.get("see", 1e9), 9000 - sn * 6500); Wn["low"] = 2400.0
+	if o.storm: Wn["bolt"] = true; Wn["light"] = 0.2
+	var w := roundi(o.wind / 0.514444); var v := (("%d m" % (roundi(o.see / 100.0) * 100)) if o.see < 5000 else ("%d km" % roundi(o.see / 1000.0))) if o.see > 0 else "over 10 km"; var d10 := roundi(o.from / 10.0) * 10
+	Wn["note"] = "%s: %s%s, %s, you see %s%s" % [o.from_, "thunderstorm, " if o.storm else ("snow, " if sn > 0 else ("rain, " if wet > 0 else "")), "clear sky" if c < 0.12 else ("some cloud" if c < 0.6 else ("mostly cloudy" if c < 0.88 else "overcast")), "calm" if w < 2 else "wind %03d° %d kt" % [d10 if d10 != 0 else 360, w], v, "" if o.temp == null else ", %d °C" % roundi(o.temp)]
+	live = Wn
+	if id == "live": W = live
+	return Wn
+## an airport's own report (METAR), as the game's relay hands it on
+static func read_report(m: Dictionary) -> Dictionary:
+	var x := str(m.get("wx", "")); var C := {"CLR": 0.0, "SKC": 0.0, "NSC": 0.0, "NCD": 0.0, "CAVOK": 0.0, "FEW": 0.2, "SCT": 0.45, "BKN": 0.75, "OVC": 1.0, "VV": 1.0, "OVX": 1.0}; var cover := 0.0
+	for q in m.get("clouds", []): cover = maxf(cover, C.get(str(q), 0.0))
+	var vs := str(m.get("vis", "")); var mi := vs.to_float() if vs.is_valid_float() or (vs.length() > 0 and vs.substr(0, 1).is_valid_int()) else NAN; var see := 0.0 if (is_nan(mi) or mi >= 6 or vs.contains("+")) else mi * 1609
+	var hard := 1.0 if x.contains("+") else (0.3 if x.contains("-") else 0.6); var w: float = float(m.get("spd", 0)) * 0.514444 if m.get("spd") != null else 0.0; var g: float = float(m.get("gst", 0)) * 0.514444 if m.get("gst") != null else 0.0
+	var fogs := x.contains("MIFG") or x.contains("BCFG") or x.contains("PRFG"); var rainy := (x.contains("RA") or x.contains("DZ") or x.contains("SH")) and not x.contains("SN"); var dr = m.get("dir"); var tp = m.get("temp")
+	return {"cover": cover, "see": maxf(see, 2500.0) if (fogs and see > 0) else see, "rain": (0.25 if x.contains("DZ") else hard) if rainy else 0.0, "snow": hard if (x.contains("SN") or x.contains("SG")) else 0.0, "storm": x.contains("TS"), "wind": w, "gust": (g - w) * 0.8 if g > w else w * 0.16, "from": float(dr) if (dr is float or dr is int) else 0.0, "temp": float(tp) if (tp is float or tp is int) else null, "from_": str(m.get("id", ""))}
+## what the weather model says for a spot (Open-Meteo), when no airport close by reports
+static func read_model(c: Dictionary) -> Dictionary:
+	var k := int(c.get("weather_code", 0)); var rn: float = {51: 0.15, 53: 0.25, 55: 0.35, 61: 0.3, 63: 0.6, 65: 1.0, 66: 0.4, 67: 0.8, 80: 0.4, 81: 0.7, 82: 1.0, 95: 0.8, 96: 0.9, 99: 1.0}.get(k, 0.0); var sn: float = {71: 0.3, 73: 0.6, 75: 1.0, 77: 0.4, 85: 0.4, 86: 0.9}.get(k, 0.0)
+	var vis := float(c.get("visibility", 0) if c.get("visibility") != null else 0); var ws := float(c.get("wind_speed_10m", 0) if c.get("wind_speed_10m") != null else 0); var wg := float(c.get("wind_gusts_10m", 0) if c.get("wind_gusts_10m") != null else 0); var tp = c.get("temperature_2m")
+	return {"cover": float(c.get("cloud_cover", 0) if c.get("cloud_cover") != null else 0) / 100.0, "see": 0.0 if vis >= 10000 else vis, "rain": rn, "snow": sn, "storm": k >= 95, "wind": ws, "gust": maxf(0.1, (wg - ws) * 0.6), "from": float(c.get("wind_direction_10m", 0) if c.get("wind_direction_10m") != null else 0), "temp": float(tp) if (tp is float or tp is int) else null, "from_": "Open-Meteo"}
+
 func choose(n: String, quick := true) -> void:
-	id = n if WEATHER.has(n) else "fair"; W = WEATHER[id]
+	id = n if (WEATHER.has(n) or n == "live") else "fair"; W = live if id == "live" else WEATHER[id]
 	if quick: wet_now = W.get("wet", 0.0); snow_now = W.get("snow", 0.0); fall_now = maxf(W.get("rain", 0.0), W.get("snow", 0.0)); murk = 3.0 / W.see if W.has("see") else 0.0
 	cell.key = ""
 
