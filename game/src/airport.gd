@@ -67,6 +67,7 @@ static func _surf(m: ShaderMaterial, N := 256) -> void:
 	for k in 4: var t := Texture2DArray.new(); t.create_from_images(sets[k]); m.set_shader_parameter(names[k], t)
 	m.set_shader_parameter("u_sz", sz); m.set_shader_parameter("u_plain", ok == 0)
 
+static var isle_glass: Array = []; static var isle_at := Transform3D.IDENTITY      # the island's terminal: its windows, and where it stands
 static var _solid: ShaderMaterial
 static func surface() -> ShaderMaterial:      # one set of surface pictures for everything built out of solids
 	if _solid == null: _solid = ShaderMaterial.new(); _solid.shader = load("res://shaders/solid.gdshader"); _surf(_solid)
@@ -86,7 +87,7 @@ static func build_all(parent: Node3D) -> void:
 			if rooms == null:
 				var a: Dictionary = World.AIRPORTS[0]; var x: float = a.x + a.dx * 300 - a.dz * 441; var z: float = a.z + a.dz * 300 + a.dx * 441
 				rooms = ShaderMaterial.new(); rooms.shader = load("res://shaders/glass_room.gdshader"); rooms.set_shader_parameter("u_to", Transform3D(Basis(Vector3.UP, -atan2(-a.dz, -a.dx)), Vector3(x, World.height(x, z) + 4.45, z)).affine_inverse())
-			mi.material_override = rooms; continue
+			mi.material_override = rooms; isle_glass.append(mi); isle_at = Transform3D(rooms.get_shader_parameter("u_to")).affine_inverse(); continue
 		var key := JSON.stringify([q.map, q.color, q.rough, q.metal, q.tr, q.op, q.cut, q.vc, q.two, q.basic, q.kd, glass])
 		if not made.has(key):
 			var m := StandardMaterial3D.new(); m.albedo_color = Color(q.color[0], q.color[1], q.color[2]).linear_to_srgb(); m.roughness = q.rough; m.metallic = q.metal; m.vertex_color_use_as_albedo = q.vc and not glass

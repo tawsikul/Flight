@@ -227,7 +227,8 @@ static func make(o: Dictionary, T: Dictionary) -> Node3D:
 	var L: Dictionary = A.meshes(); glass.set_shader_parameter("curve", 1.0)
 	for k in L: add.call(L[k], {"shell": skin, "pane": pane, "lamp": lamp}.get(k, skin), false, 9000.0 if k == "shell" else 1500.0)
 	if L.has("shell"): add.call(L.shell, back, true, 1500.0); (g.get_child(g.get_child_count() - 1) as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-	for m in o.W.meshes().values(): add.call(m, glass, false)
+	for m in o.W.meshes().values(): add.call(m, glass, false); g.set_meta("panes", g.get_child(g.get_child_count() - 1))
+	for m in o.W0.meshes().values(): add.call(m, glass, false)
 	# light on the paving in front of it and behind it after dark
 	for q in [[30.0, 64.0, 0.0], [-T.D - 16, 36.0, PI]]: var pm := PlaneMesh.new(); pm.size = Vector2(T.L + 70, q[1]); add.call(pm, pool, false, 3000.0); var mi: MeshInstance3D = g.get_child(g.get_child_count() - 1); mi.position = Vector3(0, -UP + 0.06, q[0]); mi.rotation.y = q[2]
 	return g

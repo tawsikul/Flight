@@ -6,6 +6,8 @@ const Airport := preload("res://src/airport.gd")
 const STD := {"body": [0.45, 0.05, 0, 0], "matt": [0.88, 0.0, 0, 0], "steel": [0.32, 0.75, 0, 0], "rubber": [0.95, 0.0, 0, 0], "black": [0.12, 0.3, 0, 0], "conc": [0.80, 0.0, 1, 0], "pave": [0.86, 0.0, 2, 0], "brick": [0.90, 0.0, 3, 0], "stone": [0.55, 0.0, 4, 0], "plaster": [0.92, 0.0, 5, 0],
 	"corr": [0.46, 0.35, 6, 0], "corrH": [0.46, 0.35, 6, 1], "shutter": [0.50, 0.45, 7, 0], "terra": [0.22, 0.0, 8, 0], "slab": [0.66, 0.0, 9, 0], "oak": [0.50, 0.0, 10, 0], "oakH": [0.50, 0.0, 10, 1], "tiles": [0.88, 0.0, 12, 0], "tilesH": [0.88, 0.0, 12, 1], "tar": [0.82, 0.0, 13, 0], "panel": [0.34, 0.30, 15, 0],
 	"seam": [0.38, 0.45, 16, 0], "seamH": [0.38, 0.45, 16, 1], "chequer": [0.45, 0.8, 17, 0], "paver": [0.86, 0.0, 18, 0], "felt": [0.92, 0.0, 19, 0], "slate": [0.80, 0.0, 21, 0]}
+const ROOM := ["wall", "cloth", "carpet", "tile", "wood", "gloss", "lamp", "slabs", "slats", "mould", "brickw"]      # what is inside a lit room; one material, every corner carries the number of its kind
+var hall := false; var mixed := false      # mixed: outdoor things with rooms in them (a jet bridge)
 class Lot:
 	var P := PackedVector3Array(); var N := PackedVector3Array(); var C := PackedColorArray(); var X := PackedVector2Array(); var I := PackedInt32Array()
 var B := {}; var at: Array[Transform3D] = [Transform3D.IDENTITY]; var one := ""      # one: everything into this kind (glass)
@@ -16,7 +18,7 @@ static func _col(c: int) -> Color:
 	if not cols.has(c): cols[c] = Color.hex((c << 8) | 255).srgb_to_linear()
 	return cols[c]
 func _lot(k: String) -> Lot:
-	var b := one if one != "" else ("shell" if STD.has(k) else k)
+	var b := one if one != "" else ("shell" if STD.has(k) else ("hall" if (hall or mixed) and ROOM.has(k) else k))
 	if not B.has(b): B[b] = Lot.new()
 	return B[b]
 static func _xf(x: float, y: float, z: float, r) -> Transform3D:
@@ -24,9 +26,12 @@ static func _xf(x: float, y: float, z: float, r) -> Transform3D:
 func push(x := 0.0, y := 0.0, z := 0.0, r = null): at.append(at[at.size() - 1] * _xf(x, y, z, r)); return self
 func pop(): at.pop_back(); return self
 static func _rm(k: String) -> Vector2:
-	var q = STD.get(k); return Vector2(0.5, 0) if q == null else Vector2(q[0], q[1] + 2.0 * q[3] + 4.0 * q[2])
+	var q = STD.get(k)
+	if q == null and ROOM.has(k): return Vector2(ROOM.find(k), 0)
+	return Vector2(0.5, 0) if q == null else Vector2(q[0], q[1] + 2.0 * q[3] + 4.0 * q[2])
 ## P, N: places and the way they face; I: triangles that run anticlockwise seen from the front (turned round here for this engine)
 func _add(k: String, c: int, T: Transform3D, P: PackedVector3Array, N: PackedVector3Array, I: PackedInt32Array):
+	if hall and k in ["steel", "black", "rubber"]: k = "gloss"      # indoors one material does it all
 	var b := _lot(k); var o := b.P.size(); var W: Transform3D = at[at.size() - 1] * T; var nb := W.basis.inverse().transposed(); var cc := _col(c); var x := _rm(k)
 	for i in P.size(): b.P.append(W * P[i]); b.N.append((nb * N[i]).normalized()); b.C.append(cc); b.X.append(x)
 	for i in range(0, I.size(), 3): b.I.append(o + I[i]); b.I.append(o + I[i + 2]); b.I.append(o + I[i + 1])
@@ -40,7 +45,20 @@ func box(k: String, c: int, w: float, h: float, d: float, x: float, y: float, z:
 		for i in 4: b.N.append(n); b.C.append(cc); b.X.append(xx)
 		b.I.append(o); b.I.append(o + 2); b.I.append(o + 1); b.I.append(o); b.I.append(o + 3); b.I.append(o + 2)
 	return self
-func soft(k: String, c: int, w: float, h: float, d: float, x: float, y: float, z: float, r = null, _e := 0.03): return box(k, c, w, h, d, x, y, z, r)
+## a box with soft edges, for seats and cushions
+func soft(k: String, c: int, w: float, h: float, d: float, x: float, y: float, z: float, r = null, e := 0.03):
+	if not hall: return box(k, c, w, h, d, x, y, z, r)
+	var H := Vector3(w, h, d) * 0.5; e = minf(e, minf(H.x, minf(H.y, H.z))); var P := PackedVector3Array(); var N := PackedVector3Array(); var I := PackedInt32Array(); var S := [-1.0, -0.82, 0.82, 1.0]
+	for f in FACE:
+		var o := P.size()
+		for j in 4:
+			for i in 4:
+				var q: Vector3 = f[0] + f[1] * S[i] + f[2] * S[j]; var b := Vector3.ZERO; var n := Vector3.ZERO
+				for a in 3: b[a] = signf(q[a]) * (H[a] - e); n[a] = signf(q[a]) if absf(q[a]) > 0.99 else 0.0
+				n = n.normalized(); P.append(b + n * e); N.append(n)
+		for j in 3:
+			for i in 3: var a := o + j * 4 + i; I.append_array(PackedInt32Array([a, a + 1, a + 5, a, a + 5, a + 4]))
+	return _add(k, c, _xf(x, y, z, r), P, N, I)
 ## r1: at the top, r2: at the bottom
 func _pipe(k: String, c: int, r1: float, r2: float, h: float, T: Transform3D, n: int, ends: bool):
 	var P := PackedVector3Array(); var N := PackedVector3Array(); var I := PackedInt32Array(); var sl := (r2 - r1) / maxf(h, 1e-6)

@@ -40,9 +40,19 @@ func _survey() -> void:
 	if hull_id != m.P.id: hull_id = m.P.id; hull = Plan.open("res://data/plan-%s.bin" % hull_id)
 	hull_prop = m.P.kind == "prop"; hq = _q().inverse(); ho = Vector3(m.s.p[0], 0, m.s.p[2])
 
+## how high the floor is: the ground, or a floor inside the terminal
+func level(px: float, pz: float) -> float:
+	var g := World.height(px, pz)
+	for f in [m.rooms.floor_at(px, pz, y), m.yard.floor_at(px, pz, y)]: if f != null: g = maxf(g, f)
+	return g
 func blocked(px: float, pz: float) -> bool:
 	if World.is_water(px, pz): return true
-	if m.globe.on and m.globe.wall_at(px, pz): return true
+	if m.yard.shut(px, pz, y, 0.27): return true
+	var R = m.rooms
+	if R.ready_ and R.hall != null:
+		if R.shut(px, pz, y, 0.27): return true
+		if R.inside(px, pz) and R.floor_at(px, pz, y) == null and m.yard.floor_at(px, pz, y) == null: return true
+	elif m.globe.on and m.globe.wall_at(px, pz): return true
 	var r := 0.27
 	if hull != null:
 		var q := hq; var o := ho
@@ -53,6 +63,7 @@ func blocked(px: float, pz: float) -> bool:
 		var c: Vector3 = q * (Vector3(px, 0, pz) - o)
 		if hull.at(c.x, c.z): return true
 		if hull_prop and m.sys.run > 0.05 and absf(c.x) < 1.25 and c.z < -1.7 and c.z > -2.7: return true      # the propeller is turning: keep out of it
+	if R.ready_ and R.inside(px, pz, 1.0): return false      # here the walls of the hall itself count, not the whole building
 	for t in town:
 		if not (t as Plan).has(px, pz): continue
 		for i in 6:
@@ -81,7 +92,7 @@ func out() -> bool:
 	m.look = Vector2(0, -0.02); m.cams.use("walk"); m.cams.id = "walk"; m.cams.zoom = 1.0; fresh = true; m.say("Left stick: walk. Push it all the way to run"); return true
 
 func near() -> bool:
-	if not on: return false
+	if not on or m.yard.drive != null: return false
 	var P: Dictionary = m.P; var d := Vector2(x - m.s.p[0], z - m.s.p[2]).length()
 	if d > maxf(P.span, P.length) / 2 + 4: return false
 	if P.kind != "airliner":
@@ -91,28 +102,37 @@ func near() -> bool:
 func inn() -> void:
 	if not on: return
 	on = false
+	if m.yard.drive != null: m.yard.leave()
 	if m.P.kind == "prop": door = 1.2
 	m.cams.pick("captain"); m.look = Vector2.ZERO
+func put(p: Vector3, face = null) -> void:
+	x = p.x; y = p.y; z = p.z; vx = 0.0; vz = 0.0; fresh = true
+	if face != null: yaw = face; cam_yaw = face; m.look = Vector2.ZERO
 func reset() -> void:
+	m.yard.drive = null
 	if on: on = false; m.cams.pick("captain" if back == "walk" else back)
 	door = 0.0
 
 ## the camera is your own eyes. gives how close things may be drawn
 func foot(dt: float, cam: Camera3D) -> float:
+	if m.yard.drive != null: m.yard.eye(dt, cam); vx = 0.0; vz = 0.0; return 0.09
 	var look: Vector2 = m.look; look.x += pad.rx * dt * 2.4; look.y = clampf(look.y + pad.ry * dt * 1.7, -1.3, 1.35); m.look = look; var pitch := -look.y; var cy := cam_yaw - look.x
 	var mm := minf(1.0, Vector2(pad.lx, pad.ly).length()); var go := 0.0 if mm < 0.12 else (0.5 + 1.15 * (mm - 0.12) / 0.74 if mm < 0.86 else 1.65 + 2.75 * (mm - 0.86) / 0.14)
 	var a := atan2(-pad.lx, -pad.ly); var rear := absf(a) > 1.95; var sp := go * (0.6 if rear else 1.0); var k := 1 - exp(-dt * (6.0 if go > 0 else 9.0))
 	var dx := -sin(cy + a) * (sp if go > 0 else 0.0); var dz := -cos(cy + a) * (sp if go > 0 else 0.0); vx += (dx - vx) * k; vz += (dz - vz) * k
 	if dt > 0:
 		var n := maxi(1, ceili(Vector2(vx, vz).length() * dt / 0.1)); var h := dt / n; var stuck := blocked(x, z)
-		var no := func(px: float, pz: float) -> bool: return not stuck and (blocked(px, pz) or World.height(px, pz) - y > 0.45 + Vector2(px - x, pz - z).length() * 1.4)
+		var no := func(px: float, pz: float) -> bool: return not stuck and (blocked(px, pz) or level(px, pz) - y > 0.45 + Vector2(px - x, pz - z).length() * 1.4 or level(px, pz) < y - 0.8)
 		for i in n:
 			var nx := x + vx * h; var nz := z + vz * h
 			if not no.call(nx, nz): x = nx; z = nz
 			elif not no.call(nx, z): x = nx; vz *= 0.2
 			elif not no.call(x, nz): z = nz; vx *= 0.2
 			else: vx = 0.0; vz = 0.0
-	var g := World.height(x, z); y += (g - y) * (1 - exp(-dt * 16))
+	if dt > 0:
+		var cy2: Vector2 = m.rooms.carry(x, z, y)      # an escalator or a moving walkway
+		if cy2 != Vector2.ZERO and not blocked(x + cy2.x * dt, z + cy2.y * dt): x += cy2.x * dt; z += cy2.y * dt
+	var g := level(x, z); y += (g - y) * (1 - exp(-dt * 16))
 	if absf(g - y) > 1.5: y = g
 	var real := Vector2(vx, vz).length(); speed = -real if rear else real
 	# the body turns to where it walks; standing still it follows your eyes only when you look far round
@@ -124,7 +144,7 @@ func foot(dt: float, cam: Camera3D) -> float:
 		mine.visible = true; mine.position = Vector3(x, y, z); mine.rotation = Vector3(0, yaw, 0); mine.pose({"mode": "walk", "speed": speed, "look": [_wrap(cy - yaw), pitch]}, dt); eye = mine.eye()
 		if mine.steps != step:
 			if step != 0 and real > 0.4:
-				var hard: bool = World.paved(x, z); m._play(("step" if hard else "step-grass") + str(randi() % (4 if hard else 2)), clampf(0.22 + real * 0.11, 0, 0.6), 0.92 + randf() * 0.16)
+				var hard: bool = World.paved(x, z) or m.rooms.inside(x, z); m._play(("step" if hard else "step-grass") + str(randi() % (4 if hard else 2)), clampf(0.22 + real * 0.11, 0, 0.6), 0.92 + randf() * 0.16)
 			step = mine.steps
 	# a head keeps itself steadier than the body under it
 	if fresh: bob = eye; fresh = false
@@ -140,11 +160,11 @@ func update(dt: float) -> void:
 		if mine != null: mine.queue_free()
 		mine = Person.new(); m.add_child(mine); mine.setup(want); mine.visible = false
 	if mine == null or not mine.ok: return
-	mine.first(on); mine.visible = on
+	mine.first(on); mine.visible = on and m.yard.drive == null
 
 ## what the others are told: where I walk
 func report():
-	return [snappedf(x, 0.01), snappedf(y, 0.01), snappedf(z, 0.01), snappedf(yaw, 0.001), snappedf(speed, 0.001)] if on else null
+	return [snappedf(x, 0.01), snappedf(y, 0.01), snappedf(z, 0.01), snappedf(yaw, 0.001), snappedf(speed, 0.001)] if on and m.yard.drive == null else null
 
 ## a friend on foot. id: who, d: what they last said, kind: their plane
 func other(id: String, d: Dictionary, P: Dictionary, dt: float, cam_at: Vector3) -> void:
@@ -158,7 +178,7 @@ func other(id: String, d: Dictionary, P: Dictionary, dt: float, cam_at: Vector3)
 		var p := Person.new(); m.add_child(p); p.setup(kind, ["a", "b", "c"][absi(hash(id)) % 3]); o = {"p": p, "kind": kind, "wk": false, "vs": 0.0}; others[id] = o
 	var g: Person = o.p; g.visible = true; var age := clampf((Time.get_ticks_msec() - d.at) / 1000.0, 0, 0.6); var tx: float = w[0] - sin(w[3]) * w[4] * age; var tz: float = w[2] - cos(w[3]) * w[4] * age
 	if not o.wk or Vector2(g.position.x - tx, g.position.z - tz).length() > 12: g.position = Vector3(tx, w[1], tz); g.rotation = Vector3(0, w[3], 0); o.wk = true
-	var k := 1 - exp(-dt * 8); g.position.x += (tx - g.position.x) * k; g.position.z += (tz - g.position.z) * k; g.position.y = World.height(g.position.x, g.position.z); g.rotation.y += _wrap(w[3] - g.rotation.y) * k
+	var k := 1 - exp(-dt * 8); g.position.x += (tx - g.position.x) * k; g.position.z += (tz - g.position.z) * k; g.position.y = w[1] if absf(w[1] - World.height(g.position.x, g.position.z)) > 0.6 else World.height(g.position.x, g.position.z); g.rotation.y += _wrap(w[3] - g.rotation.y) * k
 	o.vs += (w[4] - o.vs) * k; g.pose({"mode": "walk", "speed": 0.0 if absf(o.vs) < 0.05 else o.vs}, dt)
 func gone(ids: Array) -> void:
 	for id in others.keys():

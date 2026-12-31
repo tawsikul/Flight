@@ -271,8 +271,9 @@ static func porch(S: Solid, u: float, y: float, z: float, s: float, deep: float,
 # ---------- the outside of a terminal ----------
 ## gives {A: Solid, W: Solid (glass), signs: [{text, h, at, back, flat, wide}], plan}
 static func shell(L: float, D: float, name: String, code: String, door: float, piers: Array, key: String) -> Dictionary:
-	var A := Solid.new(); var W := Solid.new("glass"); var h := L / 2; var d := design(key, L); var r: Dice = d.r; var signs: Array = []; var fr: int = d.frame
-	ground_floor(A, W, d, L, D, door); curtain(A, W, d, L, D); var R := roof(d.roof, A, W, d, L, D); var tame: bool = R.get("tame", false); var stp: bool = R.has("step"); var under: Callable = R.at; var topc: Callable = R.top; var flat: Callable = R.flat
+	var A := Solid.new(); var W := Solid.new("glass"); var W0 := Solid.new("glass");      # W: the panes that open into the hall; W0: the windows of the offices below, which stay
+	var h := L / 2; var d := design(key, L); var r: Dice = d.r; var signs: Array = []; var fr: int = d.frame
+	ground_floor(A, W0, d, L, D, door); curtain(A, W, d, L, D); var R := roof(d.roof, A, W, d, L, D); var tame: bool = R.get("tame", false); var stp: bool = R.has("step"); var under: Callable = R.at; var topc: Callable = R.top; var flat: Callable = R.flat
 	# struts from the glass front to the edge over the apron
 	if not tame:
 		var x := -h + (0.0 if stp else 4.0); var end := h + 0.1 if stp else h - 3.9
@@ -345,4 +346,4 @@ static func shell(L: float, D: float, name: String, code: String, door: float, p
 		if absf(X - door) < 9 or piers.any(func(p) -> bool: return absf(p - X) < 6): continue
 		for k in 3: _cart(A, X + k * 2.2, G, 3.8, r, k)
 	for q in [[0.0, 1.0], [-D, -1.0]]: W.box("black", 0, 5.2, UP - 0.25, 0.06, door, G + (UP - 0.25) / 2, q[0] - q[1] * 0.2)
-	return {"A": A, "W": W, "signs": signs, "plan": d}
+	return {"A": A, "W": W, "W0": W0, "signs": signs, "plan": d}

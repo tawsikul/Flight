@@ -81,7 +81,7 @@ static func read(d) -> Variant:
 		"rd": int(d.rd) if _num(d.get("rd"), 1e9) else 0, "mn": _num(d.get("mn"), 2) and d.mn == 1, "rv": _num(d.get("rv"), 2) and d.rv == 1, "pc": _num(d.get("pc"), 2) and d.pc == 1,
 		"thr": clampf(d.thr, 0, 1) if _num(d.get("thr")) else 0.5, "gear": clampf(d.gear, 0, 1) if _num(d.get("gear")) else 1.0, "down": _num(d.get("down"), 2) and d.down == 1,
 		"plane": pl if pl is String and rx.search(pl) != null else "c172", "tx": Atc.good_tx(d.get("tx")), "tw": d.get("tw") is bool and d.tw,
-		"w": [d.w[0], d.w[1], d.w[2], d.w[3], clampf(d.w[4], -6, 6)] if _nums(d.get("w"), 5, 1e7) else null}
+		"w": [d.w[0], d.w[1], d.w[2], d.w[3], clampf(d.w[4], -6, 6)] if _nums(d.get("w"), 5, 1e7) else null, "vh": (d.vh as Array).duplicate() if _nums(d.get("vh"), 9, 1e9) else null}
 
 func _put(id: String, raw) -> void:
 	var d = read(raw)
@@ -90,6 +90,7 @@ func _put(id: String, raw) -> void:
 	if real and mine:      # their flat map has its middle somewhere else: bring them onto mine
 		var q: Vector2 = globe.to_here(d.o, d.f[0], d.f[2]); d.f[0] = q.x; d.f[2] = q.y
 		if d.w != null: var w2: Vector2 = globe.to_here(d.o, d.w[0], d.w[2]); d.w[0] = w2.x; d.w[2] = w2.y
+		if d.vh != null: var w3: Vector2 = globe.to_here(d.o, d.vh[1], d.vh[2]); d.vh[1] = w3.x; d.vh[2] = w3.y
 	var T: Track = tracks.get(id)
 	if T == null: T = Track.new(ground); tracks[id] = T
 	var isnew := not peers.has(id)
@@ -112,6 +113,9 @@ func _hear(b: PackedByteArray) -> void:
 	match o.get("k"):
 		"s": _put(o.from, o.get("d"))
 		"bye": _gone(o.from)
+		"m": music.emit(o.from, o.get("a"), o.get("q"), o.get("o", 0))
+signal music(id: String, a, q, o)
+func send_music(a: String, q: int) -> void: if up and not friends.is_empty(): _say({"k": "m", "a": a, "q": q, "o": 0})
 
 ## every picture: keeps the line alive and reads what came
 func poll() -> void:
@@ -156,6 +160,7 @@ func pack(g: Dictionary, t: float) -> Dictionary:
 	if g.get("mn", false): d["mn"] = 1
 	if g.get("tx") != null: d["tx"] = g.tx
 	if g.get("walk") != null: d["w"] = g.walk
+	if g.get("vh") != null: d["vh"] = g.vh
 	if g.get("at") != null and (g.at[0] != 0 or g.at[1] != 0): d["o"] = [snappedf(g.at[0], 1e-7), snappedf(g.at[1], 1e-7)]
 	if s.rev > 0.02: d["rv"] = 1
 	if s.chute > 0.05: d["pc"] = 1
@@ -167,7 +172,7 @@ func tick(t: float, get_state: Callable) -> void:
 	var n := now()
 	if n - _was <= _gap: return
 	_was = n; var g: Dictionary = get_state.call(); var s = g.s; var sp := Vector3(s.v[0], s.v[1], s.v[2]).length()
-	_gap = 46.0 if (g.get("walk") != null or s.crashed != "" or sp > 14 or s.wheels_down == 0) else (92.0 if (sp > 0.05 or Vector3(s.w[0], s.w[1], s.w[2]).length() > 0.004 or absf(s.thr - _thr) > 0.01) else 240.0)
+	_gap = 46.0 if (g.get("walk") != null or g.get("vh") != null or s.crashed != "" or sp > 14 or s.wheels_down == 0) else (92.0 if (sp > 0.05 or Vector3(s.w[0], s.w[1], s.w[2]).length() > 0.004 or absf(s.thr - _thr) > 0.01) else 240.0)
 	_thr = s.thr
 	if friends.is_empty(): return
 	_say({"k": "s", "d": pack(g, t)})

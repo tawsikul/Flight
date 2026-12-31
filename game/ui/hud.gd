@@ -86,6 +86,8 @@ func build() -> void:
 	var pd := button("bPed", "Brake", "tPed", "slide up for more", "under"); pd.size_flags_horizontal = Control.SIZE_EXPAND_FILL; under.add_child(pd); (t.tPed as Label).add_theme_font_size_override("font_size", 11)
 	feet = HBoxContainer.new(); feet.add_theme_constant_override("separation", 8); feet.alignment = BoxContainer.ALIGNMENT_CENTER; feet.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(feet); pin(feet, 0.5, 1, 0.5, 1, -200, -(BAR + 12 + BTN), 200, -(BAR + 12))
 	var bo := button("bOut", "Get out", "", "", "feet"); bo.visible = false; feet.add_child(bo)
+	var bm := button("bMusic", "Music", "tMusic", "pick a song", "feet"); bm.visible = false; feet.add_child(bm)
+	for q in [["bVeh", "Drive the tug"], ["bHook", "Hook on"], ["bDown", "Go down"], ["bBus", "Ride to the terminal"]]: var bq := button(q[0], q[1], "", "", "feet"); bq.visible = false; feet.add_child(bq)
 	var bs2 := button("bSeat", "Change seat", "", "", "feet"); bs2.visible = false; feet.add_child(bs2); var bl2 := button("bLit", "Lights", "tLit", "panel", "feet"); bl2.visible = false; feet.add_child(bl2)
 	var ph := button("bPush", "Push back", "", "", "feet"); ph.visible = false; feet.add_child(ph)
 	# ---- the numbers along the bottom
