@@ -56,7 +56,7 @@ ours = {b['name']: np.array(b['p'], float) for b in json.load(open('people/man-g
 A = {}
 for o, s, child in MAP:
     if child is None or child.startswith('='): continue
-    base = s.rsplit('.', 1)[0]; sc = SRC_CHILD[base] + '.' + s.rsplit('.', 1)[1]; A[o] = arc(ours[child] - ours[o], flip(RP[by[sc]] - RP[by[s]]))
+    base = s.rsplit('.', 1)[0]; sc = SRC_CHILD[base] + '.' + s.rsplit('.', 1)[1]; flat = np.array([1.0, 0.0 if o.startswith('foot') else 1.0, 1.0]); A[o] = arc((ours[child] - ours[o]) * flat, flip(RP[by[sc]] - RP[by[s]]) * flat)      # a sole flat at rest stays flat: feet are only turned sideways
 for o, s, child in MAP:
     if child is None: A[o] = np.array([0, 0, 0, 1.0])
     elif child.startswith('='): A[o] = A[child[1:]]

@@ -9,8 +9,8 @@ var sit_eye := Vector3.ZERO; var lean_now = null
 static var cache := {}
 ## Recorded movement (data/moves.*, baked by tools/bake_moves.py from Quaternius' Universal Animation Library, CC0): standing, walking, jogging, sprinting.
 ## Sitting in the cockpit, bending and crouching are still worked out from where hands and feet must be.
-static var moves := {}; const NAT := {"walk": 1.12, "formal": 1.12, "jog": 3.3, "sprint": 6.2}
-var mv_t := 0.0; var idle_t := randf(); var recorded := true
+static var moves := {}; const WALK_M := 1.34; const RUN_K := [[1.3, 0.0], [1.65, 0.11], [2.2, 0.225], [3.0, 0.262], [4.4, 0.35], [6.0, 0.45]]
+var mv_t := 0.0; var rise := 0.0; var idle_t := randf(); var recorded := true
 static func _moves() -> Dictionary:
 	if moves.is_empty():
 		moves = {"ok": false}
@@ -24,6 +24,19 @@ func _clip(key: String, tau: float) -> Array:
 	for j in B:
 		var o := 3 + j * 4; out.append(Quaternion(D[a + o], D[a + o + 1], D[a + o + 2], D[a + o + 3]).slerp(Quaternion(D[b + o], D[b + o + 1], D[b + o + 2], D[b + o + 3]), k))
 	return out
+## the recorded way of standing is a fighter's: feet wide, knees bent, chest turned. Ours stands at ease: legs straight under the hips, weight a little on one side
+func _calm(a: Array) -> Array:
+	var bn: Array = moves.bones; var sway := sin(clock * 0.43); a[0] = Vector3(0.012 * sway, 0, 0)
+	for j in bn.size():
+		var n: String = bn[j]; var q: Quaternion = a[j + 1]
+		match n.substr(0, 3):
+			"leg", "shi": q = _eul(0.02 if n[0] == "l" else -0.03, 0, (0.085 + 0.012 * sway) if n.ends_with("L") else (-0.085 + 0.012 * sway))
+			"foo", "toe": q = _eul(0, 0.10 if n.ends_with("L") else -0.10, 0)
+			"hip": q = _eul(0, 0.0, 0.01 * sway)
+			"spi", "che", "nec", "hea": q = Quaternion.IDENTITY.slerp(q, 0.30)
+			_: q = Quaternion.IDENTITY.slerp(q, 0.85) if n.begins_with("clav") else q
+		a[j + 1] = q
+	return a
 static func _mix(a: Array, b: Array, k: float) -> Array:
 	if k <= 0.001: return a
 	if k >= 0.999: return b
@@ -31,13 +44,19 @@ static func _mix(a: Array, b: Array, k: float) -> Array:
 	for j in range(1, a.size()): out.append((a[j] as Quaternion).slerp(b[j], k))
 	return out
 func _recorded(v: float, back: bool, dt: float) -> void:
-	var M := moves; var wk := "formal" if outfit == "cap" else "walk"; var k1 := _smooth(1.5, 2.9, v); var k2 := _smooth(4.2, 5.6, v); var go := _smooth(0.05, 0.45, v)
-	var nat := lerpf(lerpf(NAT.walk, NAT.jog, k1), NAT.sprint, k2); var dur := lerpf(lerpf(M.clips[wk].dur, M.clips.jog.dur, k1), M.clips.sprint.dur, k2)
-	mv_t = fposmod(mv_t + (-1.0 if back else 1.0) * dt * clampf(v / nat, 0.45, 1.7) / dur * (1.0 if v > 0.02 else 0.0), 1.0); idle_t = fposmod(idle_t + dt / float(M.clips.idle.dur), 1.0)
+	# one step cycle covers as much ground as the speed asks for: a walk's cycle is WALK_M long; above that the legs take part of each, so feet stay
+	# where they land. The trunk and arms turn to running sooner than the legs.
+	var M := moves; var wk := "formal" if outfit == "cap" else "walk"; var go := _smooth(0.05, 0.45, v); var T := minf(2.6, WALK_M / maxf(v, 0.1)) if v < 1.3 else (lerpf(WALK_M / 1.3, 0.76, (v - 1.3) / 1.7) if v < 3.0 else lerpf(0.76, 0.68, minf(1.0, (v - 3.0) / 1.4)))
+	var kl := 0.0      # how much of the run the legs take: measured so that the standing foot does not slide (tools/slip_check.gd)
+	for i in RUN_K.size() - 1:
+		if v > RUN_K[i][0]: kl = lerpf(RUN_K[i][1], RUN_K[i + 1][1], minf(1.0, (v - RUN_K[i][0]) / (RUN_K[i + 1][0] - RUN_K[i][0])))
+	var k1 := maxf(kl, _smooth(1.7, 3.0, v) * 0.72)
+	mv_t = fposmod(mv_t + (-1.0 if back else 1.0) * dt / T * (1.0 if v > 0.02 else 0.0), 1.0); idle_t = fposmod(idle_t + dt / float(M.clips.idle.dur), 1.0)
 	var pose_m: Array = _clip(wk, mv_t + float(M.clips[wk].front_l)); var low: float = M.clips[wk].low
-	if k1 > 0.001: pose_m = _mix(pose_m, _clip("jog", mv_t + float(M.clips.jog.front_l)), k1); low = lerpf(low, M.clips.jog.low, k1)
-	if k2 > 0.001: pose_m = _mix(pose_m, _clip("sprint", mv_t + float(M.clips.sprint.front_l)), k2); low = lerpf(low, M.clips.sprint.low, k2)
-	if go < 0.999: pose_m = _mix(_clip("idle", idle_t), pose_m, go); low = lerpf(M.clips.idle.low, low, go)
+	if k1 > 0.001:
+		var pj: Array = _clip("jog", mv_t + float(M.clips.jog.front_l)); var bn: Array = M.bones; low = lerpf(low, M.clips.jog.low, kl); pose_m[0] = (pose_m[0] as Vector3).lerp(pj[0], kl)
+		for j in bn.size(): var leg: bool = (bn[j] as String).substr(0, 3) in ["leg", "shi", "foo", "toe"]; pose_m[j + 1] = (pose_m[j + 1] as Quaternion).slerp(pj[j + 1], kl if leg else k1)
+	if go < 0.999: pose_m = _mix(_calm(_clip("idle", idle_t)), pose_m, go); low = lerpf(R.footL.y, low, go)
 	var bones: Array = M.bones
 	for j in bones.size(): Q[bones[j]] = pose_m[j + 1]
 	P.hips = R.hips + (pose_m[0] as Vector3) + Vector3(0, (R.footL as Vector3).y - low, 0)
@@ -47,8 +66,26 @@ func _recorded(v: float, back: bool, dt: float) -> void:
 	for n in names:
 		var p: String = parent[n]
 		if p != "": P[n] = P[p] + (Q[p] as Quaternion) * (R[n] - R[p])
-	for f in ["L", "R"]: _fingers(f, _loose(0.42 + k1 * 0.5))
+	# stand tall: the hips come up as far as the standing leg allows (the recorded stance is a slight crouch), the feet stay where they are
+	var up := 0.055 * (1.0 - 0.45 * k1)
+	for f in ["L", "R"]:
+		var A: Vector3 = P["leg" + f]; var C: Vector3 = P["foot" + f]; var L: float = ((R["leg" + f] as Vector3).distance_to(R["shin" + f]) + (R["shin" + f] as Vector3).distance_to(R["foot" + f])) * 0.992; var h := Vector2(A.x - C.x, A.z - C.z).length()
+		if C.y < (R["foot" + f] as Vector3).y + 0.05: up = minf(up, C.y + sqrt(maxf(0.0, L * L - h * h)) - A.y)
+	rise += (maxf(0.0, up) - rise) * (1 - exp(-dt * 14))
+	for n in names: P[n] = P[n] + Vector3(0, rise, 0)
+	for f in ["L", "R"]: _ground(f); _fingers(f, _loose(0.42 + k1 * 0.5))
 	phase = mv_t
+static func _arc(a: Vector3, b: Vector3) -> Quaternion: return Quaternion(a.normalized(), b.normalized()) if a.normalized().dot(b.normalized()) > -0.999 else Quaternion.IDENTITY
+## no part of a sole goes into the ground: the ankle is lifted just enough and the knee bends for it
+func _ground(f: String) -> void:
+	var A: Vector3 = P["leg" + f]; var B: Vector3 = P["shin" + f]; var C: Vector3 = P["foot" + f]; var qf: Quaternion = Q["foot" + f]; var qt: Quaternion = Q["toe" + f]; var ay: float = R["foot" + f].y; var ty: float = R["toe" + f].y; var tp: Vector3 = P["toe" + f]
+	var C0 := C - Vector3(0, rise, 0); var tp0 := tp - Vector3(0, rise, 0); var low := minf(minf((C0 + qf * Vector3(0, -ay, 0.055)).y, (tp0 + qf * Vector3(0, -ty, 0)).y), (tp0 + qt * Vector3(0, -ty, -0.075)).y)
+	if low >= 0.0 and rise < 0.001: return
+	var N := C0 + Vector3(0, maxf(0.0, -low), 0); var a := A.distance_to(B); var b := B.distance_to(C); var d := N - A; var L := clampf(d.length(), absf(a - b) + 0.01, a + b - 0.0005); var u := d.normalized(); N = A + u * L
+	var side := (B - A) - u * (B - A).dot(u)
+	if side.length() < 0.004: side = Vector3(0, 0, -1) - u * -u.z
+	var x := (a * a - b * b + L * L) / (2 * L); var K := A + u * x + side.normalized() * sqrt(maxf(0.0, a * a - x * x))
+	Q["leg" + f] = _arc(B - A, K - A) * (Q["leg" + f] as Quaternion); Q["shin" + f] = _arc(C - B, N - K) * (Q["shin" + f] as Quaternion); P["shin" + f] = K; P["foot" + f] = N; P["toe" + f] = tp + (N - C)
 
 
 static func _mat(sheet: Dictionary, k: String, skin: String) -> StandardMaterial3D:

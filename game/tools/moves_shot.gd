@@ -8,10 +8,10 @@ func _init() -> void:
 	var fl := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(30, 30); fl.mesh = pm; var fm := StandardMaterial3D.new(); fm.albedo_color = Color(0.45, 0.47, 0.45); fl.material_override = fm; w.add_child(fl)
 	var L := []
 	for k in 7:
-		var p = Person.new(); w.add_child(p); p.setup(["ga", "jet", "cap"][k % 3], "a"); p.position = Vector3(-3.6 + k * 1.2, 0, 0); p.rotation.y = -PI / 2 if k < 6 else PI; L.append(p)
+		var p = Person.new(); w.add_child(p); p.setup(["ga", "jet", "cap"][k % 3], ["a", "b", "c"][k % 3]); p.position = Vector3(-3.6 + k * 1.2, 0, 0); p.rotation.y = -PI / 2 if k < 6 else PI; L.append(p)
 	var cam := Camera3D.new(); cam.fov = 40; w.add_child(cam); cam.look_at_from_position(Vector3(0, 1.1, -6.4), Vector3(0, 0.95, 0)); cam.current = true
 	for i in 3:
-		for k in 7: L[k].pose({"mode": "walk", "speed": sp}, 0.0001); L[k].mv_t = k / 6.0 if k < 6 else 0.25; L[k].idle_t = k / 6.0; L[k].pose({"mode": "walk", "speed": sp}, 0.0001)
+		for k in 7: L[k].pose({"mode": "walk", "speed": sp}, 0.3); L[k].mv_t = k / 6.0 if k < 6 else 0.25; L[k].idle_t = k / 6.0; L[k].pose({"mode": "walk", "speed": sp}, 0.0001)
 		await process_frame
 	for i in 5: await process_frame
 	root.get_texture().get_image().save_png("/tmp/moves.png"); print("saved"); quit(0)
