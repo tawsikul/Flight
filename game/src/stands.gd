@@ -49,6 +49,7 @@ static func _pick_real(a: Dictionary, P: Dictionary, K: String, free: Callable, 
 		if no.search(q.name) != null: sc -= 2
 		if q.real: sc += 1
 		if P.span > 30 and q.near < P.span / 2 - 4: sc -= 3
+		if K == "airliner" and R.get("term") != null and R.term.gates.any(func(g) -> bool: return is_same(g[1], q)): sc += 4      # right in front of the terminal
 		S.append([sc, i])
 	S.sort_custom(func(x, y): return x[0] > y[0] or (x[0] == y[0] and x[1] < y[1]))
 	var top: Array = S.filter(func(q): return q[0] >= S[0][0] - 0.5).slice(0, 12); var n := int(floor(luck * top.size())) % top.size()

@@ -53,7 +53,7 @@ var trip_p = null      # the real airport the world map said to fly to (trip2 in
 var from_p = null; var to_p = null; var lately: Array = []      # the trip on the home screen when it starts at a real airport (plan1 in game.js), and the airports you went to lately
 var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
-var cloud_shade: ImageTexture; var grass: Grass; var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
+var cloud_shade: ImageTexture; var grass: Grass; var test_eye := PackedFloat64Array(); var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
@@ -87,6 +87,7 @@ func _ready() -> void:
 		if a.begins_with("view="): cams.pick("captain" if a.substr(5) == "pilot" else a.substr(5))
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
+		if a.begins_with("eye="): test_eye = a.substr(4).split_floats(",")      # for a test picture: the camera at the terminal: along, out, height, then the same for what it looks at
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
 	spray = Spray.new(); add_child(spray); fx = Fx.new(); add_child(fx)
 	# the last touches on the finished picture, under the buttons (film.gdshader)
@@ -289,7 +290,9 @@ func _process(dt: float) -> void:
 	if rig == null and model and fx: rig = fx.make_rig(model, P)
 	if shot_at >= 0 and "mist" in OS.get_cmdline_user_args(): fx.R.vap = 0.8; fx.R.con = 0.8      # for a test picture of the mist on the wing and the shock cloud
 	if rig != null: rig.pose({"noz": 1.0, "thr": s.thr, "burner": s.burner, "vapour": fx.R.vap, "cone": fx.R.con, "rev": s.rev, "run": sys.run, "seen": view != "pilot"}, fdt, world.dark_k, fx.lit, world.sun.global_transform.basis.z)
-	_camera(dt); fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw(); world.mirror(cam, gfx != "low" and world.mobile); Air.put("g_cam", Vector4(World.height(cam.global_position.x, cam.global_position.z), 0, 0, 0))
+	_camera(dt)
+	if test_eye.size() == 6: _eye()
+	fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw(); world.mirror(cam, gfx != "low" and world.mobile); Air.put("g_cam", Vector4(World.height(cam.global_position.x, cam.global_position.z), 0, 0, 0))
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
 		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)
@@ -333,6 +336,12 @@ func _place(dt: float) -> void:
 	model.pose({"rev": s.rev, "thr": s.thr, "gear": s.gear, "burner": s.burner, "ail": s.ail, "el": s.el, "rud": s.rud, "flap": s.flap, "spoil": s.spoil, "alpha": 0.0 if s.wheels_down else s.alpha, "steer": s.nose if s.wheels_down else 0.0,
 		"speed": Vector2(s.v[0], s.v[2]).length(), "touch": s.on, "down": s.wheels_down > 0, "comp": s.comp, "sq": s.sq, "run": sys.run}, dt)
 
+func _eye() -> void:
+	for b in globe.built.values():
+		if b.get("term") == null or globe.here == null or b.p.i != globe.here.i: continue
+		var P2: Array = []
+		for i in [0, 3]: var v := Globe.Terminal.at(b.term, test_eye[i], -test_eye[i + 1]); P2.append(Vector3(b.ox + v.x * b.sc, b.term.y + test_eye[i + 2], b.oz + v.y * b.sc))
+		cam.global_position = P2[0]; cam.look_at(P2[1]); cam.fov = 62
 func _camera(dt: float) -> void:
 	if test_zoom != 1.0: look = test_look; cams.dist_k = test_zoom
 	if cam_fresh: cams.fresh = true; cam_fresh = false

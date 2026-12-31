@@ -6,6 +6,7 @@ const Earth = preload("res://src/earth.gd")
 const World = preload("res://src/world.gd")
 const Rng = preload("res://src/rng.gd")
 const Mask = preload("res://src/mask.gd")
+const Terminal := preload("res://src/terminal.gd")
 const Ways = preload("res://src/ways.gd")
 const Lamps = preload("res://src/lamps.gd")
 const ROUND := 40075016.7
@@ -230,6 +231,14 @@ static func port_shape(port: Dictionary, x: float, z: float, h: float) -> float:
 		var px: float = x - r.x; var pz: float = z - r.z; var al: float = px * r.dx + pz * r.dz; var ac: float = absf(pz * r.dx - px * r.dz); var e: float = maxf(0, absf(al) - r.len / 2 - 40)
 		if ac < r.wid / 2 + 90 and e < 160:
 			var w: float = (1 - _smooth(r.wid / 2 + 14, r.wid / 2 + 90, ac)) * (1 - _smooth(0, 160, e)); h += (_high(r, clampf(al, -r.len / 2 - 60, r.len / 2 + 60)) - h) * w
+	var T = port.get("term")
+	if T != null and T.has("y"):
+		var px: float = x - T.x; var pz: float = z - T.z
+		if absf(px) + absf(pz) > 700: return h
+		var hw: float = T.L / 2; var a := absf(px * T.ux + pz * T.uz); var b: float = -(px * T.nx + pz * T.nz); var out := maxf(maxf(a - hw - 10, -14 - b), maxf(b - T.D - 20, 0))
+		if out > 45: return h
+		h += (T.y - h) * (1 - _smooth(0, 45, out)); var inn := minf(minf(hw - 1 - a, b - 0.8), T.D - 0.8 - b)
+		if inn > 0: h -= 0.45 * minf(1, inn / 1.2)
 	return h
 static func port_strip(port: Dictionary, x: float, z: float) -> float:
 	var d := -99.0
@@ -306,6 +315,16 @@ func _build(p: Dictionary) -> Variant:
 	var written = stands_book().get(p.icao); var fs: Dictionary = await E._work(func() -> Dictionary: return find_stands(written, p.size, X0, Y0, k, taxi, rw, houses))
 	if port.dead: return null
 	port["stands"] = fs.stands; port["web"] = fs.web; var stands: Array = fs.stands
+	# ---- the terminal: the building that looks at the planes ----
+	var term: Dictionary = await E._work(func() -> Dictionary:
+		var t := Terminal.find(houses, fs.stands, taxi, rw, tw, p.size)
+		if not t.is_empty() and p.size > 0: Terminal.gates(t, fs.web, fs.stands, p.size)
+		return t)
+	if port.dead: return null
+	port["term"] = null; var box := PackedFloat32Array()
+	if not term.is_empty():
+		port.term = term
+		for e in [[-1, -term.apron], [1, -term.apron], [1, term.D + 20], [-1, term.D + 20]]: var v := Terminal.at(term, e[0] * (term.L / 2 + 16), e[1]); box.append(v.x); box.append(v.y); x0 = minf(x0, v.x - 200); x1 = maxf(x1, v.x + 200); z0 = minf(z0, v.y - 200); z1 = maxf(z1, v.y + 200)
 	for q in stands: x0 = minf(x0, q.x - 200); x1 = maxf(x1, q.x + 200); z0 = minf(z0, q.z - 200); z1 = maxf(z1, q.z + 200)
 	# ---- level the ground: the free height map has every hangar and tree in it, so smooth it out under the airport ----
 	var C := 40.0; var gw := ceili((x1 - x0) / C) + 1; var gh := ceili((z1 - z0) / C) + 1; var raw := PackedFloat32Array(); raw.resize(gw * gh)
@@ -319,6 +338,18 @@ func _build(p: Dictionary) -> Variant:
 				for b in range(-2, 3):
 					for a in range(-2, 3): w[q] = raw[clampi(j + b, 0, gh - 1) * gw + clampi(i + a, 0, gw - 1)]; q += 1
 				w.sort(); H[j * gw + i] = w[9]
+		if not term.is_empty():      # the height map still has the real terminal in it as a hill. Round it take the low ground, not the roofs
+			var src := H; H = src.duplicate(); w.resize(81); var R := Vector2(term.L / 2 + 70, term.D + 90).length() + 60
+			for j in gh:
+				for i in gw:
+					var x: float = x0 + i * C - term.x; var z: float = z0 + j * C - term.z
+					if x * x + z * z > R * R: continue
+					var a: float = absf(x * term.ux + z * term.uz) - term.L / 2; var b: float = -(x * term.nx + z * term.nz); var k2 := 1 - _smooth(40, 110, maxf(maxf(a, b - term.D - 20), maxf(-b - term.apron, 0)))
+					if k2 <= 0: continue
+					var q := 0
+					for n in range(-4, 5):
+						for o in range(-4, 5): w[q] = src[clampi(j + n, 0, gh - 1) * gw + clampi(i + o, 0, gw - 1)]; q += 1
+					w.sort(); H[j * gw + i] += (minf(src[j * gw + i], w[14] + 0.3) - src[j * gw + i]) * k2
 		H = _blur(H, gw, gh, 4, 2); var K := PackedFloat32Array(); K.resize(gw * gh)
 		var stamp := func(x: float, z: float, r: float) -> void:
 			var ci := (x - x0) / C; var cj := (z - z0) / C; var R := ceili(r / C)
@@ -339,6 +370,12 @@ func _build(p: Dictionary) -> Variant:
 				for i in range(2, t.size(), 2):
 					var l := Vector2(t[i] - t[i - 2], t[i + 1] - t[i - 1]).length(); var n := maxi(1, ceili(l / 40.0))
 					for e in n + 1: stamp.call(t[i - 2] + (t[i] - t[i - 2]) * e / n, t[i - 1] + (t[i + 1] - t[i - 1]) * e / n, 110.0)
+		if not term.is_empty():
+			var a: float = -term.L / 2 - 10
+			while a <= term.L / 2 + 10.1:
+				var b: float = -term.apron
+				while b <= term.D + 20: var v := Terminal.at(term, a, b); stamp.call(v.x, v.y, 100.0); b += 30
+				a += 30
 		return [H, _blur(K, gw, gh, 1, 2)])
 	if port.dead: return null
 	var g := {"x0": x0, "z0": z0, "x1": x1, "z1": z1, "gw": gw, "gh": gh, "H": lev[0], "K": lev[1]}; port["g"] = g
@@ -351,6 +388,10 @@ func _build(p: Dictionary) -> Variant:
 			for i in range(1, v.size() - 1): v[i] = (v[i - 1] + v[i] * 2 + v[i + 1]) / 4
 		r["line"] = v; r["n"] = n
 	port.rw = rw; port["box"] = [x0, z0, x1, z1]
+	if not term.is_empty():      # the ground under it is flat
+		var S: Array = []
+		for e in [-0.4 * term.L, -0.2 * term.L, 0.0, 0.2 * term.L, 0.4 * term.L, term.well]: var v := Terminal.at(term, e, -5); S.append(port_shape(port, v.x, v.y, maxf(0, E.raw_at(X0 + v.x / k, Y0 + v.y / k))))
+		S.sort(); term["y"] = (S[2] + S[3]) / 2
 	# the open field: a wide strip beside everything planes roll on, and whatever that closes in. No trees there
 	var oR := 170.0 if p.size == 2 else (110.0 if p.size > 0 else 60.0); var oS := 20.0; var oM := oR + 340; var fx := x0 - oM; var fz := z0 - oM; var fw := ceili((x1 - x0 + 2 * oM) / oS); var fh := ceili((z1 - z0 + 2 * oM) / oS)
 	var om: Mask = await E._work(func() -> Mask:
@@ -361,6 +402,7 @@ func _build(p: Dictionary) -> Variant:
 			else: mk.stroke([q.x, q.z, q.x + 0.01, q.z], 2 * q.l / oS, a, a, bx, bz)
 		for t in areas:
 			mk.fill([t], a, a, bx, bz); var c: Array = Array(t); c.append(t[0]); c.append(t[1]); mk.stroke(c, oR * 0.6 / oS, a, a, bx, bz)
+		if not term.is_empty(): mk.fill([box], a, a, bx, bz)
 		for r in rw: var l: float = r.len / 2 + oR * 0.6; mk.stroke([r.x - r.dx * l, r.z - r.dz * l, r.x + r.dx * l, r.z + r.dz * l], (r.wid + oR * 2) / oS, a, a, bx, bz)
 		var todo := PackedInt32Array([0]); mk.d[0] = 2      # everything the outside can reach is not the field
 		while todo.size() > 0:
@@ -387,6 +429,10 @@ func _build(p: Dictionary) -> Variant:
 			if q.lead != null: mk.stroke(q.lead, tw / cell, 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
 		for t in taxi: mk.stroke(t, tw / cell, 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
 		for t in areas: mk.fill([t], 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
+		if not term.is_empty():
+			var c := PackedFloat32Array()
+			for e in [[-1, -term.apron], [1, -term.apron], [1, 0.0], [-1, 0.0]]: var v := Terminal.at(term, e[0] * (term.L / 2 + 10), e[1]); c.append(v.x); c.append(v.y)
+			mk.fill([c], 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
 		return mk)
 	if port.dead: return null
 	port["pm"] = pm; port["cell"] = cell; port["way"] = {"k": 0.35 if p.size == 2 else (0.5 if p.size > 0 else 0.9), "joint": 0.45}; port["plan"] = {"taxi": taxi, "tw": tw, "houses": houses, "areas": areas}
@@ -402,9 +448,18 @@ func _build(p: Dictionary) -> Variant:
 		if p.size > 0:
 			_ribbon(o2, q.lead, 0.3, up, 0.06, 15.0); var f := 0.32 if q["in"] else -0.32; var X: float = q.x + q.dx * q.l * f; var Zz: float = q.z + q.dz * q.l * f
 			_ribbon(o2, [q.x, q.z, X, Zz], 0.3, up, 0.06, 15.0); _ribbon(o2, [X + q.dz * 3, Zz - q.dx * 3, X - q.dz * 3, Zz + q.dx * 3], 0.45, up, 0.06, 15.0)
+	if not term.is_empty():      # the paving between the terminal and the planes
+		var P: Array = houses.duplicate(); var c := PackedFloat32Array()
+		for e in [[-1, 0.0], [1, 0.0], [1, term.D], [-1, term.D]]: var v := Terminal.at(term, e[0] * term.L / 2, e[1]); c.append(v.x); c.append(v.y)
+		P.append(c); port.plan.houses = P; var na := ceili((term.L + 20) / 15); var nb := ceili(term.apron / 12); var first: int = o0.p.size(); var op: PackedVector3Array = o0.p; var oi: PackedInt32Array = o0.i
+		for j in nb + 1:
+			for i in na + 1: var v := Terminal.at(term, (float(i) / na - 0.5) * (term.L + 20), -term.apron * j / nb + 0.4); op.append(Vector3(v.x, up.call(v.x, v.y) + 0.022, v.y))
+		for j in nb:
+			for i in na: var a := first + j * (na + 1) + i; var b := a + 1; var c2 := a + na + 1; oi.append_array(PackedInt32Array([a, b, c2, b, c2 + 1, c2]))
+		o0.p = op; o0.i = oi
 	for v in o0.p: pin.append_array(PackedFloat32Array([v.x, v.z, v.y]))
 	if not o0.p.is_empty():
-		var sm := _mesh_of(o0); var sl: ShaderMaterial = m.world.tar(Vector3(0.245, 0.24, 0.228), true, null); sl.set_shader_parameter("curve", Earth.CURVE); sl.set_shader_parameter("gain", 2.0); sm.material_override = sl; (port.group as Node3D).add_child(sm)
+		var sm := _mesh_of(o0); var sl: ShaderMaterial = m.world.tar(Vector3(0.245, 0.24, 0.228), true, null); sl.set_shader_parameter("curve", Earth.CURVE); sm.material_override = sl; (port.group as Node3D).add_child(sm)
 	for t in taxi:
 		_ribbon(o1, t, tw, up, 0.03, 15.0)
 		if p.size > 0: _ribbon(o2, t, 0.32, up, 0.06, 15.0)
@@ -468,6 +523,10 @@ func _build(p: Dictionary) -> Variant:
 						pts.append([Vector3(x, up.call(x, z) + 0.35, z), Bl, 0.5, 0.0, 0.0, 0.0]); n += 1
 					e += 45
 	if not pts.is_empty(): var lm := Lamps.new(); lm.own = pts; (port.group as Node3D).add_child(lm); port["lamps"] = lm
+	if not term.is_empty():
+		var cd0: String = p.iata if str(p.iata) != "" else p.icao; var key := cd0 + "/" + name_of(p) + ((" (" + cd0 + ")") if cd0 != "" else ""); var o: Dictionary = await E._work(func() -> Dictionary: return Terminal.plan(term, town(p), cd0, key))
+		if port.dead: return null
+		var tg := Terminal.make(o, term); tg.position = Vector3(term.x, term.y + 4.45, term.z); tg.rotation.y = -term.h; (port.group as Node3D).add_child(tg); port["hall"] = tg
 	port["pins"] = pin; port["main"] = main; port["elev"] = _high(main, 0)
 	var cd: String = p.iata if str(p.iata) != "" else p.icao
 	port["entry"] = {"real": port, "code": cd, "name": name_of(p) + ((" (" + cd + ")") if cd != "" else ""), "wid": main.wid, "x": 0.0, "z": 0.0, "hdg": main.hdg, "len": main.len, "dx": main.dx, "dz": main.dz, "elev": port.elev, "plain": 0.0}
@@ -593,6 +652,11 @@ func _add(port: Dictionary) -> void:
 	var er: float = port.reach; m.forest.replant([port.ox + b[0] - er, port.oz + b[1] - er, port.ox + b[2] + er, port.oz + b[3] + er])
 	E.reshape(func(n) -> bool:
 		var x := E.to_x(n.X); var z := E.to_z(n.Y); var s: float = n.w * E.A.k; return x < port.ox + b[2] and x + s > port.ox + b[0] and z < port.oz + b[3] and z + s > port.oz + b[1])
+	if port.get("term") != null:      # houses that stood there already are built again without the ones in the way
+		var c := Vector2(port.ox + port.term.x * port.sc, port.oz + port.term.z * port.sc); var w: float = E.A.k / 16384.0
+		for t in houses.values():
+			var h := Vector2(E.to_x((t.i + 0.5) / 16384.0), E.to_z((t.j + 0.5) / 16384.0))
+			if h.distance_to(c) < 700 + w * 0.71: _drop(t)
 	_sort()
 func _remove(port: Dictionary) -> void:
 	port.dead = true; built.erase(port.p.i); (port.group as Node3D).queue_free()
@@ -745,10 +809,39 @@ func _raise(t: Dictionary, most: int) -> void:
 	var b = await E.blocks(t.i, t.j, most, _shape_for(built.values()))
 	if t.gone or not on: return
 	if b == null or b.count == 0 or (b.I as PackedInt32Array).is_empty(): return
+	var cutters: Array = []; var w0: float = E.A.k / 16384.0; var X := E.to_x(t.i / 16384.0); var Y := E.to_z(t.j / 16384.0)      # no other house may stand where our terminal and its apron are
+	for q in built.values():
+		if q.get("term") == null: continue
+		var e: Dictionary = q.term; var c := Vector2(q.ox + e.x * q.sc - X, q.oz + e.z * q.sc - Y)
+		if c.length() < 3500: cutters.append([c, e])
+	if not cutters.is_empty(): b.I = await E._work(func() -> PackedInt32Array: return _spare(b, cutters, w0))
+	if t.gone or not on or (b.I as PackedInt32Array).is_empty(): return
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = b.P; arr[Mesh.ARRAY_NORMAL] = b.N; arr[Mesh.ARRAY_COLOR] = b.C; arr[Mesh.ARRAY_TEX_UV] = b.K; arr[Mesh.ARRAY_INDEX] = b.I
 	var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); var mi := MeshInstance3D.new(); mi.mesh = am
 	if wall == null: wall = ShaderMaterial.new(); wall.shader = load("res://shaders/blocks.gdshader"); wall.set_shader_parameter("u_detail", load("res://tex/detail.webp"))
 	mi.material_override = wall; t.k = E.A.k; t.mesh = mi; _place_house(t); add_child(mi)
+## the triangles that are left when every house that touches a terminal's ground is taken away
+static func _spare(b: Dictionary, cutters: Array, w: float) -> PackedInt32Array:
+	var P: PackedVector3Array = b.P; var I: PackedInt32Array = b.I; var G: PackedInt32Array = b.G; var gone := {}
+	for q in cutters:
+		var c: Vector2 = q[0]; var e: Dictionary = q[1]
+		for i in P.size():
+			var x := P[i].x * w - c.x; var z := P[i].z * w - c.y
+			if absf(x) + absf(z) > 700: continue
+			var a: float = x * e.ux + z * e.uz; var d: float = -(x * e.nx + z * e.nz)
+			if absf(a) < e.L / 2 + 12 and d > -e.apron and d < e.D + 19: gone[G[i]] = true
+	if gone.is_empty(): return I
+	var out := PackedInt32Array()
+	for i in range(0, I.size(), 3):
+		if not gone.has(G[I[i]]): out.append(I[i]); out.append(I[i + 1]); out.append(I[i + 2])
+	return out
+## is there a terminal's wall here? (its rooms are not built yet, so nobody walks in)
+func wall_at(x: float, z: float) -> bool:
+	for b in built.values():
+		if b.get("term") == null: continue
+		var e: Dictionary = b.term; var px: float = (x - b.ox) / b.sc - e.x; var pz: float = (z - b.oz) / b.sc - e.z
+		if absf(px * e.ux + pz * e.uz) < e.L / 2 + 0.4 and -(px * e.nx + pz * e.nz) > -0.4 and -(px * e.nx + pz * e.nz) < e.D + 0.4: return true
+	return false
 func _place_house(t: Dictionary) -> void:
 	var w: float = E.A.k / 16384.0; (t.mesh as MeshInstance3D).transform = Transform3D(Basis(Vector3(w, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, w)), Vector3(E.to_x(t.i / 16384.0), 0, E.to_z(t.j / 16384.0)))
 func _drop(t: Dictionary) -> void:
@@ -758,6 +851,7 @@ func _drop(t: Dictionary) -> void:
 func draw() -> void:
 	if on: E.update(m.cam)
 func set_dark(k: float) -> void:
+	Terminal.set_dark(k)
 	if wall != null: wall.set_shader_parameter("night", k); wall.set_shader_parameter("u_snow", E.snow)
 	for b in built.values():
 		if b.has("lamps") and (b.lamps as Lamps).mat != null: (b.lamps as Lamps).set_dark(k)

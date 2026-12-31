@@ -42,6 +42,7 @@ func _survey() -> void:
 
 func blocked(px: float, pz: float) -> bool:
 	if World.is_water(px, pz): return true
+	if m.globe.on and m.globe.wall_at(px, pz): return true
 	var r := 0.27
 	if hull != null:
 		var q := hq; var o := ho

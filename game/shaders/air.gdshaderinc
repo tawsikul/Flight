@@ -36,3 +36,10 @@ float cloud_shade(vec3 wp) {
 vec3 sky_fill(vec3 c) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); return mix(vec3(l), c, 0.4) * vec3(1.03, 1.0, 0.98) * g_fill; }
 // the soft light from sky and ground on a face that looks this way (world normal): what leaves a white face
 vec3 soft_light(vec3 n) { return sky_fill(mix(g_amb_dn, g_amb_up, clamp(n.y * 0.5 + 0.5, 0.0, 1.0))) * 0.3183; }
+// all the light that is not the sun itself, for a surface of any kind: the soft light of sky and ground, and the sky mirrored in it.
+// alb: its colour, nw: the way it faces, v: the way to the eye (both in the world). For shaders with ambient_light_disabled; goes into EMISSION before AIR_ONLY
+vec3 sky_light(vec3 alb, float metal, float ro, vec3 nw, vec3 v) {
+	float nv = clamp(dot(nw, v), 0.0, 1.0); vec3 r = reflect(-v, nw); vec4 q = ro * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a4 = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y; vec2 ab = vec2(-1.04, 1.04) * a4 + q.zw;
+	vec3 rad = mix(sky_at(r), mix(g_amb_dn, g_amb_up, clamp(r.y * 0.5 + 0.5, 0.0, 1.0)) * 0.3183, smoothstep(0.05, 0.45, ro));
+	return alb * (1.0 - metal) * soft_light(nw) + rad * (mix(vec3(0.04), alb, metal) * ab.x + ab.y);
+}

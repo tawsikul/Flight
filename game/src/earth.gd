@@ -483,7 +483,7 @@ static func _blocks(V: Dictionary, y: int, most: int, ground: Callable) -> Dicti
 		L.append([F, A, a, cx, cy])
 	L.sort_custom(func(p, q) -> bool: return p[1] > q[1])
 	if L.size() > most: L.resize(most)
-	var P := PackedVector3Array(); var N := PackedVector3Array(); var C := PackedColorArray(); var K := PackedVector2Array(); var I := PackedInt32Array(); var v := 0
+	var P := PackedVector3Array(); var N := PackedVector3Array(); var C := PackedColorArray(); var K := PackedVector2Array(); var I := PackedInt32Array(); var G := PackedInt32Array(); var v := 0; var hn := 0      # G: which house a corner belongs to
 	for q in L:
 		var F: Dictionary = q[0]; var A: float = q[1]; var r: PackedFloat32Array = F.rings[0]
 		if r.size() >= 4 and r[0] == r[r.size() - 2] and r[1] == r[r.size() - 1]: r = r.slice(0, r.size() - 2)
@@ -507,8 +507,9 @@ static func _blocks(V: Dictionary, y: int, most: int, ground: Callable) -> Dicti
 		var T := _flat_roof(r)
 		for i in n: P.append(Vector3(r[i * 2], g + H, r[i * 2 + 1])); N.append(Vector3.UP); C.append(rc); K.append(Vector2.ZERO)
 		for i in range(0, T.size(), 3): I.append_array(PackedInt32Array([v + T[i], v + T[i + 1], v + T[i + 2]]))
-		v += n
-	return {"P": P, "N": N, "C": C, "K": K, "I": I, "count": L.size()}
+		v += n; hn += 1
+		while G.size() < P.size(): G.append(hn)
+	return {"P": P, "N": N, "C": C, "K": K, "I": I, "G": G, "count": L.size()}
 ## the houses of one 2 km square, standing on the ground as it is now. gives the arrays, or null when there are none
 func blocks(x: int, y: int, most: int, sh: Callable) -> Variant:
 	var V: Dictionary = await drawing(14, x, y, 8)

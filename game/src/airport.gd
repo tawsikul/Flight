@@ -2,6 +2,7 @@ extends RefCounted
 ## What stands on the two airports (makeAirports in scenery.js): towers, radars, fire trucks, fuel tanks, masts, wind socks ...
 ## from the airport kit, each at the same place, turned the same way, as in the browser game.
 ## (The hangars are built by code in the browser game, arch.js; they are not here yet.)
+const World := preload("res://src/world.gd")
 static var kit: Node3D
 static var sheet: Dictionary
 static var mats := {}
@@ -66,17 +67,26 @@ static func _surf(m: ShaderMaterial, N := 256) -> void:
 	for k in 4: var t := Texture2DArray.new(); t.create_from_images(sets[k]); m.set_shader_parameter(names[k], t)
 	m.set_shader_parameter("u_sz", sz); m.set_shader_parameter("u_plain", ok == 0)
 
+static var _solid: ShaderMaterial
+static func surface() -> ShaderMaterial:      # one set of surface pictures for everything built out of solids
+	if _solid == null: _solid = ShaderMaterial.new(); _solid.shader = load("res://shaders/solid.gdshader"); _surf(_solid)
+	return _solid
 ## The buildings and everything else that stands on the airports, taken corner for corner out of the running browser game
 ## (check/bake.py, tools/bake2glb.py): hangars, towers, radars, tanks, fire trucks, masts. Places are world places already.
 static func build_all(parent: Node3D) -> void:
 	var side: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://models/port.json")); var g := (load("res://models/port.glb") as PackedScene).instantiate() as Node3D; parent.add_child(g)
-	var solid := ShaderMaterial.new(); solid.shader = load("res://shaders/solid.gdshader"); var made := {}; _surf(solid)
+	var solid := surface(); var made := {}; var rooms: ShaderMaterial = null
 	for q in side.pieces:
 		var mi := g.find_child(q.node, true, false) as MeshInstance3D
 		if mi == null: continue
 		mi.visibility_range_end = q.far if q.far > 0 else 16000.0; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q.cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var glass: bool = q.solid and q.color[0] < 0.2      # the dark window glass of the terminal
 		if q.solid and not glass: mi.material_override = solid; continue
+		if glass:      # rooms behind the glass, worked out from the terminal's own place (isleTerm in game.js)
+			if rooms == null:
+				var a: Dictionary = World.AIRPORTS[0]; var x: float = a.x + a.dx * 300 - a.dz * 441; var z: float = a.z + a.dz * 300 + a.dx * 441
+				rooms = ShaderMaterial.new(); rooms.shader = load("res://shaders/glass_room.gdshader"); rooms.set_shader_parameter("u_to", Transform3D(Basis(Vector3.UP, -atan2(-a.dz, -a.dx)), Vector3(x, World.height(x, z) + 4.45, z)).affine_inverse())
+			mi.material_override = rooms; continue
 		var key := JSON.stringify([q.map, q.color, q.rough, q.metal, q.tr, q.op, q.cut, q.vc, q.two, q.basic, q.kd, glass])
 		if not made.has(key):
 			var m := StandardMaterial3D.new(); m.albedo_color = Color(q.color[0], q.color[1], q.color[2]).linear_to_srgb(); m.roughness = q.rough; m.metallic = q.metal; m.vertex_color_use_as_albedo = q.vc and not glass

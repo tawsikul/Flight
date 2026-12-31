@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, fog_disabled;
+render_mode cull_disabled, fog_disabled, ambient_light_disabled;
 #include "air.gdshaderinc"
 // The things the game builds itself (hangars, the terminal, walls, roofs). Every corner carries its colour, how rough it is, how much
 // metal, and which surface lies on it: concrete, brick, sheet metal, panels, roofing ... (surf.js in the browser game). Each surface is a
@@ -11,8 +11,10 @@ uniform sampler2DArray u_nx : filter_linear_mipmap, repeat_enable;      // the b
 uniform sampler2DArray u_ny : filter_linear_mipmap, repeat_enable;      // the bump, up and down
 uniform vec2 u_sz[22];           // metres across, its own roughness
 uniform bool u_plain = false;    // until the pictures are in
+uniform float curve = 0.0;       // 1: stands on the round Earth
+uniform vec3 u_wash = vec3(0.0); // the wall lamps of a terminal after dark
 varying vec3 v_so; varying vec3 v_sn;
-void vertex() { v_so = VERTEX; v_sn = NORMAL; }
+void vertex() { v_so = VERTEX; v_sn = NORMAL; if (curve > 0.0) { vec2 d = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz - CAMERA_POSITION_WORLD.xz; VERTEX.y -= dot(d, d) / 12742000.0; } }
 void fragment() {
 	vec2 rm = UV2; float ly = floor(rm.y * 0.25 + 0.02); float e = rm.y - ly * 4.0; float tn = step(1.5, e); float metal = clamp(e - tn * 2.0, 0.0, 1.0);
 	if (u_plain) { ALBEDO = COLOR.rgb; ROUGHNESS = clamp(rm.x, 0.05, 1.0); METALLIC = metal; }
@@ -28,6 +30,13 @@ void fragment() {
 		ROUGHNESS = clamp(rm.x * ro / s.y, 0.05, 1.0); METALLIC = metal;
 		vec3 wn = normalize(n + (sx * b.x + sy * b.y) * 0.9); if (!FRONT_FACING) wn = -wn;
 		NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+	}
+	EMISSION = sky_light(ALBEDO, METALLIC, ROUGHNESS, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz));
+	if (u_wash.r > 0.0001) {
+		float o = v_so.z > -1.0 ? v_so.z : max(0.0, -v_so.z - (v_so.z < -63.0 ? 64.0 : 40.0)), w = 0.0;
+		if (v_so.y < 0.4) { float dx = abs(fract((v_so.x + 0.42) / 14.0 + 0.5) - 0.5) * 14.0, dy = v_so.y + 1.1, d2 = dx * dx + dy * dy + 0.30 + o * o * 0.8; w = 0.55 / (d2 + 0.55) + 0.035; if (v_sn.y > 0.6 && o < 9.0) w += 0.16 * exp(-o * 0.16); }
+		else if (v_sn.y < -0.25) w = 0.42 * exp(-o * 0.13); else if (v_so.y < 8.5) w = 0.10; else w = 0.012;
+		EMISSION += ALBEDO * u_wash * w;
 	}
 	AIR_ONLY
 }
