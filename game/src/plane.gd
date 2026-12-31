@@ -177,6 +177,23 @@ func lights(tt: float, night: float, L: Dictionary, on := true) -> void:
 		var c: Color = set[i][0]; var a: float = set[i][1] * e; lamp_mm.set_instance_custom_data(i, Color(c.r * a, c.g * a, c.b * a, set[i][2] * 0.055 * small))
 	lamp_mat.set_shader_parameter("night", night)
 
+## seen from inside: the outer shape stays (nose, wings, propeller, its shadow in the cockpit); only its window glass goes
+func _exit_tree() -> void: from_inside(false)
+var inside := false; var was_cast := {}
+func from_inside(on: bool) -> void:
+	if on == inside: return
+	inside = on
+	for mi: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		if on:
+			was_cast[mi] = [mi.cast_shadow, mi.visible]
+			if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON and mi is MeshInstance3D: mi.visible = false
+		elif was_cast.has(mi): mi.cast_shadow = was_cast[mi][0]; mi.visible = was_cast[mi][1]
+	if not on: was_cast.clear()
+	# the big planes' own window frames and walls are left out near the eyes: the cockpit has its own
+	if P.id in ["a388", "a359", "b77w", "b789", "conc", "a225"]:
+		for k in sheet.mats:
+			var mt := make_material(P.id, sheet.mats[k])
+			if mt is StandardMaterial3D: mt.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER if on else BaseMaterial3D.DISTANCE_FADE_DISABLED; mt.distance_fade_min_distance = 3.6; mt.distance_fade_max_distance = 3.7
 func turn(part: String, deg: float) -> void:
 	var n: Node3D = nodes.get(part)
 	if n: n.quaternion = Quaternion(axis[part], deg * DEG)

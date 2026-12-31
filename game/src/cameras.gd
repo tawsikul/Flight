@@ -30,6 +30,7 @@ const TOWERS := [{"across": 452.0, "along": -190.0, "h": 58.0}, {"across": 104.0
 var id := "chase"; var cur := "chase"; var fresh := true; var zoom := 1.0; var t := 0.0
 var cam_dir := Vector3(0, 0, -1); var off := Vector3.ZERO; var spot := Vector3.ZERO; var spot_set = false; var spot_t := 0.0; var auto := 62.0
 var film_left := 0.0; var film_seen: Array = []
+var head := Transform3D.IDENTITY      # in the captain's seat: how the eyes are turned and shifted, in the plane's own axes
 var look := Vector2.ZERO          # x: turned (yaw), y: tilted, as the game keeps them (y is minus the browser game's pitch)
 var dist_k := 1.0                 # tests: nearer or further
 
@@ -89,8 +90,8 @@ func update(dt: float, cam: Camera3D, s, P: Dictionary, p: Vector3, eye: Vector3
 		var m: Array = MOUNT.get(P.id, MOUNT.c172)[cur]; cam.near = 0.3
 		cam.global_transform = Transform3D(Basis(qp) * Basis.from_euler(Vector3(clampf(deg_to_rad(m[4]) + pitch, -1.5, 1.5), -deg_to_rad(m[3]) - yaw, 0), EULER_ORDER_YXZ), p + qp * Vector3(m[0], m[1], m[2])); cam.fov = _zoomed(62, zoom)
 	else:      # the captain's seat
-		cam.near = 0.3; cam.fov = 68
-		cam.global_transform = Transform3D(Basis(qp) * Basis.from_euler(Vector3(pitch * 0.9, -yaw, 0), EULER_ORDER_YXZ), p + qp * eye)
+		cam.near = 0.06; cam.fov = _zoomed(62, zoom); head = Transform3D(Basis.from_euler(Vector3(pitch * 0.9 - 0.1, -yaw, 0), EULER_ORDER_YXZ), Vector3.ZERO)
+		cam.global_transform = Transform3D(Basis(qp) * head.basis, p + qp * (eye + head.origin))
 	fresh = false
 
 ## outside, following the plane

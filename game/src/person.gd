@@ -10,6 +10,7 @@ static var cache := {}
 ## Recorded movement (data/moves.*, baked by tools/bake_moves.py from Quaternius' Universal Animation Library, CC0): standing, walking, jogging, sprinting.
 ## Sitting in the cockpit, bending and crouching are still worked out from where hands and feet must be.
 static var moves := {}; const WALK_M := 1.34; const RUN_K := [[1.3, 0.0], [1.65, 0.11], [2.2, 0.225], [3.0, 0.262], [4.4, 0.35], [6.0, 0.45]]
+var v_was := 0.0; var yaw_was := 0.0; var push := 0.0; var turn := 0.0      # weight: how hard we speed up or brake (m/s2) and how fast we turn (rad/s), both smoothed
 var mv_t := 0.0; var rise := 0.0; var idle_t := randf(); var recorded := true
 static func _moves() -> Dictionary:
 	if moves.is_empty():
@@ -46,12 +47,12 @@ static func _mix(a: Array, b: Array, k: float) -> Array:
 func _recorded(v: float, back: bool, dt: float) -> void:
 	# one step cycle covers as much ground as the speed asks for: a walk's cycle is WALK_M long; above that the legs take part of each, so feet stay
 	# where they land. The trunk and arms turn to running sooner than the legs.
-	var M := moves; var wk := "formal" if outfit == "cap" else "walk"; var go := _smooth(0.05, 0.45, v); var T := minf(2.6, WALK_M / maxf(v, 0.1)) if v < 1.3 else (lerpf(WALK_M / 1.3, 0.76, (v - 1.3) / 1.7) if v < 3.0 else lerpf(0.76, 0.68, minf(1.0, (v - 3.0) / 1.4)))
+	var M := moves; var wk := "formal" if outfit == "cap" else "walk"; var spin := _smooth(0.5, 1.8, absf(turn)) * (1 - _smooth(0.1, 0.5, v)); var go := maxf(_smooth(0.05, 0.45, v), 0.6 * spin); var T := minf(2.6, WALK_M / maxf(v, 0.1)) if v < 1.3 else (lerpf(WALK_M / 1.3, 0.76, (v - 1.3) / 1.7) if v < 3.0 else lerpf(0.76, 0.68, minf(1.0, (v - 3.0) / 1.4)))
 	var kl := 0.0      # how much of the run the legs take: measured so that the standing foot does not slide (tools/slip_check.gd)
 	for i in RUN_K.size() - 1:
 		if v > RUN_K[i][0]: kl = lerpf(RUN_K[i][1], RUN_K[i + 1][1], minf(1.0, (v - RUN_K[i][0]) / (RUN_K[i + 1][0] - RUN_K[i][0])))
 	var k1 := maxf(kl, _smooth(1.7, 3.0, v) * 0.72)
-	mv_t = fposmod(mv_t + (-1.0 if back else 1.0) * dt / T * (1.0 if v > 0.02 else 0.0), 1.0); idle_t = fposmod(idle_t + dt / float(M.clips.idle.dur), 1.0)
+	mv_t = fposmod(mv_t + (-1.0 if back else 1.0) * dt / T * (1.0 if v > 0.02 else 0.0) + dt * spin * 1.25 * (1 - _smooth(0.1, 0.5, v)), 1.0); idle_t = fposmod(idle_t + dt / float(M.clips.idle.dur), 1.0)
 	var pose_m: Array = _clip(wk, mv_t + float(M.clips[wk].front_l)); var low: float = M.clips[wk].low
 	if k1 > 0.001:
 		var pj: Array = _clip("jog", mv_t + float(M.clips.jog.front_l)); var bn: Array = M.bones; low = lerpf(low, M.clips.jog.low, kl); pose_m[0] = (pose_m[0] as Vector3).lerp(pj[0], kl)
@@ -60,6 +61,15 @@ func _recorded(v: float, back: bool, dt: float) -> void:
 	var bones: Array = M.bones
 	for j in bones.size(): Q[bones[j]] = pose_m[j + 1]
 	P.hips = R.hips + (pose_m[0] as Vector3) + Vector3(0, (R.footL as Vector3).y - low, 0)
+	# weight: the trunk leans into a start and back against a stop, and into a bend; the shoulders lead the turn. The legs stay under it
+	var ln := clampf(-push * 0.030, -0.17, 0.15) * (-1.0 if back else 1.0); var bk := clampf(turn * v * 0.045, -0.24, 0.24); var tw := clampf(turn * 0.07, -0.22, 0.22)
+	if absf(ln) + absf(bk) + absf(tw) > 0.002:
+		P.hips = (P.hips as Vector3) + Vector3(-bk * 0.22, -absf(ln) * 0.05, ln * 0.22)
+		for q in [["hips", 0.35], ["spine", 0.70], ["chest", 1.0], ["neck", 0.60], ["head", 0.25]]: Q[q[0]] = _eul(ln * q[1], tw * q[1], bk * q[1]) * (Q[q[0]] as Quaternion)
+		var up_ := _eul(ln, tw, bk); var arm := _eul(ln * 0.55, tw, bk * 0.6)
+		for f in ["L", "R"]:
+			Q["clav" + f] = up_ * (Q["clav" + f] as Quaternion)
+			for n in ["arm", "fore", "hand"]: Q[n + f] = arm * (Q[n + f] as Quaternion)
 	Q.neck = _eul(look_p * 0.35, look_y * 0.45, 0) * (Q.neck as Quaternion); Q.head = _eul(look_p * 0.6, look_y * 0.55, 0) * (Q.head as Quaternion)
 	for f in ["L", "R"]:
 		Q["sho" + f] = (Q["clav" + f] as Quaternion).slerp(Q["arm" + f], 0.5); Q["twi" + f] = (Q["fore" + f] as Quaternion).slerp(Q["hand" + f], 0.5)
@@ -162,6 +172,9 @@ const BACK := Vector3(0, 0, 1); const FRONT := Vector3(0, 0, -1)
 func pose(s: Dictionary, dt: float) -> void:
 	if not ok: return
 	clock += dt; var v: float = s.get("speed", 0.0); var sit: bool = s.get("mode", "walk") == "sit"; amt += ((0.0 if sit else _smooth(0.05, 0.5, absf(v))) - amt) * (1 - exp(-dt * 9)); var run := _smooth(2.2, 3.4, absf(v)); var T := clampf(1.30 - 0.17 * absf(v), 0.66, 1.25)
+	if dt > 0:
+		var a := clampf((v - v_was) / dt, -9.0, 9.0); var w := clampf(wrapf(rotation.y - yaw_was, -PI, PI) / dt, -5.0, 5.0); v_was = v; yaw_was = rotation.y
+		push += (a - push) * (1 - exp(-dt * 7)); turn += (w - turn) * (1 - exp(-dt * 7))
 	var was := phase; phase = fposmod(phase + dt / T * (signf(v) if v != 0 else 1.0) * (1.0 if absf(v) > 0.02 else 0.0) + 1, 1.0)
 	if (was < 0.5) != (phase < 0.5): steps += 1
 	var c2 := cos(phase * 2 * TAU); var s1 := sin(phase * TAU); var c1 := cos(phase * TAU); var br := sin(clock * 1.5); var sway := sin(clock * 0.43)
