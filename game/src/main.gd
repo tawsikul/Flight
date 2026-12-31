@@ -12,6 +12,7 @@ const Stands = preload("res://src/stands.gd")
 const Systems = preload("res://src/systems.gd")
 const Nav = preload("res://src/nav.gd")
 const Ways = preload("res://src/ways.gd")
+const Guide = preload("res://src/guide.gd")
 const Cameras = preload("res://src/cameras.gd")
 const Spray = preload("res://src/spray.gd")
 const Weather = preload("res://src/weather.gd")
@@ -36,14 +37,16 @@ var cam_dir := Vector3(0, 0, -1); var look := Vector2.ZERO; var view := "chase";
 var H: Hud; var screen := "home"; var paused := false; var began = false; var hud_t := 0.0; var ped_at := Vector2.ZERO; var home_i := 0; var start_at := "runway"; var cam_t := 0.0; var muted := false
 var ui: CanvasLayer
 var snd := {}
-var fps_t := 0.0
-var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var fps_t := 0.0; var fps_worst := 0.0
+var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var guide := Guide.new(); var up_t := 0.0; var went_up := false; var after := false; var flown0 := false; var flap_t := 0.0; var g_flap_was := 0; var oops := {}; var still_t := 0.0; var rolled := false; var down1 := 0.0; var off_line := 0.0; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
 	nav.m = self
+	guide.noticed = func(_n) -> void: _play("chime", 0.7, 1.0)
+	guide.settled = func(_id) -> void: oops = {}; say("Good. All sorted")
 	World.setup()
 	planes = JSON.parse_string(FileAccess.get_file_as_string("res://data/planes.json"))
 	for k in planes: Phys.prepare(planes[k])
@@ -81,7 +84,7 @@ func _ready() -> void:
 	weather.choose(cfg.get_value("game", "wx", "fair"))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("wx="): weather.choose(a.substr(3))
-	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); sys.tank.real = cfg.get_value("game", "fuel", "real") == "real"; _set_gfx(cfg.get_value("game", "gfx", "high"), false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
+	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); guide.on = cfg.get_value("game", "steps", "off") == "on"; sys.tank.real = cfg.get_value("game", "fuel", "real") == "real"; _set_gfx(cfg.get_value("game", "gfx", "high"), false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("gfx="): _set_gfx(a.substr(4), false)
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
@@ -111,6 +114,7 @@ func start(where = false) -> void:
 		if stand.is_empty(): where = false
 	began = where; var kind: String = P.kind; var up: bool = where is String or where; var gear_up := 0 if not P.fixedGear else 1
 	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({}); sys.fuel_fresh(P); ways.hide_line(); bound = {}
+	rolled = false; went_up = false; after = false; flown0 = false; up_t = 0.0; flap_t = 0.0; still_t = 0.0; g_flap_was = 0; oops = {}; down1 = 0.0; off_line = 0.0; guide.reset()
 	inp.rev = 0.0; inp.chute = 0; inp.pedal = 0.0; inp.spoilers = 0; inp.trim = 0.0; inp.gear = 1; inp.flaps = 0; inp.brake = 0.0; foot = 0.0
 	if not stand.is_empty():
 		s = Phys.spawn(P, stand.x, stand.z, stand.hdg, World); s.up = 0.0; s.fire = 0.0; inp.throttle = 0.0; up = false
@@ -170,7 +174,7 @@ func _auto(dt: float) -> void:
 
 # ---------------------------------------------------------------- every picture
 func _process(dt: float) -> void:
-	dt = minf(dt, 0.1)
+	fps_worst = maxf(fps_worst, dt); dt = minf(dt, 0.1)
 	if screen == "fly" or (screen == "sheet" and not paused):
 		_controls(dt)
 		if tug != null: _towing(dt)
@@ -255,7 +259,7 @@ func _sound(_dt: float) -> void:
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["far", "Approach", "Out to one side, on the autopilot"], ["high", "Up high", "Already at cruising height and speed. The Blackbird: Mach 3.2, 79,000 ft"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bAtc", "bForm", "bAirFuel", "bSong", "bGuide"]      # in the browser game, not in this one yet: shown, but dimmed
+const NOT_YET := ["bAtc", "bForm", "bAirFuel", "bSong"]      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -347,6 +351,12 @@ func _plane_items(after: Callable) -> Array:
 func _tap(id: String) -> void:
 	if id.begins_with("pals"): _pals_tap(id); return
 	if id.begins_with("ap:"): _ap_tap(id); return
+	if id.begins_with("guide:x:"): guide.tap_x(id.begins_with("guide:x:bad:"), id.substr(12)); H.guide_key = "?"; hud_t = 0.0; return
+	if id.begins_with("guide:pt:"):      # show where that button is
+		var what := id.substr(9)
+		if what == "bAP" and not H.ap_box.visible: H.ap_box.visible = true; H.ap_draw(sys.ap, nav)
+		if not H.point_at(what): say("Look for it in the cockpit")
+		return
 	match id:
 		"bGear":
 			if P.fixedGear: say("These wheels are fixed")
@@ -396,8 +406,9 @@ func _tap(id: String) -> void:
 		"bPlane": H.open_menu("bPlane", _plane_items(func() -> void: H.shut_menu()))
 		"bSound": muted = not muted; AudioServer.set_bus_mute(0, muted); _save("muted", muted)
 		"bNet", "hNet": H.shut_pick(); _pals()
-		"hSet": H.open_menu("hSet", [["Graphics", GFX[gfx].name, false, func() -> void: _gfx_menu.call_deferred("hSet"), true], ["Sound", "on" if not muted else "off", false, func() -> void: _tap("bSound")]])
+		"hSet": H.open_menu("hSet", [["Graphics", GFX[gfx].name, false, func() -> void: _gfx_menu.call_deferred("hSet"), true], ["Sound", "on" if not muted else "off", false, func() -> void: _tap("bSound")], ["Co-pilot's steps", "On: it tells you what comes next" if guide.on else "Off: it only speaks up when something is wrong", false, func() -> void: _tap("bGuide")]])
 		"bGfx": _gfx_menu("bGfx")
+		"bGuide": guide.on = not guide.on; _save("steps", "on" if guide.on else "off"); H.guide_key = "?"; hud_t = 0.0
 		"bTank": H.open_menu("bTank", [["Real", "It burns, and empty tanks stop the engines", sys.tank.real, func() -> void:
 			sys.tank.real = true; _save("fuel", "real")
 			if sys.tank.kg < Systems.full(P) * 0.1: sys.tank.kg = Systems.full(P)
@@ -506,7 +517,7 @@ func _untug(t: String, brake := true) -> void:
 func _taxi_to(to: Dictionary) -> bool:
 	bound = to
 	if to.is_empty(): ways.hide_line(); return false
-	var rw: bool = to.has("dx") and to.has("len"); var L := ways.way(home_i, s.p[0], s.p[2], Vector2(to.x + to.dx * 60, to.z + to.dz * 60) if rw else Vector2(to.x, to.z))
+	var rw: bool = to.has("dx") and to.has("len"); var L := ways.way(int(to.get("ai", home_i)), s.p[0], s.p[2], Vector2(to.x + to.dx * 60, to.z + to.dz * 60) if rw else Vector2(to.x, to.z))
 	if L.is_empty(): ways.hide_line(); return false
 	if rw: L.append(Vector2(to.x + to.dx * 130, to.z + to.dz * 130))
 	ways.show_line([Vector2(s.p[0], s.p[2])] + L); return true
@@ -678,6 +689,75 @@ func _gfx_pace() -> void:
 	else: gfx_ok = 0
 
 func _tank_text() -> String: return "%d%%, real" % ceili(sys.low(P) * 100) if sys.tank.real else "never runs out"
+# ---- what the plane is doing right now, for the co-pilot (onRunway, look2 in game.js). Ten times a second
+func _on_runway(h: float):
+	var b = null; var bd := 1e9; var bi := 0
+	for ai in mini(3, World.AIRPORTS.size()):
+		for q in Nav.ends_of(World.AIRPORTS[ai]):
+			var x: float = s.p[0] - q.x; var z: float = s.p[2] - q.z; var al: float = x * q.dx + z * q.dz; var ac: float = absf(z * q.dx - x * q.dz); var off := absf(fposmod(h - q.hdg + 540, 360.0) - 180)
+			if al > -40 and al < q.len + 40 and ac < q.wid / 2 + 4 and off < bd: bd = off; b = q; bi = ai
+	return null if b == null else {"q": b, "off": fposmod(h - b.hdg + 540, 360.0) - 180, "ai": bi}
+func _look2(a: Vector3, kt: int, vs: int, agl: float) -> void:
+	if screen != "fly" or s == null: return
+	const dt := 0.1
+	var low: float = float(P.wheels[1].r[1]) if P.wheels.size() > 1 else 0.0; var ft := maxf(0.0, (agl + low) * FT); var ground: bool = s.wheels_down > 0; var gk := Vector2(s.v[0], s.v[2]).length() * KT; var i: int = inp.flaps
+	if not ground:
+		up_t += dt
+		if not went_up and up_t > 0.3 and up_t < 6 and ft < 400 and vs > 150: went_up = true
+		if ft > 2600 or (vs < -350 and ft > 500 and up_t > 25): went_up = false
+		if up_t > 3:
+			after = true
+			if not bound.is_empty(): bound = {}; ways.hide_line()
+			if ft > 200: stand = {}
+		flown0 = true
+	else:
+		if up_t > 3: went_up = false
+		up_t = 0.0; flown0 = false
+	if i < g_flap_was: flap_t = 14.0; oops["flaps"] = maxi(int(oops.get("flaps", 0)), g_flap_was)
+	elif flap_t > 0 and guide.card == null:
+		flap_t -= dt
+		if flap_t <= 0: oops["flaps"] = 0
+	if i >= int(oops.get("flaps", 0)) and guide.card == null: oops["flaps"] = 0
+	g_flap_was = i
+	var bad := {"cutL": sys.cutL > 0, "cutR": sys.cutR > 0, "mags": sys.mags < 1, "mix": sys.mixture < 0.12}
+	for k in bad: oops[k] = (oops.get(k, false) or bad[k]) if guide.card != null else bad[k]
+	var rw = _on_runway(a.x) if ground else null; var d = nav.dev() if nav.end() != null else null; var run: bool = sys.want_run(P) > 0.99 and sys.run > 0.9; var big: bool = P.kind == "airliner"; var near: float = {"airliner": 32000.0, "prop": 9500.0, "fighter": 26000.0}[P.kind]
+	var final: bool = d != null and not ground and d.t > -d.q.len and d.dist < 13000 and absf(d.facing) < 45 and absf(d.loc) < 6 and not went_up
+	# landed and slow: the green line to a free stand
+	if ground and s.air_t < 0.1 and after and rw != null and gk < 45 and bound.is_empty() and tug == null:
+		var st := Stands.pick(World.AIRPORTS[rw.ai], rw.ai, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35), 0.0)
+		if not st.is_empty(): st["ai"] = rw.ai; _taxi_to(st); stand = st; pushed = false
+	if not bound.is_empty() and ground and not ways.path.is_empty() and tug == null:      # far off the line: draw it again from here
+		var w := ways.along(s.p[0], s.p[2]); off_line = off_line + dt if (not w.is_empty() and w.d > 70 and gk > 3) else 0.0
+		if off_line > 3: off_line = 0.0; _taxi_to(bound)
+	still_t = still_t + dt if (ground and gk < 1) else 0.0; var at_stand: bool = after and not stand.is_empty() and Vector2(s.p[0] - stand.x, s.p[2] - stand.z).length() < 30
+	if tug != null: pushed = true
+	elif ground and gk > 6: rolled = true
+	# parked with the engines off for a while: ready for the next flight
+	if at_stand and gk < 1 and sys.run < 0.05:
+		down1 += dt
+		if down1 > 9:
+			var off := absf(fposmod(a.x - stand.hdg + 540, 360.0) - 180); stand["in"] = off < 90 if stand.get("in", false) else off > 90; after = false; pushed = false; rolled = false; down1 = 0.0
+			var E: Dictionary = nav.best(Nav.ends_of(World.AIRPORTS[home_i]), 0, 0, false); _taxi_to(E)
+	else: down1 = 0.0
+	var phase := ""
+	if ground:
+		if after: phase = "landed" if gk > 35 else ("stop" if ((at_stand and gk < 6) or (still_t > 6 and rw == null)) else "taxi")
+		elif rw != null and absf(rw.off) < 40: phase = "roll" if gk > 30 else "line"
+		else: phase = "park" if ((not stand.is_empty() and not rolled) or tug != null) else "taxi"
+	elif went_up: phase = "climb"
+	elif final and ft < 130: phase = "flare"
+	elif d != null and d.dist < near and (s.p[1] - d.q.elev[d.q.e]) < near * 0.075 + 250 and ((nav.to_go(d.t, d.v) < near * 0.38) if sys.ap.nav else (d.t > -300 and absf(d.facing) < 100)): phase = "approach"
+	else: phase = "cruise"
+	if phase == "roll" and not ways.path.is_empty(): ways.hide_line()
+	var f: float = s.flap if P.autoFlap else float(P.flaps[i][1]); var tf: int = P.takeoffFlap; var V := func(x: float) -> float: return nav.slowest(x) * KT
+	var view := guide.update({"P": P, "kind": "fighter" if P.get("mil", false) else P.kind, "sys": sys, "ap": sys.ap, "was": oops, "ground": ground or up_t < 0.35, "kt": kt, "vs": vs, "agl": ft, "paved": World.paved(s.p[0], s.p[2]), "wreck": s.crashed != "" or s.belly,
+		"run": sys.run, "runs": run, "alt": s.p[1] * FT, "thr": inp.throttle, "rev": inp.rev, "chute": s.chute, "brake": parked, "flaps": i, "wasFlaps": int(oops.get("flaps", 0)), "flapsOkTo": P.autoFlap or absi(i - tf) <= (1 if tf else 0), "spoilers": inp.spoilers,
+		"gearDown": inp.gear != 0 or P.fixedGear, "gear": s.gear, "trim": inp.trim, "mach": s.mach, "stall": s.stall > 0.35, "bank": a.z, "gk": gk, "vr": P.vRotate * KT, "vapp": P.vApp * KT, "vmin": V.call(f), "vclean": V.call(0.0) * (1.24 if big else 1.3),
+		"vfe": 268 - 86 * f if big else ((110.0 if f < 0.5 else 85.0) if P.kind == "prop" else 400.0), "vlo": 270.0 if big else 300.0, "climbing": went_up or (vs > 300 and inp.throttle > 0.6), "final": final, "phase": phase, "nosein": stand.get("in", false), "pushed": pushed, "tug": tug != null,
+		"rw": str(bound.name) if (bound.has("name") and bound.has("len")) else (str(rw.q.name) if rw != null else ""), "off": float(rw.off) if rw != null else 0.0, "after": after, "toStand": after and not ways.path.is_empty(), "dest": nav.long_name(), "land": str(d.q.name) if d != null else "",
+		"km": roundi(maxf(nav.far(), 0.0) / 1000.0), "left": float(d.dist) if d != null else 0.0, "gs": float(d.gs) if (d != null and d.t > 800) else 0.0}, dt)
+	H.guide_paint(view)
 func _me_now() -> Dictionary: return {"x": s.p[0], "z": s.p[2], "h": deg_to_rad(Phys.attitude(s).x), "P": P, "air": s.wheels_down == 0, "agl": maxf(1.0, s.p[1] - World.height(s.p[0], s.p[2])), "v": Vector2(s.v[0], s.v[2]).length()}
 func _pals_now() -> Array:
 	var pl: Array = []
@@ -711,6 +791,7 @@ func _hud(dt: float) -> void:
 	H.b.bRev.visible = P.get("reverse", 0) > 0; H.b.bRev.on = inp.rev > 0
 	H.txt("tAP", sys.ap_text()); H.b.bAP.on = sys.ap.on; H.ap_draw(sys.ap, nav)
 	H.txt("tEng", sys.text(P)); H.b.bEng.on = sys.want_run(P) < 0.99
+	H.txt("tGuide", "on" if guide.on else "off"); _look2(a, kt, vs, agl)
 	H.b.bPush.visible = s.wheels_down > 0 and (tug != null or (_at_stand() and not pushed)); H.txt("bPush", "Stop the tug" if tug != null else "Push back")
 	var n := net.peers.size(); H.txt("tNet", ("%d friends" % n if n > 1 else "1 friend") if n else ("waiting" if net.online else ("joining" if net.code != "" else "solo")))
 	H.txt("hNetT", ("%d friends here" % n if n > 1 else "1 friend here") if n else ("waiting" if net.code != "" else "solo")); H.txt("nav", "%d players in the sky" % (n + 1) if n else "")
@@ -718,6 +799,6 @@ func _hud(dt: float) -> void:
 	H.txt("warn", "Stall: push the nose down" if s.stall > 0.35 and not s.cobra > 0 else ("Wheels are up" if low else ("Wheels are up: sliding on the belly" if s.belly and s.scrape > 1 and s.crashed == "" else "")))
 	for id in ["nav", "warn"]: H.t[id].visible = screen == "fly" and H.t[id].text != ""
 	if H.pals.visible: H.txt("palsSt", _pals_status())
-	fps_t -= dt
 	if screen == "fly" and shot_at < 0: _gfx_pace()
-	if H.b.fps.visible: H.txt("fps", "%d FPS" % roundi(Engine.get_frames_per_second()))
+	var now_s := Time.get_ticks_msec() / 1000.0      # the frame counter at the top: pictures in the last second, and the slowest single one
+	if now_s - fps_t >= 0.5: fps_t = now_s; H.b.fps.visible = true; H.txt("fps", "%d FPS  low %d" % [roundi(Engine.get_frames_per_second()), roundi(1.0 / maxf(fps_worst, 0.001))]); fps_worst = 0.0

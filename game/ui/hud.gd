@@ -103,7 +103,7 @@ func build() -> void:
 	say_box = PanelContainer.new(); say_box.add_theme_stylebox_override("panel", box(Color(10 / 255.0, 16 / 255.0, 22 / 255.0, 0.78), Color.TRANSPARENT, 0, 7, 14, 7)); say_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; say_box.mouse_filter = Control.MOUSE_FILTER_IGNORE; say_box.modulate.a = 0; topc.add_child(say_box)
 	t["say"] = lab("", 16, 600); (t.say as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; say_box.add_child(t.say)
 	fly_ui = [colL, colR, stL, stR, pw, under, feet, bar, tags, mini_box]
-	_build_ap(); _build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
+	_build_guide(); _build_ap(); _build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
 	big = BigMap.new(); add_child(big); big.setup(self)
 	resized.connect(_fit); _fit()
 
@@ -137,6 +137,9 @@ func tick(dt: float) -> void:
 	if say_t > 0: say_t -= dt
 	say_box.modulate.a = move_toward(say_box.modulate.a, 1.0 if say_t > 0 else 0.0, dt / 0.16)
 	if pals.visible: pals.position = ((size - pals.size) / 2).round()
+	if here_t > 0:
+		here_t -= dt; here.visible = here_t > 0 and is_instance_valid(here_at) and here_at.is_visible_in_tree()
+		if here.visible: var g := 3.0 + 2.0 + 2.5 * sin((3.2 - here_t) * TAU); var r := Rect2(here_at.global_position - global_position, here_at.size).grow(g + 4); here.position = r.position; here.size = r.size
 	if cur == "fly": mini_box.visible = mini_on and not ap_box.visible; stL.visible = big.open == ""; stR.visible = big.open == ""      # the panel takes the mini map's attention (as in the browser game)
 	if ap_box.visible:
 		ap_place()
@@ -155,6 +158,7 @@ func mode(m: String) -> void:
 	for id in ["nav", "warn", "hint"]: (t[id] as Control).visible = m == "fly" and (t[id] as Label).text != ""
 	say_box.visible = m == "fly"
 	if m != "fly": shut_menu(); ap_box.visible = false; big.close()
+	guide_box.visible = m == "fly" and guide_key != ""; if m != "fly": here_t = 0.0; here.visible = false
 	if m != "home": shut_pick()
 
 # ---------------------------------------------------------------- after a crash
@@ -386,6 +390,49 @@ func ap_place() -> void:
 	var w := minf(560, size.x - 2 * (COL + STICK + 46)); ap_box.custom_minimum_size.x = w; ap_box.reset_size()
 	if ap_ils: ap_ils.visible = size.x > 930
 	ap_box.position = Vector2(((size.x - ap_box.size.x) / 2), size.y - (BAR + 18 + BTN) - ap_box.size.y).round()
+
+# ---------------------------------------------------------------- the co-pilot's card (the card in guide.js)
+var guide_box: PanelContainer; var guide_key := ""; var here: Panel; var here_at: Control; var here_t := 0.0
+func _build_guide() -> void:
+	guide_box = PanelContainer.new(); guide_box.visible = false; guide_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; topc.add_child(guide_box); topc.move_child(guide_box, 1)
+	here = Panel.new(); here.add_theme_stylebox_override("panel", box(Color.TRANSPARENT, WARM, 4, 9, 0, 0)); here.mouse_filter = Control.MOUSE_FILTER_IGNORE; here.visible = false; add_child(here)
+func guide_paint(v: Dictionary) -> void:
+	var now := JSON.stringify(v) if not v.is_empty() else ""
+	if now == guide_key: return
+	guide_key = now
+	for c in guide_box.get_children(): guide_box.remove_child(c); c.queue_free()
+	guide_box.visible = not v.is_empty()
+	if v.is_empty(): return
+	var bad: bool = v.bad; var small := BTN <= 34
+	guide_box.add_theme_stylebox_override("panel", box(Color(74 / 255.0, 16 / 255.0, 12 / 255.0, 0.9), BAD, 1, 10, 10, 7) if bad else box(GLASS, Color.TRANSPARENT, 0, 10, 10, 7)); guide_box.custom_minimum_size.x = minf(470.0 if bad else 430.0, size.x - 2 * COL - 48)
+	var col := VBoxContainer.new(); col.add_theme_constant_override("separation", 1); guide_box.add_child(col)
+	var head := HBoxContainer.new(); head.add_theme_constant_override("separation", 8); col.add_child(head)
+	var h := lab(v.title, (16.0 if small else 19.0) if bad else 15.0, 700, Color.WHITE, 1.0 if bad else 0.9); h.size_flags_horizontal = Control.SIZE_EXPAND_FILL; head.add_child(h)
+	if v.count != "": head.add_child(lab(v.count, 13, 500, Color.WHITE, 0.8))
+	if bad or v.more:
+		var x := Tap.new(); x.looks(box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 4, 4, 0)); var xl := lab("Close" if bad else ("Less" if v.open else "All steps"), 13, 500, Color.WHITE, 0.85); x.add_child(xl); head.add_child(x)
+		var ul := ColorRect.new(); ul.color = Color(1, 1, 1, 0.85); ul.mouse_filter = Control.MOUSE_FILTER_IGNORE; ul.custom_minimum_size = Vector2(0, 1); ul.size_flags_vertical = Control.SIZE_SHRINK_END; x.add_child(ul)
+		var id: String = v.id; x.tapped.connect(func() -> void: tap.emit("guide:x:" + ("bad:" + id if bad else "more")))
+	if v.why != "" and not (bad and small): var p := lab(v.why, 14, 500); p.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; col.add_child(p)
+	for i in (v.steps as Array).size():
+		var st: Array = v.steps[i]; var ok: bool = st[1]; var cur: bool = not ok and i == int(v.next)
+		if bad and small and not cur: continue
+		var row := Tap.new(); row.looks(box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 6, 6, 3), box(Color(1, 1, 1, 0.18), Color.TRANSPARENT, 0, 6, 6, 3)); col.add_child(row)
+		var hb := HBoxContainer.new(); hb.add_theme_constant_override("separation", 6); hb.mouse_filter = Control.MOUSE_FILTER_IGNORE; row.add_child(hb)
+		var dot := Control.new(); dot.custom_minimum_size = Vector2(16, 18); dot.mouse_filter = Control.MOUSE_FILTER_IGNORE; hb.add_child(dot)
+		dot.draw.connect(func() -> void:
+			if ok: dot.draw_polyline(PackedVector2Array([Vector2(2, 9), Vector2(6, 14), Vector2(13, 3)]), Color("6fe08a"), 2.5, true)
+			elif cur: dot.draw_circle(Vector2(7, 9), 7, WARM)
+			else: dot.draw_arc(Vector2(7, 9), 6, 0, TAU, 24, Color.WHITE, 2.0, true))
+		var l := lab(st[0], 14.5 if small else 15.5, 700 if cur else 500, Color.WHITE, 0.6 if ok else (1.0 if cur else 0.75)); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hb.add_child(l)
+		var what: String = st[2]
+		if what == "" or ok: row.off = true; row.modulate.a = 1.0
+		else: row.tapped.connect(func() -> void: tap.emit("guide:pt:" + what))
+## show where a button is: a warm frame round it that beats for three seconds. false when it is not on the screen
+func point_at(id: String) -> bool:
+	var c: Control = stL if id == "stL" else (stR if id == "stR" else b.get(id))
+	if c == null or not c.is_visible_in_tree(): return false
+	here_at = c; here_t = 3.2; return true
 
 # ---------------------------------------------------------------- about this plane (facts.js)
 var facts: Control
