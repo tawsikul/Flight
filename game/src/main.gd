@@ -301,6 +301,7 @@ func _process(dt: float) -> void:
 			if shot_n == 0 and not going: var eq := earth_at.split(","); visit(Globe.code(eq[0]), (true if eq[1] == "air" else eq[1]) if eq.size() > 1 else false)
 			if going and shot_n > 0: return
 		shot_n += 1
+		if shot_n == shot_at - 40 and "out" in OS.get_cmdline_user_args(): _tap("bOut")      # for a test picture of the pilot standing beside the plane
 		if shot_n == shot_at - 12 and "boom" in OS.get_cmdline_user_args(): s.crashed = "A test crash"      # for a test picture of fire and smoke
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
 		if shot_n == shot_at:

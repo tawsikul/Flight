@@ -7,7 +7,7 @@ func _init() -> void:
 	var fl := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(30, 30); fl.mesh = pm; var fm := StandardMaterial3D.new(); fm.albedo_color = Color(0.45, 0.47, 0.45); fl.material_override = fm; w.add_child(fl)
 	var L := []; var k := 0
 	for q in [["ga", "a", 0.0, 0.0], ["ga", "a", 1.4, 0.0], ["jet", "b", 1.4, 0.3], ["cap", "c", 4.2, 0.0], ["cap", "a", 4.2, 0.35], ["ga", "c", 0.0, 0.0]]:
-		var p = Person.new(); w.add_child(p); p.setup(q[0], q[1]); p.position = Vector3(-3.0 + k * 1.2, 0, 0); p.rotation.y = -PI / 2 if k < 5 else PI; p.phase = q[3]; L.append([p, q[2]]); k += 1
+		var p = Person.new(); w.add_child(p); p.setup(q[0], q[1]); p.position = Vector3(-3.0 + k * 1.2, 0, 0); p.rotation.y = -PI / 2 if k < 4 else PI; p.phase = q[3]; L.append([p, q[2]]); k += 1
 	var cam := Camera3D.new(); cam.position = Vector3(0, 1.1, -5.2); cam.fov = 40; w.add_child(cam); cam.look_at_from_position(Vector3(0, 1.1, -5.2), Vector3(0, 0.95, 0)); cam.current = true
 	for i in 8:
 		for q in L: q[0].pose({"mode": "walk", "speed": q[1]}, 0.12 if i > 0 else 0.001)
