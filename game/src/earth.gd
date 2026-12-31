@@ -105,7 +105,7 @@ func _busy_http() -> int:
 func _work(fn: Callable) -> Variant:
 	var j := Job.new(); _flying += 1
 	WorkerThreadPool.add_task(func() -> void:
-		var r = fn.call(); j.finish.call_deferred(r))
+		var r = fn.call() if fn.is_valid() else null; j.finish.call_deferred(r))
 	if not j.fin: await j.done
 	_flying -= 1; return j.out
 
@@ -403,6 +403,81 @@ static func _paint(base: Image, V: Dictionary, gain: Array, z: int, x: int, y: i
 		qn = (qn * 1664525 + 1013904223) & 0xFFFFFFFF; var e := ((qn >> 24) - 128) * 0.055; var o := i * 3; var p := i * 4
 		out[p] = clampi(int(d[o] + e), 0, 255); out[p + 1] = clampi(int(d[o + 1] + e), 0, 255); out[p + 2] = clampi(int(d[o + 2] + e), 0, 255); out[p + 3] = 204 if (wm != null and wm.d[i] != 0) else 255
 	return Image.create_from_data(DEM, DEM, false, Image.FORMAT_RGBA8, out)
+
+# ---------------------------------------------------------------- buildings as real blocks: walls and roofs for one 2 km square (blocks() in earthwork.js)
+static func _flat_roof(r) -> PackedInt32Array:      # cut a flat outline into triangles, one ear at a time
+	var n: int = r.size() / 2; var I: Array = range(n); var out := PackedInt32Array(); var guard := 0
+	while I.size() > 3 and guard < 4000:
+		guard += 1; var cut := false
+		for i in I.size():
+			var a: int = I[(i + I.size() - 1) % I.size()]; var b: int = I[i]; var c: int = I[(i + 1) % I.size()]
+			var ax: float = r[a * 2]; var ay: float = r[a * 2 + 1]; var bx: float = r[b * 2]; var by: float = r[b * 2 + 1]; var cx: float = r[c * 2]; var cy: float = r[c * 2 + 1]
+			if (bx - ax) * (cy - ay) - (cx - ax) * (by - ay) <= 0: continue
+			var ok := true
+			for p in I:
+				if p == a or p == b or p == c: continue
+				var px: float = r[p * 2]; var py: float = r[p * 2 + 1]
+				if (bx - ax) * (py - ay) - (px - ax) * (by - ay) >= 0 and (cx - bx) * (py - by) - (px - bx) * (cy - by) >= 0 and (ax - cx) * (py - cy) - (px - cx) * (ay - cy) >= 0: ok = false; break
+			if ok: out.append(a); out.append(b); out.append(c); I.remove_at(i); cut = true; break
+		if not cut: break
+	if I.size() == 3: out.append(I[0]); out.append(I[1]); out.append(I[2])
+	return out
+## gives {P, C, K, I, count}: corners (x and z in parts of the square, y in metres above the ground there, below 0 = the foot), colours (alpha 1 = roof), metres along the wall and up it
+static func _blocks(V: Dictionary, y: int, most: int, ground: Callable) -> Dictionary:
+	var size := ROUND * cos(lat_of((y + 0.5) / 16384.0) * RAD) / 16384.0; var L: Array = []
+	for F in V.get("buildings", []):
+		if F.type != 3 or F.props.get("hide_3d", false) or F.rings.is_empty(): continue
+		var r = F.rings[0]
+		if r.size() < 6: continue
+		var a := 0.0; var cx := 0.0; var cy := 0.0; var m: int = r.size()
+		for i in range(0, m, 2): var j := (i + 2) % m; a += r[i] * r[j + 1] - r[j] * r[i + 1]; cx += r[i]; cy += r[i + 1]
+		cx /= m / 2.0; cy /= m / 2.0
+		if cx < 0 or cy < 0 or cx >= 1 or cy >= 1: continue
+		var A := absf(a) / 2 * size * size
+		if A < 18: continue
+		L.append([F, A, a, cx, cy])
+	L.sort_custom(func(p, q) -> bool: return p[1] > q[1])
+	if L.size() > most: L.resize(most)
+	var P := PackedVector3Array(); var N := PackedVector3Array(); var C := PackedColorArray(); var K := PackedVector2Array(); var I := PackedInt32Array(); var v := 0
+	for q in L:
+		var F: Dictionary = q[0]; var A: float = q[1]; var r: PackedFloat32Array = F.rings[0]
+		if r.size() >= 4 and r[0] == r[r.size() - 2] and r[1] == r[r.size() - 1]: r = r.slice(0, r.size() - 2)
+		if q[2] < 0:
+			var rv := PackedFloat32Array()
+			for i in range(r.size() - 2, -1, -2): rv.append(r[i]); rv.append(r[i + 1])
+			r = rv
+		if r.size() > 120 or r.size() < 6: continue
+		var hv := sin(r[0] * 12989.8 + r[1] * 78233.1) * 43758.5; var h0 := hv - floorf(hv); var ph = F.props.get("height", 0); var hp: float = float(ph) if (ph is float or ph is int) else str(ph).to_float()
+		var H := clampf(hp if hp > 1 else ((9 + h0 * 7) if A > 3000 else ((7 + h0 * 11) if A > 500 else 3.6 + h0 * 5)), 2.5, 830); var pl = F.props.get("min_height", 0); var lo := clampf(float(pl) if (pl is float or pl is int) else str(pl).to_float(), 0, H - 1)
+		var hf := sin(F.rings[0][0] * 12989.8 + F.rings[0][1] * 78233.1) * 43758.5; var rf: Array = ROOFS[int((hf - floorf(hf)) * ROOFS.size()) % ROOFS.size()]; var wc := Color((rf[0] * 0.55 + 96) / 255.0, (rf[1] * 0.55 + 94) / 255.0, (rf[2] * 0.55 + 92) / 255.0, 0.0); var rc := Color(rf[0] / 255.0, rf[1] / 255.0, rf[2] / 255.0, 1.0)
+		var g: float = ground.call(q[3], q[4]); var n: int = r.size() / 2
+		for i in n:
+			var j := (i + 1) % n; var x0 := r[i * 2]; var y0 := r[i * 2 + 1]; var x1 := r[j * 2]; var y1 := r[j * 2 + 1]; var dx := x1 - x0; var dy := y1 - y0; var l := maxf(sqrt(dx * dx + dy * dy), 1e-9); var ln := l * size
+			if ln < 0.3: continue
+			var nr := Vector3(dy / l, 0, -dx / l); var foot := (g - 2.5) if lo <= 0 else g + lo
+			P.append(Vector3(x0, foot, y0)); P.append(Vector3(x1, foot, y1)); P.append(Vector3(x1, g + H, y1)); P.append(Vector3(x0, g + H, y0))
+			K.append(Vector2(0, lo)); K.append(Vector2(ln, lo)); K.append(Vector2(ln, H)); K.append(Vector2(0, H))
+			for e in 4: N.append(nr); C.append(wc)
+			I.append_array(PackedInt32Array([v, v + 1, v + 2, v, v + 2, v + 3])); v += 4
+		var T := _flat_roof(r)
+		for i in n: P.append(Vector3(r[i * 2], g + H, r[i * 2 + 1])); N.append(Vector3.UP); C.append(rc); K.append(Vector2.ZERO)
+		for i in range(0, T.size(), 3): I.append_array(PackedInt32Array([v + T[i], v + T[i + 1], v + T[i + 2]]))
+		v += n
+	return {"P": P, "N": N, "C": C, "K": K, "I": I, "count": L.size()}
+## the houses of one 2 km square, standing on the ground as it is now. gives the arrays, or null when there are none
+func blocks(x: int, y: int, most: int, sh: Callable) -> Variant:
+	var V: Dictionary = await drawing(14, x, y, 8)
+	if V.get("buildings", []).is_empty(): return null
+	var t = dem_tile(12, x >> 2, y >> 2, 20)
+	if t != null and not t.done: await (t.wait as Job).done
+	var T = t.h if t != null else null; var tx := x >> 2; var ty := y >> 2; var ax: float = A.X; var ay: float = A.Y; var ak: float = A.k
+	var ground := func(u: float, v: float) -> float:      # u, v: parts of this square
+		var X := (x + u) / 16384.0; var Y := (y + v) / 16384.0; var h := 0.0
+		if T != null:
+			var gx := X * 4096.0 * DEM - 0.5 - tx * DEM; var gy := Y * 4096.0 * DEM - 0.5 - ty * DEM; var i := clampi(floori(gx), 0, DEM - 2); var j := clampi(floori(gy), 0, DEM - 2); var fu := clampf(gx - i, 0, 1); var fv := clampf(gy - j, 0, 1); var o := j * DEM + i
+			h = maxf(0.0, (T[o] * (1 - fu) + T[o + 1] * fu) * (1 - fv) + (T[o + DEM] * (1 - fu) + T[o + DEM + 1] * fu) * fv)
+		return sh.call((X - ax) * ak, (Y - ay) * ak, h) if sh.is_valid() else h
+	return await _work(func() -> Dictionary: return _blocks(V, y, most, ground))
 
 ## four smaller pictures side by side as one
 func _quads(urls: Array, pri: float, drop: Callable) -> Variant:

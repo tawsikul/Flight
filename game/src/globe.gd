@@ -634,6 +634,7 @@ func _away(v: bool) -> void:
 	if not v and on:
 		on = false; here = null; E.turn(false); m.world.show_island(true); m.forest.visible = true; m.ways.visible = true
 		for b in built.values().duplicate(): _remove(b)
+		for t in houses.values(): _drop(t)
 		World.swap_ground = Callable(); World.swap_paved = Callable(); World.swap_lift = Callable(); World.swap_water = Callable(); m.cam.far = 120000.0
 		World.AIRPORTS.clear(); World.AIRPORTS.append_array(home.ports); World.PAVED.clear(); World.PAVED.append_array(home.paved); m.on_ports()
 func go_home() -> void: _away(false)
@@ -648,6 +649,7 @@ func go(p: Dictionary, tell := Callable()) -> Variant:
 	busy = true
 	if tell.is_valid(): tell.call(0.05)
 	for b in built.values().duplicate(): _remove(b)
+	for t in houses.values(): _drop(t)
 	_away(true); here = p; E.leave(); E.anchor(p.lat, p.lon); _reshape_all(); E.prime(0, 0, 13)
 	var port = await _build(p)
 	if port == null: busy = false; return null
@@ -662,24 +664,61 @@ func settle(tell := Callable(), most := 25000.0) -> void:
 			calm += 1
 			if calm > 3: break
 		else: calm = 0
+		if E.best >= 13 and Time.get_ticks_msec() - t0 > 9000: break      # the close-up ground is painted on the device and may take a little longer: it sharpens while you look
 		if tell.is_valid(): tell.call(0.4 + 0.6 * clampf(1 - left / top, 0, 1))
 		await get_tree().create_timer(0.05).timeout
 ## a friend's place on my flat map. at: the middle of their map [lat, lon]; x, z: where they are on it
 func to_here(o: Array, x: float, z: float) -> Vector2:
 	var la: float = o[0]; var k0 := ROUND * cos(la * DEG); return Vector2(E.to_x(Earth.X_(o[1]) + x / k0), E.to_z(Earth.Y_(la) + z / k0))
+# ---------------------------------------------------------------- houses
+var houses := {}                       # square -> {key, i, j, mesh, seen, gone, k}
+var wall: ShaderMaterial; var houses_on := true
+func _town() -> void:
+	var p: Vector3 = m.cam.global_position; var Z := 16384.0; var w: float = E.A.k / Z; var cx := E.m_x(p.x) * Z; var cy := E.m_y(p.z) * Z; var far := 3600.0 if OS.has_feature("mobile") else 4600.0; var most := 2000 if OS.has_feature("mobile") else 2600
+	var R := ceili(far / w); var high := p.y - E.ground_at(p.x, p.z) > 3500; var want: Array = []
+	if not high and houses_on:
+		for j in range(floori(cy) - R, floori(cy) + R + 1):
+			for i in range(floori(cx) - R, floori(cx) + R + 1):
+				var d := Vector2(maxf(maxf(i - cx, 0), cx - i - 1), maxf(maxf(j - cy, 0), cy - j - 1)).length() * w
+				if d < far: want.append([d, i, j])
+	want.sort_custom(func(a, b) -> bool: return a[0] < b[0])
+	for q in want:
+		var key: int = q[1] * 1000000 + q[2]; var t = houses.get(key)
+		if t != null: t.seen = clock; continue
+		t = {"key": key, "i": q[1], "j": q[2], "mesh": null, "seen": clock, "gone": false, "k": E.A.k}; houses[key] = t; _raise(t, most if q[0] < 2500 else most >> 1)
+	for t in houses.values():
+		if clock - t.seen > 6: _drop(t)
+func _raise(t: Dictionary, most: int) -> void:
+	var b = await E.blocks(t.i, t.j, most, _shape_for(built.values()))
+	if t.gone or not on: return
+	if b == null or b.count == 0 or (b.I as PackedInt32Array).is_empty(): return
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = b.P; arr[Mesh.ARRAY_NORMAL] = b.N; arr[Mesh.ARRAY_COLOR] = b.C; arr[Mesh.ARRAY_TEX_UV] = b.K; arr[Mesh.ARRAY_INDEX] = b.I
+	var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); var mi := MeshInstance3D.new(); mi.mesh = am
+	if wall == null: wall = ShaderMaterial.new(); wall.shader = load("res://shaders/blocks.gdshader"); wall.set_shader_parameter("u_detail", load("res://tex/detail.webp"))
+	mi.material_override = wall; t.k = E.A.k; t.mesh = mi; _place_house(t); add_child(mi)
+func _place_house(t: Dictionary) -> void:
+	var w: float = E.A.k / 16384.0; (t.mesh as MeshInstance3D).transform = Transform3D(Basis(Vector3(w, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, w)), Vector3(E.to_x(t.i / 16384.0), 0, E.to_z(t.j / 16384.0)))
+func _drop(t: Dictionary) -> void:
+	if t.mesh != null: (t.mesh as MeshInstance3D).queue_free(); t.mesh = null
+	houses.erase(t.key); t.gone = true
+
 func draw() -> void:
 	if on: E.update(m.cam)
 func set_dark(k: float) -> void:
+	if wall != null: wall.set_shader_parameter("night", k); wall.set_shader_parameter("u_snow", E.snow)
 	for b in built.values():
 		if b.has("lamps") and (b.lamps as Lamps).mat != null: (b.lamps as Lamps).set_dark(k)
 func step(dt: float) -> void:
 	if not on: return
 	var was := clock; clock += dt; var p = m.s.p
+	if floori(clock * 2) != floori(was * 2): _town()
 	if floori(clock / 2) != floori(was / 2) and not busy:
 		# a long way from the middle of the flat map: bring the middle along
 		if Vector2(p[0], p[2]).length() > 45000 and m.s.wheels_down == 0:
 			var la0 := Earth.lat_of(E.m_y(p[2])); var lo0 := Earth.lon_of(E.m_x(p[0])); var move := E.anchor(la0, lo0)
 			for b in built.values(): _seat(b)
+			for t in houses.values():
+				if t.mesh != null: _place_house(t)
 			m.on_move(move)
 		var la := Earth.lat_of(E.m_y(p[2])); var lo := Earth.lon_of(E.m_x(p[0])); var nr: Array = near(la, lo, 32000).filter(func(e) -> bool: return e[1].size > 0 or e[0] < 14000).slice(0, 5)
 		for b in built.values().duplicate():
