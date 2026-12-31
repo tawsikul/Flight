@@ -45,6 +45,8 @@ var snd := {}
 var fps_t := 0.0; var fps_worst := 0.0
 var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var guide := Guide.new(); var radio: Radio; var atc := Atc.new(); var trip_to := -1; var want_rw := ""; var up_t := 0.0; var went_up := false; var after := false; var flown0 := false; var flap_t := 0.0; var g_flap_was := 0; var oops := {}; var still_t := 0.0; var rolled := false; var down1 := 0.0; var off_line := 0.0; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
+var trip_p = null      # the real airport the world map said to fly to (trip2 in game.js)
+var from_p = null; var to_p = null; var lately: Array = []      # the trip on the home screen when it starts at a real airport (plan1 in game.js), and the airports you went to lately
 var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
 var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
@@ -152,7 +154,8 @@ func start(where = false) -> void:
 		if stand.is_empty(): where = false
 	began = where; var kind: String = P.kind; var up: bool = where is String or where; var gear_up := 0 if not P.fixedGear else 1
 	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({}); sys.fuel_fresh(P); ways.hide_line(); bound = {}
-	if trip_to >= 0 and (not stand.is_empty() or (where is bool and not where)): nav.go({"i": trip_to})      # the trip you planned: the autopilot knows where to
+	if trip_p != null and globe.on and (not stand.is_empty() or (where is bool and not where)): nav.go({"p": trip_p})
+	elif trip_to >= 0 and not globe.on and (not stand.is_empty() or (where is bool and not where)): nav.go({"i": trip_to})      # the trip you planned: the autopilot knows where to
 	atc.reset()
 	rolled = false; went_up = false; after = false; flown0 = false; up_t = 0.0; flap_t = 0.0; still_t = 0.0; g_flap_was = 0; oops = {}; down1 = 0.0; off_line = 0.0; guide.reset()
 	inp.rev = 0.0; inp.chute = 0; inp.pedal = 0.0; inp.spoilers = 0; inp.trim = 0.0; inp.gear = 1; inp.flaps = 0; inp.brake = 0.0; foot = 0.0
@@ -352,8 +355,12 @@ func _build_ui() -> void:
 	atlas.where = func():
 		var e = globe.spot(); return [e[0], e[1], Phys.attitude(s).x] if e != null else null
 	H.big.world.connect(func() -> void: atlas.show_map())
-	atlas.go.connect(func(p, how) -> void: want_rw = ""; await visit(p, how); if screen == "home": _home())
-	atlas.fly.connect(func(_p) -> void: say("The autopilot cannot fly to another real airport yet", 4))
+	if DisplayServer.get_name() != "headless": _last_trip.call_deferred()
+	atlas.go.connect(func(p, how) -> void: want_rw = ""; trip_p = null; await visit(p, how); if screen == "home": _home())
+	atlas.fly.connect(func(p) -> void:
+		nav.go({"p": p}); trip_p = p; say("Next stop: " + Globe.town(p) + ". Tap Autopilot, then NAV", 5)
+		if screen == "fly" and not H.ap_box.visible: H.ap_box.visible = true
+		H.ap_draw(sys.ap, nav))
 	H.big.push.connect(func(way: Array) -> void: _push_back(way)); H.big.guess = _push_guess; H.big.quick.connect(func() -> void: _push_back()); H.big.say.connect(func(t: String) -> void: say(t))
 	H.big.small.connect(func(on: bool) -> void: H.mini_on = on; _save("mini", on))
 	H.mini_box.gui_input.connect(func(e: InputEvent) -> void:
@@ -384,7 +391,9 @@ func _show(m: String) -> void:
 
 func _home() -> void:
 	var fl: Array = facts.facts.get(P.id, []); H.txt("hFact", fl[0][0] if fl.size() else ""); H.b.hFact.visible = fl.size() > 0; H.b.hFact.reset_size()
-	H.cell("Plane", P.short); H.cell("From", World.AIRPORTS[home_i].name, "The real Earth" if globe.on else "The island"); H.cell("To", World.AIRPORTS[trip_to].name if trip_to >= 0 else "Anywhere", _gap(home_i, trip_to) if trip_to >= 0 else "Just fly around")
+	H.cell("Plane", P.short); var isles := _isles()
+	H.cell("From", Globe.town(from_p) if from_p != null else str(isles[_plan_i()].name), _code(from_p) if from_p != null else "The island")
+	H.cell("To", Globe.town(to_p) if to_p != null else (str(isles[trip_to].name) if (trip_to >= 0 and from_p == null) else "Anywhere"), _gap2(from_p, to_p) if to_p != null else (_gap(_plan_i(), trip_to) if (trip_to >= 0 and from_p == null) else "Just fly around"))
 	for q in STARTS:
 		if q[0] == start_at: H.cell("Start", q[1], "Runway " + want_rw if want_rw != "" else "")
 	H.cell("Time", IslandScene.TIMES[world.time_id].name); H.cell("Wx", weather.W.name)
@@ -393,7 +402,44 @@ func _go_home() -> void:
 	cams.pick("chase"); H.hide_pals(); start("stand"); _show("home")
 
 func _fly() -> void:
-	look = Vector2.ZERO; start({"stand": "stand", "runway": false, "far": "far", "high": "high", "final": true}[start_at]); _show("fly"); say((stand.name + ", " if not stand.is_empty() else "") + World.AIRPORTS[home_i].name + (" to " + nav.long_name() if (not nav.dest.is_empty() and trip_to >= 0) else ""))
+	var where = {"stand": "stand", "runway": false, "far": "far", "high": "high", "final": true}[start_at]; _remember(to_p); _remember(from_p); trip_p = to_p if from_p != null else null; look = Vector2.ZERO
+	if from_p != null:
+		if globe.on and globe.here != null and globe.here.i == from_p.i: await _again(where)
+		else: await visit(from_p, where)
+	elif globe.on: await visit(null, where)
+	else: start(where)
+	_show("fly"); say((stand.name + ", " if not stand.is_empty() else "") + (str(World.AIRPORTS[home_i].name) if home_i < World.AIRPORTS.size() else "") + (" to " + nav.long_name() if (not nav.dest.is_empty() and (trip_p != null or trip_to >= 0)) else ""))
+## the same place once more. After a long flight away from it the ground there has to load again (again() in game.js)
+func _again(where) -> void:
+	var a: Dictionary = World.AIRPORTS[0]; var far: bool = globe.on and Vector2(a.x - s.p[0], a.z - s.p[2]).length() > (14000.0 if (where is String or where == true) else 6000.0)
+	start(where)
+	if not far or going: return
+	going = true; H.trip_show("To " + str(a.name)); H.trip_step.call(0.4); _camera(0.0); await globe.settle(H.trip_step); going = false; H.trip_hide()
+func _isles() -> Array: return globe.home.ports if globe.on else World.AIRPORTS
+func _plan_i() -> int: return clampi(isle_i if globe.on else home_i, 0, _isles().size() - 1)
+func _set_isle(i: int) -> void:
+	if globe.on: isle_i = i
+	else: home_i = i
+	_save("from", i)
+static func _code(p) -> String: return ", ".join([str(p.iata) if str(p.iata) != "" else str(p.icao), str(p.land)].filter(func(v) -> bool: return v != ""))
+static func _gap2(a, b) -> String:
+	if a == null or b == null: return ""
+	var mm: float = Globe.Earth.metres(a.lat, a.lon, b.lat, b.lon); return "Round and back" if mm < 900 else Nav.thousands(roundi(mm / 1000.0)) + " km"
+func _remember(p) -> void:
+	if p == null: return
+	lately = ([p] + lately.filter(func(q) -> bool: return q.i != p.i)).slice(0, 6); _save("recent", " ".join(lately.map(func(q) -> String: return q.icao)))
+func _plan_save() -> void: _save("from_c", str(from_p.icao) if from_p != null else ""); _save("to_c", str(to_p.icao) if to_p != null else "")
+## the trip you made last time, and the airports you went to lately (lastTrip() in game.js)
+func _last_trip() -> void:
+	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); var fc := str(cfg.get_value("game", "from_c", cfg.get_value("game", "place", ""))); var seen := {}
+	for c in Array(str(cfg.get_value("game", "recent", "")).split(" ", false)) + Atlas.QUICK:
+		if seen.has(c) or lately.size() >= 6: continue
+		seen[c] = true; var q = Globe.code(c)
+		if q != null: lately.append(q)
+	if fc != "" and Globe.code(fc) != null:
+		from_p = Globe.code(fc); var tc := str(cfg.get_value("game", "to_c", "")); to_p = Globe.code(tc) if tc != "" else null
+	if want_rw != "" and from_p != null and not nav.names({"p": from_p}).has(want_rw): want_rw = ""
+	if screen == "home": _home()
 
 func _light_clouds() -> void:
 	var k: Array = IslandScene.LOOK[world.time_id]; clouds.set_sun(world.sun.global_transform.basis.z)
@@ -498,20 +544,31 @@ func _tap(id: String) -> void:
 			hud_t = 0.0], ["Never runs out", "Fly as long as you like", not sys.tank.real, func() -> void: sys.tank.real = false; _save("fuel", "free"); hud_t = 0.0]])
 		"hPlane": H.list("Plane", _plane_items(func() -> void: _home(); _tap("hPlane")))
 		"hFrom":
-			var L: Array = ["The island, works offline"]
-			L.append(["Choose on the map", "Any airport in the world", false, func() -> void: H.shut_pick(); atlas.ask("Fly from here", func(p) -> void: await visit(p, "stand"); _home())])
-			if globe.on: L.append(["The island", "The first world, works offline", false, func() -> void: await visit(null, "stand"); _home()])
-			for i in (0 if globe.on else World.AIRPORTS.size()): L.append([World.AIRPORTS[i].name, "Short runway in the hills" if i else "Long runway by the sea", i == home_i, func() -> void: home_i = i; _save("from", i); want_rw = ""; _save("rw", ""); start("stand"); _home()])
+			var L: Array = []; var isles := _isles()
+			L.append(["Choose on the map", "Any airport in the world", false, func() -> void: H.shut_pick(); atlas.ask("Fly from here", func(p) -> void:
+				from_p = p; trip_to = -1; _save("to", -1); want_rw = ""; _save("rw", ""); _plan_save(); _home())])
+			for p in lately: L.append([Globe.town(p), _code(p), from_p != null and from_p.i == p.i, func() -> void: from_p = p; trip_to = -1; _save("to", -1); want_rw = ""; _save("rw", ""); _plan_save(); _home()])
+			L.append("The island, works offline")
+			for i in isles.size(): L.append([isles[i].name, "Short runway in the hills" if i else "Long runway by the sea", from_p == null and i == _plan_i(), func() -> void:
+				from_p = null; to_p = null; _set_isle(i); want_rw = ""; _save("rw", ""); _plan_save()
+				if not globe.on: start("stand")
+				_home()])
 			H.list("From", L)
 		"hTo":
-			var L: Array = [["Anywhere", "Just fly around", trip_to < 0, func() -> void: trip_to = -1; _save("to", -1); _home()]]
-			for i in World.AIRPORTS.size(): L.append([World.AIRPORTS[i].name, _gap(home_i, i), trip_to == i, func() -> void: trip_to = i; _save("to", i); _home()])
+			var L: Array = [["Anywhere", "Just fly around", to_p == null and (trip_to < 0 or from_p != null), func() -> void: to_p = null; trip_to = -1; _save("to", -1); _plan_save(); _home()]]
+			if from_p != null:
+				L.append(["Choose on the map", "The autopilot can fly you there", false, func() -> void: H.shut_pick(); atlas.ask("Fly to here", func(p) -> void: to_p = p; _plan_save(); _home(), true)])
+				for p in lately:
+					if p.i != from_p.i: L.append([Globe.town(p), _gap2(from_p, p), to_p != null and to_p.i == p.i, func() -> void: to_p = p; _plan_save(); _home()])
+			else:
+				var isles := _isles()
+				for i in isles.size(): L.append([isles[i].name, _gap(_plan_i(), i), trip_to == i, func() -> void: trip_to = i; _save("to", i); _home()])
 			H.list("To", L)
 		"hStart":
 			var L := []
 			for q in STARTS: L.append([q[1], q[2], q[0] == start_at, func() -> void: start_at = q[0]; _save("start", start_at); _home()])
 			L.append("Runway"); L.append(["Best for the wind", "", want_rw == "", func() -> void: want_rw = ""; _save("rw", ""); _home()])
-			for e in Nav.ends_of(World.AIRPORTS[home_i]): L.append(["Runway " + e.name, "", want_rw == e.name, func() -> void: want_rw = e.name; _save("rw", want_rw); _home()])
+			for rn in (nav.names({"p": from_p}) if from_p != null else Nav.ends_of(_isles()[_plan_i()]).map(func(e) -> String: return e.name)): L.append(["Runway " + rn, "", want_rw == rn, func() -> void: want_rw = rn; _save("rw", want_rw); _home()])
 			H.list("Start", L)
 		"hTime", "bTime":
 			var L := []
@@ -542,8 +599,16 @@ func _ap_tap(id: String) -> void:
 	if q[1] == "mode": msg = nav.press(q[2])
 	elif q[1] == "to":
 		var L := []
+		if globe.on:      # over the real Earth: the map, or one of the bigger airports within reach
+			var e = globe.spot(); var nr: Array = Globe.near(e[0], e[1], 420000).filter(func(nq) -> bool: return nq[1].size > 0 or nq[0] < 40000).slice(0, 40)
+			nr.sort_custom(func(a, b) -> bool: return a[1].size > b[1].size if a[1].size != b[1].size else a[0] < b[0])
+			L.append(["Choose on the map", "Any airport in the world", false, func() -> void: atlas.ask("Fly to here", func(p) -> void:
+				if p != null: nav.go({"p": p}); trip_p = p; say("Next stop: " + Globe.town(p) + ". Tap NAV"); H.ap_draw(sys.ap, nav), true)])
+			for nq in nr.slice(0, 6):
+				var p: Dictionary = nq[1]; L.append([Globe.town(p), ", ".join([str(p.iata) if str(p.iata) != "" else str(p.icao), "here" if nq[0] < 1000 else "%d km" % roundi(nq[0] / 1000.0)]), nav.dest.has("p") and nav.dest.p.i == p.i, func() -> void: nav.go({"p": p}); say("Next stop: " + Globe.town(p) + ". Tap NAV"); H.ap_draw(sys.ap, nav)])
+			H.open_menu("apTo", L); return
 		for i in World.AIRPORTS.size():
-			var a: Dictionary = World.AIRPORTS[i]; L.append([a.name, Nav.thousands(roundi(a.len)) + " m of runway", not nav.dest.is_empty() and nav.dest.i == i, func() -> void: nav.go({"i": i}); say("Next stop: " + a.name + ". Tap NAV"); H.ap_draw(sys.ap, nav)])
+			var a: Dictionary = World.AIRPORTS[i]; L.append([a.name, Nav.thousands(roundi(a.len)) + " m of runway", nav.dest.get("i", -1) == i, func() -> void: nav.go({"i": i}); say("Next stop: " + a.name + ". Tap NAV"); H.ap_draw(sys.ap, nav)])
 		H.open_menu("apTo", L); return
 	elif q[1] == "rw":
 		var L := []

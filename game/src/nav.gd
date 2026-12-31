@@ -11,7 +11,10 @@ var route: Array = []; var has_route := false; var leg := {}; var E = null; var 
 var hill := {"at": -1.0, "turn": 0.0, "need": 0.0, "shut": false}
 
 static func turn_to(a: float, b: float) -> float: return fposmod(a - b + 540.0, 360.0) - 180.0
-static func id_of(e: int, hdg: float) -> String:
+static func id_of(e: int, hdg: float, ids = null) -> String:
+	if ids != null and e < ids.size():      # the name painted on the real runway, like 14 or 05L
+		var v := str(ids[e])
+		if v != "" and v[0] >= "0" and v[0] <= "9": return ("0" + v) if (v.length() == 1 or not (v[1] >= "0" and v[1] <= "9")) else v
 	var n := roundi(fposmod(hdg + e * 180.0, 360.0) / 10.0)
 	return "%02d" % (n if n != 0 else 36)
 static func thousands(n: int) -> String:
@@ -21,14 +24,31 @@ static func thousands(n: int) -> String:
 
 # ---------- runways ----------
 ## both ends of an airport's runway, each seen the way you land on it: x, z is where the runway begins
-static func ends_of(a: Dictionary) -> Array:
-	var ax: float = a.x - a.dx * a.len / 2; var az: float = a.z - a.dz * a.len / 2; var bx: float = a.x + a.dx * a.len / 2; var bz: float = a.z + a.dz * a.len / 2
+static func ends(ax: float, az: float, bx: float, bz: float, more: Dictionary) -> Array:
 	var L := Vector2(bx - ax, bz - az).length(); if L == 0: L = 1.0
 	var dx := (bx - ax) / L; var dz := (bz - az) / L; var h := fposmod(rad_to_deg(atan2(dx, -dz)) + 360.0, 360.0); var out := []
 	for e in 2:
-		var k := -1.0 if e == 1 else 1.0
-		out.append({"wid": a.wid, "elev": [a.elev, a.elev], "n": 0, "soft": false, "e": e, "name": id_of(e, h), "x": bx if e == 1 else ax, "z": bz if e == 1 else az, "dx": dx * k, "dz": dz * k, "hdg": fposmod(h + e * 180.0, 360.0), "len": L})
+		var k := -1.0 if e == 1 else 1.0; var q := more.duplicate()
+		q.merge({"e": e, "name": id_of(e, h, more.get("ids")), "x": bx if e == 1 else ax, "z": bz if e == 1 else az, "dx": dx * k, "dz": dz * k, "hdg": fposmod(h + e * 180.0, 360.0), "len": L}); out.append(q)
 	return out
+## of an airport that is in the game world now. A real airport gives every runway it has
+static func ends_of(a: Dictionary) -> Array:
+	if a.get("real") == null: return ends(a.x - a.dx * a.len / 2, a.z - a.dz * a.len / 2, a.x + a.dx * a.len / 2, a.z + a.dz * a.len / 2, {"wid": a.wid, "elev": [a.elev, a.elev], "n": 0, "soft": false})
+	var q: Dictionary = a.real; var out := []
+	for n in q.rw.size():
+		var r: Dictionary = q.rw[n]; var ax: float = q.ox + r.a.x * q.sc; var az: float = q.oz + r.a.y * q.sc; var bx: float = q.ox + r.b.x * q.sc; var bz: float = q.oz + r.b.y * q.sc
+		var d := Vector2(bx - ax, bz - az); var l := d.length(); d = d / maxf(l, 1.0); var inn := minf(300.0, l * 0.45)
+		out.append_array(ends(ax, az, bx, bz, {"wid": r.wid, "soft": r.soft, "ids": r.ids, "elev": [World.height(ax + d.x * inn, az + d.y * inn), World.height(bx - d.x * inn, bz - d.y * inn)], "n": n}))
+	return out
+## of an airport that is only a line in the list yet
+func ends_far(p: Dictionary) -> Array:
+	var e = m.globe.E; var out := []
+	for n in p.rw.size():
+		var r: Array = p.rw[n]; out.append_array(ends(e.to_x(e.X_(r[3])), e.to_z(e.Y_(r[2])), e.to_x(e.X_(r[5])), e.to_z(e.Y_(r[4])), {"wid": float(r[6]) if float(r[6]) > 0 else 45.0, "soft": int(r[7]) == 2, "ids": [str(r[0]), str(r[1])], "elev": [p.elev, p.elev], "n": n}))
+	return out
+func built(d: Dictionary):
+	if d.has("p"): var b = m.globe.built.get(d.p.i); return b.entry if b != null else null
+	return World.AIRPORTS[d.i] if d.get("i", -1) >= 0 and d.i < World.AIRPORTS.size() else null
 ## the best one: long, hard, into the wind and, when you arrive from far away, not behind your back
 ## landing: also look at the ground under the way in. (Not in the browser game: there the autopilot can pick the end of Ridge
 ## whose way in leads through a hill, and flies into it.)
@@ -44,7 +64,10 @@ func best(L: Array, x: float, z: float, flying: bool, landing := false):
 				if World.height(q.x - q.dx * t, q.z - q.dz * t) - q.elev[q.e] > t * tan(SLOPE) - 30: v -= 6.0; break
 		if v > bs: bs = v; b = q
 	return b
-func list(d: Dictionary) -> Array: return ends_of(World.AIRPORTS[d.i]) if not d.is_empty() else []
+func list(d: Dictionary) -> Array:
+	if d.is_empty(): return []
+	var a = built(d)
+	return ends_of(a) if a != null else (ends_far(d.p) if (d.has("p") and m.globe.on) else [])
 ## the end you chose, or the best one. Asked for many times a second, so the answer is kept for a moment
 func end():
 	if dest.is_empty(): return null
@@ -60,9 +83,21 @@ func end():
 	seen = s.t; return E
 func names(d: Dictionary) -> Array:
 	var out := []
+	if d.has("p"):      # the names of the runways of any airport, near or far
+		var e = m.globe.E
+		for r in d.p.rw:
+			var h := fposmod(rad_to_deg(atan2(e.X_(r[5]) - e.X_(r[3]), -(e.Y_(r[4]) - e.Y_(r[2])))) + 360.0, 360.0); out.append(id_of(0, h, [str(r[0]), str(r[1])])); out.append(id_of(1, h, [str(r[0]), str(r[1])]))
+		return out
 	for q in list(d): out.append(q.name)
 	return out
-func long_name() -> String: return World.AIRPORTS[dest.i].name if not dest.is_empty() else ""
+func long_name() -> String:
+	if dest.is_empty(): return ""
+	if dest.has("p"): return m.Globe.town(dest.p)
+	return World.AIRPORTS[dest.i].name if dest.i < World.AIRPORTS.size() else ""
+func short_name() -> String:
+	if dest.is_empty(): return ""
+	if dest.has("p"): return str(dest.p.iata) if str(dest.p.iata) != "" else str(dest.p.icao)
+	return World.AIRPORTS[dest.i].name if dest.i < World.AIRPORTS.size() else ""
 
 # ---------- the runway's own map: x = metres still to go before it, y = metres to the right of its line ----------
 static func map(q: Dictionary, x: float, z: float) -> Vector2:
@@ -268,7 +303,9 @@ func _bearing(d: Dictionary) -> float:
 ## go somewhere: {i} an airport of the island, {} = nowhere
 func go(d: Dictionary, rw := "") -> void:
 	var ap: Dictionary = m.sys.ap
-	dest = {"i": d.i, "rw": rw} if not d.is_empty() else {}; E = null; route = []; has_route = false; seen = -1.0
+	dest = d.duplicate() if not d.is_empty() else {}
+	if not dest.is_empty(): dest["rw"] = rw
+	E = null; route = []; has_route = false; seen = -1.0
 	if ap.nav and (dest.is_empty() or not plan()): ap.nav = false
 	if ap.loc == "on": ap.loc = "arm" if ap.app else ""; ap.gs = ""
 func runway(name: String) -> void:
