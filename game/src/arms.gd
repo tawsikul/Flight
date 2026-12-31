@@ -384,6 +384,9 @@ func report() -> Dictionary:
 	var o := {}; if flares: o["fl"] = flares
 	if m.saved("safe", false): o["nt"] = 1
 	var now := Time.get_ticks_msec(); var bb: Array = []
-	for q in sent: if now - q[1] < 1500: for i in 9: bb.append(q[0][i] if i < 3 else snappedf(q[0][i], 0.1)); if now - q[1] < 1500: bb.append(snappedf((now - q[1]) / 1000.0, 0.01))
+	for q in sent:
+		if now - q[1] >= 1500: continue
+		for i in 9: bb.append(q[0][i] if i < 3 else snappedf(q[0][i], 0.1))
+		bb.append(snappedf((now - q[1]) / 1000.0, 0.01))
 	if not bb.is_empty(): o["bb"] = bb
 	return o
