@@ -22,7 +22,9 @@ for k in range(6):
         # a fuller crown: the real models are winter-thin when every twig is cut out exactly, and from the air a wood must close
         if view != 'top' or True:
             soft = np.asarray(Image.fromarray((a * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.6)), np.float32) / 255; a = np.clip(np.maximum(a, soft * 2.1), 0, 1)
-        rgb = fill(np.clip(rgb, 0, 1), a); n = fill(n, a)
+        # only the solid middle of each leaf keeps its own colour: towards its edge the picture darkens into the empty background, and that showed as
+        # black rims round every tree. A touch greener too: these models are olive, the island's woods are fresh.
+        a0 = np.asarray(c[..., 3]); rgb = fill(np.clip(rgb * np.array([0.80, 0.90, 0.84], np.float32), 0, 1), np.where(a0 > 0.6, 1.0, 0.0)); n = fill(n, np.where(a0 > 0.6, 1.0, 0.0))
         col[y0:y0 + hh, k * CW + 2:k * CW + CW - 2, :3] = rgb; col[y0:y0 + hh, k * CW + 2:k * CW + CW - 2, 3] = a; nrm[y0:y0 + hh, k * CW + 2:k * CW + CW - 2] = n
 Image.fromarray((np.clip(col, 0, 1) * 255).astype(np.uint8), 'RGBA').save(OUT + 'tree-far.webp', quality=90, method=6)
 Image.fromarray((np.clip(nrm, 0, 1) * 255).astype(np.uint8), 'RGB').save(OUT + 'tree-farn.webp', quality=88, method=6)

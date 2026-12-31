@@ -2,6 +2,7 @@ extends Node3D
 const World = preload("res://src/world.gd")
 const Airport = preload("res://src/airport.gd")
 const Lamps = preload("res://src/lamps.gd")
+const Air = preload("res://src/air.gd")
 ## The times of day (TIMES in gfx.js): where the sun stands. The colours of sky and light for each are set by hand here to come
 ## close to the browser game, which works them out from the air itself.
 const TIMES := {"morning": {"name": "Morning", "el": 24.0, "az": 118.0}, "noon": {"name": "Midday", "el": 56.0, "az": 160.0}, "sunset": {"name": "Sunset", "el": 5.5, "az": 262.0}, "dusk": {"name": "Dusk", "el": -1.5, "az": 268.0}, "night": {"name": "Night", "el": 40.0, "az": 148.0}}
@@ -11,8 +12,9 @@ const LOOK := {      # sky top, sky at the horizon, sunlight colour and strength
 	"sunset": [Color(0.42, 0.55, 0.74), Color(0.80, 0.76, 0.70), Color(1.0, 0.80, 0.62), 0.78, 1.0, 1.0, Color(0.78, 0.74, 0.72), 0.15],
 	"dusk": [Color(0.30, 0.30, 0.48), Color(0.72, 0.56, 0.62), Color(0.80, 0.60, 0.70), 0.14, 0.70, 1.0, Color(0.45, 0.38, 0.48), 0.75],
 	"night": [Color(0.015, 0.03, 0.09), Color(0.05, 0.08, 0.16), Color(0.55, 0.66, 1.0), 0.30, 0.40, 1.15, Color(0.04, 0.06, 0.11), 1.0]}
-var dark_k := 0.0; var ground_mats: Array = []; var wx := {"cover": 0.0, "light": 1.0, "murk": 0.0, "flash": 0.0}
-var time_id := "morning"; var lamps: Lamps; var sky_mat: ProceduralSkyMaterial
+var refl_vp: SubViewport; var refl_cam: Camera3D; var refl_env: Environment; var refl_t := 0; var refl_was := false; var refl_fresh := true; var refl_p := Vector3.ZERO; var refl_q := Quaternion(); var refl_fov := 0.0; var shore := 1e9; var sea_seen := true; var refl_k := 1.0
+var sea: MeshInstance3D; var sea_mat: ShaderMaterial; var hgt_soft: ImageTexture; var air: Air; var sky_mat: ShaderMaterial; var lit := {}; var fog_low := 2400.0; var dark_k := 0.0; var ground_mats: Array = []; var wx := {"cover": 0.0, "light": 1.0, "murk": 0.0, "flash": 0.0}
+var time_id := "morning"; var lamps: Lamps
 ## Everything you see of the island: ground, sea, runways, sky and sun.
 
 const CH := 32                 # cells in one piece of ground
@@ -25,12 +27,13 @@ func _ready() -> void:
 	detail = load("res://tex/detail.webp"); mobile = RenderingServer.get_current_rendering_method() != "gl_compatibility"
 	_sky(); _land(); _sea(); _airports()
 	if mobile:      # plain light from the sky in the colour of the hour, the film curve of the browser game, pale haze
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.fog_aerial_perspective = 0.2; sky_mat.sky_curve = 0.18
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.fog_aerial_perspective = 0.2
 	lamps = Lamps.new(); add_child(lamps); set_time(time_id)
 
 ## what the weather does to the light and the ground (cover 0..1, light 0..1, murk = 3 / how far you see, wet, snow, a flash of lightning)
 var shadows := true      # the graphics level may switch them off
-func set_weather(cover: float, light: float, murk: float, wet: float, snow: float, flash: float) -> void:
+func set_weather(cover: float, light: float, murk: float, wet: float, snow: float, flash: float, low := 2400.0) -> void:
+	fog_low = low
 	var same: bool = absf(wx.cover - cover) < 0.002 and absf(wx.light - light) < 0.002 and absf(wx.murk - murk) < 0.000002 and absf(wx.flash - flash) < 0.01
 	for m in ground_mats: (m as ShaderMaterial).set_shader_parameter("u_wet", wet); (m as ShaderMaterial).set_shader_parameter("u_snow", snow)
 	if same: return
@@ -75,17 +78,17 @@ func set_time(id: String) -> void:
 	var to_sun := Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))      # north is -z, east is +x
 	if id == "dusk" or (live and not moon and sun0.el < 2.0): to_sun = Vector3(to_sun.x, 0.035, to_sun.z).normalized()      # the sun is just under the edge of the world: the last light comes in flat
 	sun.look_at_from_position(Vector3.ZERO, -to_sun, Vector3.UP); sun.light_color = k[2]; sun.light_energy = k[3]
-	sky_mat.sky_top_color = k[0]; sky_mat.sky_horizon_color = k[1]; sky_mat.ground_horizon_color = (k[1] as Color).lerp(k[0], 0.15); sky_mat.ground_bottom_color = (k[0] as Color).lerp(Color(0.2, 0.25, 0.22), 0.5) * (1.0 if k[7] < 0.5 else 0.3)
 	env.ambient_light_energy = k[4]; env.ambient_light_color = k[8] if mobile else (Color(0.80, 0.80, 0.78) as Color).lerp(k[0], 0.5 * k[7]); env.tonemap_exposure = k[5]; env.fog_light_color = k[6]
 	# the weather on top: a grey sky lets less light through, murk closes the view in
 	var cover: float = wx.cover; var light: float = wx.light; var grey := Color(0.58, 0.60, 0.63) * (0.35 + 0.65 * light) * ((k[1] as Color).get_luminance() / 0.74 if k[7] > 0.3 else 1.0)
-	sky_mat.sky_top_color = (k[0] as Color).lerp(grey * 0.82, cover); sky_mat.sky_horizon_color = (k[1] as Color).lerp(grey, cover); sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.lerp(sky_mat.sky_top_color, 0.15)
 	sun.light_energy = k[3] * (1 - 0.88 * cover) * lerpf(1.0, light, 0.5); env.ambient_light_energy = k[4] * lerpf(1.0, 0.55 + 0.6 * light, cover) + 2.5 * wx.flash; sun.shadow_enabled = shadows and cover < 0.9
 	env.fog_density = 0.000035 * (k[9] if mobile else 1.0) + wx.murk * 0.55; env.fog_light_color = (k[6] as Color).lerp(grey, maxf(cover, clampf(wx.murk * 400.0, 0, 1))); env.fog_sky_affect = clampf(wx.murk * 900.0, 0, 1)
 	dark_k = maxf(k[7], cover * (1 - light) * 0.9)
 	if lamps: lamps.set_dark(dark_k)
+	# the sky, the haze and the light on land, sea, trees and clouds: the browser game's own sums (air.gd)
+	var T: Dictionary = Air.daylight(sun0.el, sun0.az) if live else Air.TIMES[id]
+	var lit_n: int = lit.get("n", 0) + 1; lit = air.apply(T, wx.cover * (1.0 if wx.cover >= 1.0 else 0.86), light, wx.murk > 0.002, wx.flash); Air.put("g_fog", Vector4(wx.murk if wx.murk > 2e-6 else 0.0, fog_low, 0, 0)); lit["n"] = lit_n; sky_mat.set_shader_parameter("tick", randf())
 	_tune()
-	sky_mat.sky_cover = _stars() if (id == "night" or moon) else null; sky_mat.sky_cover_modulate = Color(1.4, 1.4, 1.4, 1) if mobile else Color(1, 1, 1, 1)
 
 static var star_tex: ImageTexture
 ## the stars: a picture of the whole sky, made once
@@ -100,10 +103,7 @@ static func _stars() -> ImageTexture:
 	return star_tex
 
 func _sky() -> void:
-	sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.16, 0.36, 0.72); sky_mat.sky_horizon_color = Color(0.62, 0.76, 0.90); sky_mat.sky_curve = 0.12
-	sky_mat.ground_bottom_color = Color(0.20, 0.25, 0.22); sky_mat.ground_horizon_color = Color(0.62, 0.74, 0.86); sky_mat.ground_curve = 0.05
-	sky_mat.sun_angle_max = 6.0; sky_mat.sun_curve = 0.12; sky_mat.energy_multiplier = 1.0
+	air = Air.new(); sky_mat = ShaderMaterial.new(); sky_mat.shader = load("res://shaders/sky.gdshader")
 	var sky := Sky.new(); sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env = Environment.new(); env.background_mode = Environment.BG_SKY; env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.62; env.ambient_light_sky_contribution = 0.45; env.ambient_light_color = Color(0.80, 0.80, 0.78); env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
@@ -155,12 +155,47 @@ func _land() -> void:
 				add_child(mi)
 
 func _sea() -> void:
-	var N: int = World.N; var V1 := N + 1; var d := PackedByteArray(); d.resize(V1 * V1)
-	for i in V1 * V1: d[i] = int(clampf(-World.heights[i], 0.0, 60.0) / 60.0 * 255.0)
-	var dep := ImageTexture.create_from_image(Image.create_from_data(V1, V1, false, Image.FORMAT_L8, d))
-	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/sea.gdshader"); mat.set_shader_parameter("u_waves", load("res://tex/waves.webp")); mat.set_shader_parameter("u_depth", dep); mat.set_shader_parameter("u_size", World.SIZE)
+	var N: int = World.N; var V1 := N + 1; var hf := PackedFloat32Array(World.heights)
+	var im := Image.create_from_data(V1, V1, false, Image.FORMAT_RF, hf.to_byte_array()); im.convert(Image.FORMAT_RH); hgt_soft = ImageTexture.create_from_image(im)
+	sea_mat = ShaderMaterial.new(); sea_mat.shader = load("res://shaders/sea.gdshader"); sea_mat.set_shader_parameter("u_waves", load("res://tex/waves.webp")); sea_mat.set_shader_parameter("u_hgt", hgt_soft); sea_mat.set_shader_parameter("u_size", World.SIZE); sea_mat.set_shader_parameter("u_cell", World.SIZE / N)
 	var pm := PlaneMesh.new(); pm.size = Vector2(400000, 400000); pm.subdivide_width = 8; pm.subdivide_depth = 8
-	var mi := MeshInstance3D.new(); mi.mesh = pm; mi.material_override = mat; mi.position.y = 0.0; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
+	sea = MeshInstance3D.new(); sea.mesh = pm; sea.material_override = sea_mat; sea.position.y = 0.0; sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(sea)
+
+## The land, the planes and the sky mirrored in the sea (mirror() in terrain.js): a second, small picture taken from under the water looking up,
+## which the sea's shader lays on the waves. Only when you are low and there is sea in front of you, and only every second frame.
+func _mirror_make(aspect: float) -> void:
+	refl_vp = SubViewport.new(); refl_vp.size = Vector2i(roundi(512.0 * sqrt(aspect)), roundi(512.0 / sqrt(aspect))); refl_vp.use_hdr_2d = true; refl_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED; refl_vp.msaa_3d = Viewport.MSAA_DISABLED; refl_vp.positional_shadow_atlas_size = 0
+	add_child(refl_vp); refl_cam = Camera3D.new(); refl_cam.cull_mask = 0xFFFFF & ~(1 << 19); refl_vp.add_child(refl_cam); refl_cam.current = true; sea.layers = 1 << 19
+	sea_mat.set_shader_parameter("u_refl", refl_vp.get_texture())
+func mirror(cam: Camera3D, allow: bool) -> void:
+	var p := cam.global_position; var on := allow and sea.is_visible_in_tree() and p.y < 700.0 and p.y > 0.5
+	if not on:
+		if refl_was: sea_mat.set_shader_parameter("u_refl_k", 0.0)
+		refl_was = false; return
+	if refl_vp == null: _mirror_make(cam.get_viewport().get_visible_rect().size.aspect())
+	var q := cam.global_transform.basis.get_rotation_quaternion()
+	# another camera, or the first look at the water for a while: the old picture does not fit any more
+	if not refl_was or p.distance_squared_to(refl_p) > 3600.0 or absf(q.dot(refl_q)) < 0.985 or absf(cam.fov - refl_fov) > 4.0: refl_t = 0; refl_fresh = true
+	refl_was = true; refl_p = p; refl_q = q; refl_fov = cam.fov; var f := -cam.global_transform.basis.z; var u := cam.global_transform.basis.y
+	if refl_t % 8 == 0:      # is there any sea to be seen in front of us, past the hills, and how far is it?
+		var a0 := atan2(f.x, f.z); var hw := minf(1.5, atan(tan(deg_to_rad(cam.fov) / 2.0) * cam.get_viewport().get_visible_rect().size.aspect()) + 0.15); var had := sea_seen; shore = 1e9
+		for i in range(-6, 7):
+			var top := -9.0; var sx := sin(a0 + hw * i / 6.0); var sz := cos(a0 + hw * i / 6.0); var k := 30.0
+			while k < 14000.0 and k < shore:
+				var h: float = World.land(p.x + sx * k, p.z + sz * k)
+				if h < 0:
+					if -p.y / k > top: shore = k; break
+				else: top = maxf(top, (h - p.y) / k)
+				k *= 1.22
+		sea_seen = shore < 1e9
+		if sea_seen and not had: refl_fresh = true
+	refl_t += 1; sea_mat.set_shader_parameter("u_refl_k", (1.0 - smoothstep(350.0, 700.0, p.y)) * refl_k if sea_seen else 0.0)
+	if not sea_seen or (refl_t & 1 == 0 and not refl_fresh): return      # the water shows the last picture for one more frame, laid where it belongs, and the waves hide the rest
+	refl_fresh = false
+	if refl_env == null or refl_env.get_meta("of", 0) != lit.get("n", 0):      # the same sky and haze, but the picture is kept as plain light: the sea's own picture gets the film's curve later
+		refl_env = env.duplicate(); refl_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR; refl_env.tonemap_exposure = 1.0; refl_env.glow_enabled = false; refl_env.set_meta("of", lit.get("n", 0)); refl_cam.environment = refl_env
+	var mp := Vector3(p.x, -p.y, p.z); refl_cam.fov = cam.fov; refl_cam.near = 1.0; refl_cam.far = cam.far; refl_cam.look_at_from_position(mp, mp + Vector3(f.x, -f.y, f.z), Vector3(u.x, -u.y, u.z))
+	var m := refl_cam.get_camera_projection() * Projection(refl_cam.global_transform.affine_inverse()); sea_mat.set_shader_parameter("u_refl_m", m); refl_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 ## a strip of paving that follows the ground: along/across in the airport's own directions
 func _strip(a: Dictionary, al0: float, ac0: float, l: float, w: float, mat: Material, lift: float) -> void:
@@ -182,7 +217,7 @@ func _strip(a: Dictionary, al0: float, ac0: float, l: float, w: float, mat: Mate
 ## the island and everything on it: away while you fly over the real Earth
 func show_island(v: bool) -> void:
 	for c in get_children():
-		if not (c is WorldEnvironment or c is DirectionalLight3D): (c as Node3D).visible = v
+		if c is Node3D and not (c is DirectionalLight3D): (c as Node3D).visible = v
 func tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial: return _tar(tint, slabs, map)
 func _tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tarmac.gdshader"); ground_mats.append(m); m.set_shader_parameter("u_detail", detail); m.set_shader_parameter("tint", tint); m.set_shader_parameter("slabs", slabs)
@@ -222,10 +257,7 @@ func is_night() -> bool: return time_id == "night" or (time_id == "live" and sun
 static var TUNE := {}
 func _tune() -> void:
 	if TUNE.is_empty(): return
-	if TUNE.has("tr"): sky_mat.sky_top_color = Color(TUNE.tr, TUNE.tg, TUNE.tb)
-	if TUNE.has("hr"): sky_mat.sky_horizon_color = Color(TUNE.hr, TUNE.hg, TUNE.hb); sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
 	if TUNE.has("fr"): env.fog_light_color = Color(TUNE.fr, TUNE.fg, TUNE.fb)
-	if TUNE.has("curve"): sky_mat.sky_curve = TUNE.curve
 	if TUNE.has("ap"): env.fog_aerial_perspective = TUNE.ap
 	if TUNE.has("sunE"): sun.light_energy = TUNE.sunE
 	if TUNE.has("ambE"): env.ambient_light_energy = TUNE.ambE

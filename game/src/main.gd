@@ -5,6 +5,7 @@ const PlaneModel = preload("res://src/plane.gd")
 const IslandScene = preload("res://src/scene.gd")
 const Forest = preload("res://src/forest.gd")
 const Clouds = preload("res://src/clouds.gd")
+const Air = preload("res://src/air.gd")
 const Hud = preload("res://ui/hud.gd")
 const Net = preload("res://src/net.gd")
 const Friends = preload("res://src/friends.gd")
@@ -51,7 +52,7 @@ var trip_p = null      # the real airport the world map said to fly to (trip2 in
 var from_p = null; var to_p = null; var lately: Array = []      # the trip on the home screen when it starts at a real airport (plan1 in game.js), and the airports you went to lately
 var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
-var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
+var cloud_shade: ImageTexture; var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
@@ -66,7 +67,7 @@ func _ready() -> void:
 	ways = Ways.new(); add_child(ways)
 	globe = Globe.new(); add_child(globe); globe.setup(self)
 	radio = Radio.new(); add_child(radio); radio.show.connect(func(t: String, secs: float) -> void: say(t, secs)); atc.radio = radio; atc.m = self
-	clouds = Clouds.new(); add_child(clouds); _light_clouds()
+	clouds = Clouds.new(); add_child(clouds); _light_clouds(); cloud_shade = clouds.shade_picture(); Air.put("g_cloud", cloud_shade)
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.6; cam.far = 120000; add_child(cam); cam.make_current()
 	weather = Weather.new(); add_child(weather)
 	_build_ui(); _build_sound()
@@ -79,6 +80,7 @@ func _ready() -> void:
 		if a.begins_with("lk="):
 			for kv in a.substr(3).split(","): IslandScene.TUNE[kv.get_slice(":", 0)] = float(kv.get_slice(":", 1))
 		if a.begins_with("heatx="): Fx.Rig.HEATX = float(a.substr(6))
+		if a == "hold": test_hold = true      # for a test picture: the plane stays where it starts
 		if a.begins_with("thr="): test_thr = float(a.substr(4))      # for a test picture: this much power with the brakes on
 		if a.begins_with("earth="): earth_at = a.substr(6)      # for tests: straight to a real airport, e.g. earth=VGHS,air
 		if a.begins_with("view="): cams.pick("captain" if a.substr(5) == "pilot" else a.substr(5))
@@ -115,6 +117,7 @@ func _ready() -> void:
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("at="): var q := a.substr(3).split(","); s = Phys.spawn(P, float(q[0]), float(q[1]), float(q[2]), World); cam_fresh = true      # for tests: stand anywhere
+		if a.begins_with("fly="): var q2 := a.substr(4).split(","); s = Phys.spawn(P, float(q2[0]), float(q2[1]), float(q2[2]), World, float(q2[3]), 60.0, 0.5); cam_fresh = true      # for tests: in the air anywhere (x, z, heading, height above the ground)
 	var args := OS.get_cmdline_user_args(); _show("fly" if ("now" in args or shot_at >= 0 and not "home" in args or auto != "" or net_log > 0) else "home")
 	if screen == "home": start("stand")
 	for a in args:
@@ -246,7 +249,7 @@ func _auto(dt: float) -> void:
 # ---------------------------------------------------------------- every picture
 func _process(dt: float) -> void:
 	fps_worst = maxf(fps_worst, dt); dt = minf(dt, 0.1)
-	if (screen == "fly" or (screen == "sheet" and not paused)) and not going:      # the flight waits while the map of a new place loads
+	if (screen == "fly" or (screen == "sheet" and not paused)) and not going and not test_hold:      # the flight waits while the map of a new place loads
 		_controls(dt)
 		if tug != null: _towing(dt)
 		_autopilot(dt)
@@ -270,7 +273,7 @@ func _process(dt: float) -> void:
 			for id in net.peers: print("friend ", id, " ", net.peers[id].plane, " '", net.peers[id].n, "' at ", friends.others[id].model.position.snapped(Vector3.ONE * 0.1), " delay ", snappedf(net.tracks[id].delay(Net.now()), 1))
 			print("net: up ", net.up, " friends ", net.friends.size(), " planes ", net.peers.size(), " me at ", Vector3(s.p[0], s.p[1], s.p[2]).snapped(Vector3.ONE * 0.1)); get_tree().quit()
 	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.is_night() else 0.0; weather.update(dt, cam.global_position, s.p)
-	world.set_weather(weather.W.get("cover", 0.0), weather.W.get("light", 1.0), weather.murk, weather.wet_now, weather.snow_now, weather.flash); clouds.puffs = weather.W.get("puffs", 1.0)
+	world.set_weather(weather.W.get("cover", 0.0), weather.W.get("light", 1.0), weather.murk, weather.wet_now, weather.snow_now, weather.flash, weather.W.get("low", 2400.0)); clouds.puffs = weather.W.get("puffs", 1.0); Air.put("g_cloud_p", Vector4(Clouds.WR / 2, Clouds.WR / 2, 1.0 / Clouds.WR, 0.0 if weather.W.get("cover", 0.0) > 0.9 else (0.36 if weather.id == "cloudy" else 0.72)))
 	# a wing tip ripping through the water: spray there, the rush of it, and a word about it
 	if "wetshow" in OS.get_cmdline_user_args(): s.wet = 1; s.wet_v = 70.0; s.wet_at = PackedFloat64Array([s.p[0] - 9, s.p[1] - 1.0, s.p[2] - 6]); s.v[2] = -0.001      # for a test picture
 	spray.feed(s.wet > 0 and s.crashed == "", Vector3(s.wet_at[0], s.wet_at[1], s.wet_at[2]), s.wet_v, Vector3(s.v[0], 0, s.v[2]).normalized()); wet_say -= dt
@@ -285,7 +288,7 @@ func _process(dt: float) -> void:
 	if rig == null and model and fx: rig = fx.make_rig(model, P)
 	if shot_at >= 0 and "mist" in OS.get_cmdline_user_args(): fx.R.vap = 0.8; fx.R.con = 0.8      # for a test picture of the mist on the wing and the shock cloud
 	if rig != null: rig.pose({"noz": 1.0, "thr": s.thr, "burner": s.burner, "vapour": fx.R.vap, "cone": fx.R.con, "rev": s.rev, "run": sys.run, "seen": view != "pilot"}, fdt, world.dark_k, fx.lit, world.sun.global_transform.basis.z)
-	_camera(dt); fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw()
+	_camera(dt); fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw(); world.mirror(cam, gfx != "low" and world.mobile); Air.put("g_cam", Vector4(World.height(cam.global_position.x, cam.global_position.z), 0, 0, 0))
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
 		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)

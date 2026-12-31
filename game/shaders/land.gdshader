@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_back;
+render_mode cull_back, fog_disabled, ambient_light_disabled, specular_disabled;
+#include "air.gdshaderinc"
 // The island's ground. The shape comes from the height picture (same numbers the flight model lands on); the colours follow the browser game's rules:
 // grass, fields, woods, rock and snow chosen by the cover and slope pictures.
 uniform sampler2D u_hgt : filter_nearest, repeat_disable;
@@ -13,7 +14,7 @@ uniform float u_size = 36000.0;
 uniform float u_n = 768.0;
 uniform float u_wet = 0.0;
 uniform float u_snow = 0.0;
-varying vec3 wp;
+varying vec3 wp; varying float shade;
 
 float h_at(vec2 xz) {
 	vec2 g = clamp((xz + u_size * 0.5) / (u_size / u_n), vec2(0.0), vec2(u_n - 0.001));
@@ -29,6 +30,7 @@ void vertex() {
 	VERTEX.y = w.y;
 }
 void fragment() {
+	if (CAMERA_POSITION_WORLD.y < 0.0 && wp.y < 0.0) discard;      // the picture for the mirror in the sea is taken from under the water: nothing below the surface belongs in it
 	float dist = length(wp - CAMERA_POSITION_WORLD);
 	vec2 iuv = (wp.xz + u_size * 0.5) / u_size;
 	vec3 sl = texture(u_slope, iuv).xyz; vec3 gn; gn.xz = sl.xy * 2.0 - 1.0; gn.y = sqrt(max(0.04, 1.0 - dot(gn.xz, gn.xz)));
@@ -62,7 +64,14 @@ void fragment() {
 	{ float g1 = mix(fine.r, fine.g, g_rock); col *= mix(1.0, 0.45 + 1.1 * g1, near_k * (1.0 - g_snow * 0.7)); }
 	col *= mix(1.0, 0.72 + 0.56 * mid.r, mid_k * (1.0 - g_snow) * 0.7);
 	col *= mix(1.0, 0.62, u_wet * (1.0 - g_snow));
-	ALBEDO = col; ROUGHNESS = mix(0.95, 0.6, g_snow); SPECULAR = 0.15; AO = sl.z; AO_LIGHT_AFFECT = 0.25;
 	vec3 n = gn; n.xz += (vec2(mid.r, mid.g) - 0.5) * 0.28 * mid_k * (0.4 + g_rock) + (vec2(fine.r, fine.g) - 0.5) * 0.55 * near_k;
-	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n), 0.0)).xyz);
+	n = normalize(n); NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	// the light and the air as the browser game works them out: sun (in light() below), soft sky light, then haze over the distance
+	vec3 thr, add; air(wp - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD.y, thr, add); shade = cloud_shade(wp);
+	vec3 amb = soft_light(n) * sl.z + g_amb_up * 0.3183 * sl.z * (0.002 + 0.010 * pow(1.0 - clamp(dot(n, normalize(CAMERA_POSITION_WORLD - wp)), 0.0, 1.0), 4.0)) / max(col, vec3(0.02));
+	ALBEDO = col * thr; EMISSION = col * thr * amb + add; ROUGHNESS = 1.0;
+}
+void light() {
+	if (LIGHT_IS_DIRECTIONAL) DIFFUSE_LIGHT += g_sun_e * (clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * shade * 0.3183);
+	else DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI;
 }

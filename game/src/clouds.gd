@@ -23,10 +23,25 @@ func _ready() -> void:
 	mat = ShaderMaterial.new(); mat.shader = load("res://shaders/cloud.gdshader"); mat.set_shader_parameter("t_c", load("res://tex/cloud.webp")); material_override = mat
 	custom_aabb = AABB(Vector3(-WR, 0, -WR), Vector3(2 * WR, 6000, 2 * WR)); cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-func set_sun(d: Vector3) -> void: mat.set_shader_parameter("u_sun_dir", d)
+func set_sun(_d: Vector3) -> void: pass
 ## the light on the clouds: from the sun, from the sky above and from the sky at the side
-func set_light(sun_e: Color, up: Color, side: Color) -> void:
-	mat.set_shader_parameter("u_sun_e", Vector3(sun_e.r, sun_e.g, sun_e.b)); mat.set_shader_parameter("u_sky_up", Vector3(up.r, up.g, up.b)); mat.set_shader_parameter("u_sky_side", Vector3(side.r, side.g, side.b))
+func set_light(_sun_e: Color, _up: Color, _side: Color) -> void: pass      # the shader reads the shared light now (air.gd)
+
+## The clouds' shadows on the ground: a picture of the whole cloud field from above (the "shade" canvas of terrain.js), which every shader
+## that knows the sun can look up (cloud_shade in air.gdshaderinc).
+func shade_picture() -> ImageTexture:
+	var S := 512; var px := PackedFloat32Array(); px.resize(S * S)
+	for h in heaps:
+		for p in h[1]:
+			var gx: float = (p[0] / WR + 0.5) * S; var gz: float = (p[2] / WR + 0.5) * S; var gr: float = p[3] / WR * S * 0.95; var r := int(ceil(gr))
+			for dz in range(-r, r + 1):
+				for dx in range(-r, r + 1):
+					var x := int(floor(gx)) + dx; var z := int(floor(gz)) + dz; var d := Vector2(x + 0.5 - gx, z + 0.5 - gz).length()
+					if d >= gr: continue
+					var i := posmod(z, S) * S + posmod(x, S); px[i] += (1.0 - px[i]) * 0.34 * (1.0 - d / gr)
+	var by := PackedByteArray(); by.resize(S * S)
+	for i in S * S: by[i] = int(clampf(px[i], 0, 1) * 255.0)
+	var im := Image.create_from_data(S, S, false, Image.FORMAT_L8, by); im.generate_mipmaps(); return ImageTexture.create_from_image(im)
 
 ## far ones first, so near ones cover them
 func update(p: Vector3) -> void:

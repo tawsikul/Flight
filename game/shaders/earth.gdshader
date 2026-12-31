@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_back;
+render_mode cull_back, fog_disabled, ambient_light_disabled, specular_disabled;
+#include "air.gdshaderinc"
 // The real Earth's ground (the shader in earth.js): the picture of each square, tamed where it is blown out, given a grain where it is
 // stretched soft, water found by its colour and its flatness, snow and wet from the weather. The round Earth drops away with distance.
 uniform sampler2D map : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -10,7 +11,7 @@ uniform sampler2D t_wave : repeat_enable;
 uniform float u_wet = 0.0;
 uniform float u_snow = 0.0;
 uniform float gain = 1.0;
-varying vec3 wp;
+varying vec3 wp; varying float shade;
 varying vec4 nw;
 varying vec2 uve;
 void vertex() {
@@ -39,12 +40,19 @@ void fragment() {
 	float sn = smoothstep(0.0, 0.9, u_snow * 1.25 - (1.0 - smoothstep(0.35, 0.8, gn.y)) * 0.9 - abs(edge) * 0.5 - (mid.b - 0.5) * 0.8 * (1.0 - u_snow * 0.4)) * smoothstep(0.0, 0.2, u_snow) * (1.0 - water);
 	col = mix(col, vec3(0.80, 0.84, 0.90) * (0.9 + 0.2 * mid.g), sn); col *= mix(1.0, 0.66, u_wet * (1.0 - sn) * (1.0 - water));
 	vec3 n = gn; n.xz *= 0.85; n.xz += (vec2(mid.r, mid.g) - 0.5) * 0.26 * mid_k * soft * (1.0 - water) + (vec2(fine.r, fine.g) - 0.5) * 0.5 * near_k * (1.0 - water);
+	vec3 nn = normalize(n); NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
+	// light and air as the browser game works them out (earth.js): sun in light() below, soft sky light, water that mirrors the sky, then the haze
+	vec3 thr, add; air(rel, CAMERA_POSITION_WORLD.y, thr, add); shade = cloud_shade(wp); vec3 em = col * soft_light(nn) * (1.0 - water);
 	if (water > 0.01) {      // water: sky in it, ripples and the sun's glitter
-		vec3 a = texture(t_wave, wp.xz / 61.0 + vec2(0.013, 0.008) * TIME).xyz, b = texture(t_wave, wp.zx / 23.0 + vec2(-0.03, 0.021) * TIME).xyz, c = texture(t_wave, wp.xz / 340.0 + vec2(0.004, -0.003) * TIME).xyz;
+		vec3 v = -rel / dist; vec3 a = texture(t_wave, wp.xz / 61.0 + vec2(0.013, 0.008) * TIME).xyz, b = texture(t_wave, wp.zx / 23.0 + vec2(-0.03, 0.021) * TIME).xyz, c = texture(t_wave, wp.xz / 340.0 + vec2(0.004, -0.003) * TIME).xyz;
 		float f1 = 1.0 - smoothstep(150.0, 2500.0, dist), f2 = 1.0 - smoothstep(40.0, 500.0, dist), f3 = 1.0 - smoothstep(1500.0, 16000.0, dist), calm = mix(0.34, 1.0, clamp(nw.w, 0.0, 1.0));
-		vec2 s = ((a.xy - 0.5) * 0.30 * f1 + (b.xy - 0.5) * 0.22 * f2 + (c.xy - 0.5) * 0.18 * f3) * calm;
-		n = mix(n, vec3(-s.x, 1.0, -s.y), water); col = mix(col, min(img, vec3(0.16)) * 0.8, water);
+		vec2 s = ((a.xy - 0.5) * 0.30 * f1 + (b.xy - 0.5) * 0.22 * f2 + (c.xy - 0.5) * 0.18 * f3) * calm; vec3 wn = normalize(vec3(-s.x, 1.0, -s.y)); float nv = max(dot(wn, v), 0.02), fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0); fr *= mix(0.72, 1.0, f1); vec3 r = reflect(-v, wn); r.y = abs(r.y) + 0.01;
+		vec3 light = g_sun_e * shade * max(g_sun_dir.y, 0.0) / 3.14159 + sky_at(vec3(0.0, 1.0, 0.0)) * 0.9; vec3 body = min(img, vec3(0.16)) * 0.8 * light; vec3 h = normalize(g_sun_dir + v); float nh = max(dot(wn, h), 0.0), ro = mix(0.0016, 0.012, 1.0 - f1); float D = ro / (3.14159 * pow(nh * nh * (ro - 1.0) + 1.0, 2.0));
+		em += (mix(body, sky_at(normalize(r)), fr) + g_sun_e * shade * min(D * 0.05 * (0.02 + 0.98 * pow(1.0 - max(dot(h, v), 0.0), 5.0)), 6.0) * step(0.0, g_sun_dir.y)) * water;
 	}
-	ALBEDO = col * gain; ROUGHNESS = mix(1.0, 0.08, water); SPECULAR = mix(0.0, 0.5, water);
-	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n), 0.0)).xyz);
+	ALBEDO = col * thr * (1.0 - water); EMISSION = em * thr + add; ROUGHNESS = 1.0;
+}
+void light() {
+	if (LIGHT_IS_DIRECTIONAL) DIFFUSE_LIGHT += g_sun_e * (clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * shade * 0.3183);
+	else DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI;
 }

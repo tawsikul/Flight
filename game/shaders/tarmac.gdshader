@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_back, depth_draw_opaque;
+render_mode cull_back, depth_draw_opaque, fog_disabled;
+#include "air.gdshaderinc"
 // Runways, taxiways and aprons: tar with stones in it, roller lanes, sealed cracks, oil drips, paint and tyre marks. After the browser game's tarmac().
 uniform sampler2D u_detail : repeat_enable;
 uniform sampler2D u_map : repeat_disable;        // red: paint, green: black tyre marks
@@ -35,4 +36,5 @@ void fragment() {
 	c *= mix(1.0, 0.66, u_wet * (1.0 - t_paint * 0.6));
 	ALBEDO = c * gain * mk; ROUGHNESS = mix(mix(0.92 - 0.12 * f.b, 0.62, t_paint * 0.6), 0.58, u_wet); SPECULAR = 0.3;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3((f.r - 0.5) * 0.5 * k + (st.y - 0.5) * 0.35 * k1, 1.0, (f.g - 0.5) * 0.5 * k + (st.x - 1.0) * 0.18 * k1)), 0.0)).xyz);
+	AIR_ONLY
 }

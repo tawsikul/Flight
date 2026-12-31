@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_back;
+render_mode cull_back, fog_disabled;
+#include "air.gdshaderinc"
 // Houses over the real Earth (the "blocks" shader in globe.js). Every house has a wall of its own, windows of its own size with frames,
 // sills and curtains, now and then a balcony, and in some streets shops on the ground floor. Nothing of that is built: it is worked out
 // from the metres along the wall and up it. Not here yet: the close-up plaster, brick and concrete surfaces.
@@ -47,4 +48,5 @@ void fragment() {
 		EMISSION = mix(vec3(1.0, 0.70, 0.38), vec3(1.0, 0.90, 0.72), step(0.5, h1(g_id + 9.0))) * night * g_win * step(0.55, mix(max(rr, g_shop * 0.9), 0.62, smoothstep(500.0, 900.0, dist))) * (0.24 - 0.08 * g_shop) * (0.55 + 0.45 * fract(rr * 7.3)) * mix(1.0, g_gls * (0.55 + 0.45 * smoothstep(-0.4, 0.3, fract(vw.y / 3.2) - 0.5)), g_near) * 6.0;
 	} else c = mix(c, vec3(0.78, 0.82, 0.88), u_snow * 0.9);
 	ALBEDO = c; ROUGHNESS = mix(0.92, 0.12, g_gls); SPECULAR = mix(0.15, 0.6, g_gls);
+	AIR_ONLY
 }

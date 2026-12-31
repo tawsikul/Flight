@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled, fog_disabled;
+#include "air.gdshaderinc"
 // The things the game builds itself (hangars, the terminal, walls, roofs). Every corner carries its colour, how rough it is, how much
 // metal, and which surface lies on it: concrete, brick, sheet metal, panels, roofing ... (surf.js in the browser game). Each surface is a
 // scan of the real thing with its colour, its bumps and its roughness; they sit in layered pictures. No unwrapping: the picture is
@@ -28,4 +29,5 @@ void fragment() {
 		vec3 wn = normalize(n + (sx * b.x + sy * b.y) * 0.9); if (!FRONT_FACING) wn = -wn;
 		NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	}
+	AIR_ONLY
 }
