@@ -76,6 +76,8 @@ func _ready() -> void:
 		if a.begins_with("plane="): id = a.substr(6)
 		if a.begins_with("shot="): shot_at = int(a.substr(5))
 		if a.begins_with("out="): out_at = int(a.substr(4))
+		if a.begins_with("lk="):
+			for kv in a.substr(3).split(","): IslandScene.TUNE[kv.get_slice(":", 0)] = float(kv.get_slice(":", 1))
 		if a.begins_with("thr="): test_thr = float(a.substr(4))      # for a test picture: this much power with the brakes on
 		if a.begins_with("earth="): earth_at = a.substr(6)      # for tests: straight to a real airport, e.g. earth=VGHS,air
 		if a.begins_with("view="): cams.pick("captain" if a.substr(5) == "pilot" else a.substr(5))
@@ -83,6 +85,9 @@ func _ready() -> void:
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
 	spray = Spray.new(); add_child(spray); fx = Fx.new(); add_child(fx)
+	# the last touches on the finished picture, under the buttons (film.gdshader)
+	var film_layer := CanvasLayer.new(); film_layer.layer = -1; add_child(film_layer); var film := ColorRect.new(); film.set_anchors_preset(Control.PRESET_FULL_RECT); film.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var film_mat := ShaderMaterial.new(); film_mat.shader = load("res://shaders/film.gdshader"); film.material = film_mat; film_layer.add_child(film)
 	facts = JSON.parse_string(FileAccess.get_file_as_string("res://data/facts.json"))
 	net = Net.new(); net.globe = globe; net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
 	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
@@ -253,7 +258,7 @@ func _process(dt: float) -> void:
 		while owed >= DT:
 			Phys.step(s, inp, DT, World, weather.wind); owed -= DT
 			if s.crashed != "" and not H.over.visible: _crashed()
-	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = world.look()[7]; friends.update(dt)
+	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = world.look()[7]; friends.fx = fx; friends.sun_dir = world.sun.global_transform.basis.z; friends.update(dt)
 	atc.update(dt)
 	for id in net.peers:      # what friends say on the radio
 		var d: Dictionary = net.peers[id]

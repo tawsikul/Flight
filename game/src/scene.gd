@@ -22,8 +22,11 @@ var env: Environment
 var detail: Texture2D
 
 func _ready() -> void:
-	detail = load("res://tex/detail.webp")
-	_sky(); _land(); _sea(); _airports(); lamps = Lamps.new(); add_child(lamps); set_time(time_id)
+	detail = load("res://tex/detail.webp"); mobile = RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	_sky(); _land(); _sea(); _airports()
+	if mobile:      # plain light from the sky in the colour of the hour, the film curve of the browser game, pale haze
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.fog_aerial_perspective = 0.2; sky_mat.sky_curve = 0.18
+	lamps = Lamps.new(); add_child(lamps); set_time(time_id)
 
 ## what the weather does to the light and the ground (cover 0..1, light 0..1, murk = 3 / how far you see, wet, snow, a flash of lightning)
 var shadows := true      # the graphics level may switch them off
@@ -46,36 +49,50 @@ func set_sun(o: Dictionary) -> void:
 ## the look for any height of the sun: between the hand-made ones on either side
 func _live_look() -> Array:
 	var el: float = sun0.el
-	if el < -7: return LOOK.night
+	if el < -7: return _tab().night
 	var steps := [[-7.0, "night"], [-1.5, "dusk"], [5.5, "sunset"], [24.0, "morning"], [56.0, "noon"]]; var e := minf(56.0, el); var i := 1
 	while steps[i][0] < e: i += 1
-	var a: Array = LOOK[steps[i - 1][1]]; var b: Array = LOOK[steps[i][1]]; var k := clampf((e - steps[i - 1][0]) / (steps[i][0] - steps[i - 1][0]), 0, 1); var out := []
+	var a: Array = _tab()[steps[i - 1][1]]; var b: Array = _tab()[steps[i][1]]; var k := clampf((e - steps[i - 1][0]) / (steps[i][0] - steps[i - 1][0]), 0, 1); var out := []
 	for j in a.size(): out.append((a[j] as Color).lerp(b[j], k) if a[j] is Color else lerpf(a[j], b[j], k))
 	return out
+## The same for the renderer that iPad, phones and PC use ("mobile"). It lights and tones a scene differently from the one the web
+## uses, so it has numbers of its own. They were found by measuring the browser game's pictures at each time of day and turning the
+## colours back into scene light (check/inv.py): with the same film curve (ACES at 0.861) and the same last touches (film.gdshader),
+## equal light gives an equal picture. Two more per row: the colour of the light from the sky, and how much thicker the haze is.
+const LOOK_M := {
+	"morning": [Color(0.385, 0.53, 0.71), Color(0.66, 0.79, 0.92), Color(1.0, 0.91, 0.81), 1.46, 0.50, 0.861, Color(0.80, 0.80, 0.78), 0.0, Color(0.95, 1.0, 1.16), 3.0],
+	"noon": [Color(0.378, 0.535, 0.73), Color(0.65, 0.80, 0.945), Color(1.0, 0.93, 0.875), 1.06, 0.68, 0.861, Color(0.84, 0.84, 0.82), 0.0, Color(0.966, 1.0, 1.137), 3.0],
+	"sunset": [Color(0.434, 0.537, 0.658), Color(0.76, 0.77, 0.77), Color(1.0, 0.76, 0.56), 0.85, 0.34, 0.861, Color(0.56, 0.606, 0.585), 0.15, Color(0.996, 1.0, 1.10), 3.0],
+	"dusk": [Color(0.41, 0.397, 0.48), Color(0.686, 0.572, 0.596), Color(0.85, 0.60, 0.70), 0.10, 0.165, 0.861, Color(0.39, 0.36, 0.40), 0.75, Color(1.0, 0.95, 1.05), 3.0],
+	"night": [Color(0.07, 0.14, 0.235), Color(0.195, 0.258, 0.339), Color(0.90, 0.93, 1.0), 0.12, 0.06, 0.861, Color(0.24, 0.255, 0.275), 1.0, Color(0.95, 0.97, 1.05), 3.0]}
+const MK := 0.375      # the same tar comes out this much too bright there
+var mobile := false
+func _tab() -> Dictionary: return LOOK_M if mobile else LOOK
 func set_time(id: String) -> void:
 	if not TIMES.has(id) and id != "live": id = "morning"
 	time_id = id; var live := id == "live"; var moon: bool = live and sun0.el < -7
-	var t: Dictionary = ({"el": TIMES.night.el, "az": fposmod(sun0.az + 150.0, 360.0)} if moon else sun0) if live else TIMES[id]; var k: Array = _live_look() if live else LOOK[id]; var el := deg_to_rad(t.el); var az := deg_to_rad(t.az)
+	var t: Dictionary = ({"el": TIMES.night.el, "az": fposmod(sun0.az + 150.0, 360.0)} if moon else sun0) if live else TIMES[id]; var k: Array = _live_look() if live else _tab()[id]; var el := deg_to_rad(t.el); var az := deg_to_rad(t.az)
 	var to_sun := Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))      # north is -z, east is +x
 	if id == "dusk" or (live and not moon and sun0.el < 2.0): to_sun = Vector3(to_sun.x, 0.035, to_sun.z).normalized()      # the sun is just under the edge of the world: the last light comes in flat
 	sun.look_at_from_position(Vector3.ZERO, -to_sun, Vector3.UP); sun.light_color = k[2]; sun.light_energy = k[3]
 	sky_mat.sky_top_color = k[0]; sky_mat.sky_horizon_color = k[1]; sky_mat.ground_horizon_color = (k[1] as Color).lerp(k[0], 0.15); sky_mat.ground_bottom_color = (k[0] as Color).lerp(Color(0.2, 0.25, 0.22), 0.5) * (1.0 if k[7] < 0.5 else 0.3)
-	env.ambient_light_energy = k[4]; env.ambient_light_color = (Color(0.80, 0.80, 0.78) as Color).lerp(k[0], 0.5 * k[7]); env.tonemap_exposure = k[5]; env.fog_light_color = k[6]
+	env.ambient_light_energy = k[4]; env.ambient_light_color = k[8] if mobile else (Color(0.80, 0.80, 0.78) as Color).lerp(k[0], 0.5 * k[7]); env.tonemap_exposure = k[5]; env.fog_light_color = k[6]
 	# the weather on top: a grey sky lets less light through, murk closes the view in
 	var cover: float = wx.cover; var light: float = wx.light; var grey := Color(0.58, 0.60, 0.63) * (0.35 + 0.65 * light) * ((k[1] as Color).get_luminance() / 0.74 if k[7] > 0.3 else 1.0)
 	sky_mat.sky_top_color = (k[0] as Color).lerp(grey * 0.82, cover); sky_mat.sky_horizon_color = (k[1] as Color).lerp(grey, cover); sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.lerp(sky_mat.sky_top_color, 0.15)
 	sun.light_energy = k[3] * (1 - 0.88 * cover) * lerpf(1.0, light, 0.5); env.ambient_light_energy = k[4] * lerpf(1.0, 0.55 + 0.6 * light, cover) + 2.5 * wx.flash; sun.shadow_enabled = shadows and cover < 0.9
-	env.fog_density = 0.000035 + wx.murk * 0.55; env.fog_light_color = (k[6] as Color).lerp(grey, maxf(cover, clampf(wx.murk * 400.0, 0, 1))); env.fog_sky_affect = clampf(wx.murk * 900.0, 0, 1)
+	env.fog_density = 0.000035 * (k[9] if mobile else 1.0) + wx.murk * 0.55; env.fog_light_color = (k[6] as Color).lerp(grey, maxf(cover, clampf(wx.murk * 400.0, 0, 1))); env.fog_sky_affect = clampf(wx.murk * 900.0, 0, 1)
 	dark_k = maxf(k[7], cover * (1 - light) * 0.9)
 	if lamps: lamps.set_dark(dark_k)
-	sky_mat.sky_cover = _stars() if id == "night" else null; sky_mat.sky_cover_modulate = Color(1, 1, 1, 1)
+	_tune()
+	sky_mat.sky_cover = _stars() if (id == "night" or moon) else null; sky_mat.sky_cover_modulate = Color(1.4, 1.4, 1.4, 1) if mobile else Color(1, 1, 1, 1)
 
 static var star_tex: ImageTexture
 ## the stars: a picture of the whole sky, made once
 static func _stars() -> ImageTexture:
 	if star_tex == null:
 		var im := Image.create(2048, 1024, false, Image.FORMAT_RGB8); im.fill(Color.BLACK); var rng := RandomNumberGenerator.new(); rng.seed = 7
-		for i in 2600:
+		for i in 6000:
 			var y := int(acos(rng.randf_range(-1, 1)) / PI * 1023); var x := rng.randi_range(0, 2047); var b := pow(rng.randf(), 3.0) * 0.9 + 0.1
 			im.set_pixel(x, y, Color(b, b, b * rng.randf_range(0.85, 1.0)))
 			if b > 0.6: im.set_pixel((x + 1) % 2048, y, Color(b, b, b) * 0.5)
@@ -170,6 +187,7 @@ func tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial: r
 func _tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tarmac.gdshader"); ground_mats.append(m); m.set_shader_parameter("u_detail", detail); m.set_shader_parameter("tint", tint); m.set_shader_parameter("slabs", slabs)
 	if map: m.set_shader_parameter("u_map", map); m.set_shader_parameter("has_map", true)
+	if mobile: m.set_shader_parameter("mk", MK); m.set_shader_parameter("paint_k", 0.72)
 	return m
 
 func _airports() -> void:
@@ -198,5 +216,32 @@ func _airports() -> void:
 
 
 ## the look of this moment, whichever way the time was chosen
-func look() -> Array: return _live_look() if time_id == "live" else LOOK[time_id]
+func look() -> Array: return _live_look() if time_id == "live" else _tab()[time_id]
 func is_night() -> bool: return time_id == "night" or (time_id == "live" and sun0.el < -7)
+## for test pictures: try other light numbers without changing the code (lk=sun:0.8,amb:0.5,...)
+static var TUNE := {}
+func _tune() -> void:
+	if TUNE.is_empty(): return
+	if TUNE.has("tr"): sky_mat.sky_top_color = Color(TUNE.tr, TUNE.tg, TUNE.tb)
+	if TUNE.has("hr"): sky_mat.sky_horizon_color = Color(TUNE.hr, TUNE.hg, TUNE.hb); sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
+	if TUNE.has("fr"): env.fog_light_color = Color(TUNE.fr, TUNE.fg, TUNE.fb)
+	if TUNE.has("curve"): sky_mat.sky_curve = TUNE.curve
+	if TUNE.has("ap"): env.fog_aerial_perspective = TUNE.ap
+	if TUNE.has("sunE"): sun.light_energy = TUNE.sunE
+	if TUNE.has("ambE"): env.ambient_light_energy = TUNE.ambE
+	if TUNE.has("sr"): sun.light_color = Color(TUNE.sr, TUNE.sg, TUNE.sb)
+	if TUNE.has("ar"): env.ambient_light_color = Color(TUNE.ar, TUNE.ag, TUNE.ab)
+	if TUNE.has("expA"): env.tonemap_exposure = TUNE.expA
+	if TUNE.has("mk"):
+		for gm in ground_mats: (gm as ShaderMaterial).set_shader_parameter("mk", TUNE.mk)
+	if TUNE.has("sun"): sun.light_energy *= TUNE.sun
+	if TUNE.has("amb"): env.ambient_light_energy *= TUNE.amb
+	if TUNE.has("src"): env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if TUNE.src > 0.5 else Environment.AMBIENT_SOURCE_COLOR
+	if TUNE.has("sc"): env.ambient_light_sky_contribution = TUNE.sc
+	if TUNE.has("exp"): env.tonemap_exposure *= TUNE.exp
+	if TUNE.has("tm"): env.tonemap_mode = int(TUNE.tm) as Environment.ToneMapper
+	if TUNE.has("white"): env.tonemap_white = TUNE.white
+	if TUNE.has("fog"): env.fog_density *= TUNE.fog
+	if TUNE.has("refl"): env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY if TUNE.refl > 0.5 else Environment.REFLECTION_SOURCE_DISABLED
+	if TUNE.has("sat"): env.adjustment_enabled = true; env.adjustment_saturation = TUNE.sat
+	if TUNE.has("con"): env.adjustment_enabled = true; env.adjustment_contrast = TUNE.con

@@ -10,6 +10,7 @@ var net: Net
 var planes: Dictionary
 var others := {}            # id -> {model, c, type, P, name}
 var night := 0.0
+var fx = null; var sun_dir := Vector3.UP      # the effects (fx.gd), for the flames of their engines
 
 func update(dt: float) -> void:
 	var now := Net.now()
@@ -18,7 +19,7 @@ func update(dt: float) -> void:
 		if o != null and o.type != d.plane: o.model.queue_free(); others.erase(id); o = null
 		if o == null:
 			var Q: Dictionary = planes.get(d.plane, planes.c172); var m := PlaneModel.new(); add_child(m); m.setup(Q)
-			o = {"model": m, "c": (d.c as Array).duplicate(), "type": d.plane, "P": Q, "name": Q.name}; others[id] = o
+			o = {"model": m, "c": (d.c as Array).duplicate(), "type": d.plane, "P": Q, "name": Q.name, "rig": fx.make_rig(m, Q) if fx != null else null}; others[id] = o
 		var T = net.tracks.get(id); var g: PlaneModel = o.model
 		if T == null or T.last == null: continue
 		if d.far or d.rd != 0: g.visible = false; continue          # over the real Earth, or a passenger in somebody's plane
@@ -32,5 +33,6 @@ func update(dt: float) -> void:
 		g.pose({"rev": 1.0 if d.rv else 0.0, "thr": 0.0 if d.down else d.thr, "gear": d.gear, "burner": bn, "ail": c[0], "el": c[1], "rud": c[2], "flap": c[3], "spoil": c[4], "speed": sp,
 			"steer": c[2] * Phys.nose_angle(o.P, sp) if agl < o.P.gearH + 0.6 else 0.0, "down": agl < 7, "comp": [0.0, 0.0, 0.0], "sq": [0.0, 0.0, 0.0], "run": 1.0}, dt)
 		g.lights(now / 1000.0, night, {"nav": 1.0, "beacon": 1.0, "strobe": 1.0}, not d.down)
+		if o.rig != null: o.rig.pose({"thr": 0.0 if d.down else d.thr, "burner": bn}, dt, night, fx.lit, sun_dir)      # their afterburner flames
 	for id in others.keys():
 		if not net.peers.has(id): others[id].model.queue_free(); others.erase(id)
