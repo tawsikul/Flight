@@ -686,7 +686,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
 		if e.pressed and (H.menu.visible or H.pals.visible) and screen != "home": H.shut_menu(); if H.pals.visible and not H.pals.get_global_rect().has_point(e.position): H.hide_pals()
 		# a finger on the open picture swings the camera round the plane
-		if e.pressed and look_touch < 0: look_touch = e.index
+		if e.pressed and look_touch < 0 and not H.over_ui(e.position): look_touch = e.index
 		elif not e.pressed and e.index == look_touch: look_touch = -1
 	elif e is InputEventScreenDrag and e.index == look_touch and screen == "fly":
 		look.x = wrapf(look.x + e.relative.x * 0.006, -PI, PI); look.y = clampf(look.y + e.relative.y * 0.005, -1.2, 1.2)
@@ -887,7 +887,7 @@ func _hud(dt: float) -> void:
 	H.txt("tSpoil", "none" if not P.spoilers else ["off", "flight", "armed"][inp.spoilers]); H.b.bSpoil.off = not P.spoilers
 	H.txt("tTrim", "auto" if P.fbw else ("+" if inp.trim > 0 else "") + "%d%%" % roundi(inp.trim * 100)); H.b.bTrim.off = P.fbw
 	H.txt("tPark", "on" if parked else "off"); H.b.bPark.on = parked; H.txt("tPlane", P.short); H.txt("tCam", cams.name_of(cams.id)); H.txt("tNext", cams.peek(1)); H.txt("tSound", "off" if muted else "on")
-	var afoot: bool = crew.on; var can_out: bool = crew.why() == ""
+	var afoot: bool = crew.on; var can_out: bool = crew.why() == ""; H.stL.reach = 0.55 if afoot else 1.3
 	for id in ["bEng", "bGear", "bSpoil", "bTrim", "bFlap", "bPark", "bAP"]: H.b[id].visible = not afoot
 	H.pw.visible = not afoot and screen == "fly"; H.b.bOut.visible = crew.near() if afoot else can_out; H.txt("bOut", "Get in" if afoot else "Get out")
 	if afoot: H.txt("capL", "Walk / run"); H.txt("capR", "Look")

@@ -62,8 +62,38 @@ def glb(path, nodes, meshes, mats):
     while len(bin_) % 4: bin_ += b'\0'
     open(path, 'wb').write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + len(bin_)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(bin_), 0x004E4942) + bytes(bin_))
 
+# Fighters whose main legs come as one piece with their wheel doors: the doors hinge on the body, so they must not ride up and down
+# with the wheel. The leg is cut loose as its own part (lowL, lowR); the doors (told by their paint) stay on gearL, gearR.
+DOORS = {'f22': ('gearpaint', 't_bottom', 't_bays'), 'f16': ('skin',)}
+def pieces(P, T):
+    """which connected piece every triangle belongs to (corners closer than 2 mm are one corner)"""
+    _, inv = np.unique(np.round(P / 0.002).astype(np.int64), axis=0, return_inverse=True); inv = inv.reshape(-1); par = np.arange(inv.max() + 1)
+    def find(a):
+        while par[a] != a: par[a] = par[par[a]]; a = par[a]
+        return a
+    for t in inv[T]:
+        a, b, c = find(t[0]), find(t[1]), find(t[2]); par[b] = a; par[c] = a
+    return np.array([find(v) for v in inv[T[:, 0]]])
+def loose_legs(id, H, D):
+    """gives {mesh number: which triangles belong to the leg} and adds the new parts"""
+    if id not in DOORS or any(p['name'] == 'lowL' for p in H['parts']): return {}
+    out = {}
+    for side in 'LR':
+        g = next(p for p in H['parts'] if p['name'] == 'gear' + side); H['parts'].insert(H['parts'].index(g) + 1, dict(name='low' + side, p=list(g['p']), parent='gear' + side, a=g.get('a', [1, 0, 0])))
+        for p in H['parts']:
+            if p['name'] == 'wheel' + side: p['parent'] = 'low' + side
+        ms = [i for i, m in enumerate(H['meshes']) if m['part'] == 'gear' + side]; P = []; T = []; own = []; off = 0
+        for i in ms:
+            m = H['meshes'][i]; d = D[i]; pos = d['p'][:, :3].astype(np.float64) / 65535 * m['s'] + np.array(m['mn']); n = len(d['ix']) // 3; P.append(pos); T.append(d['ix'].reshape(-1, 3).astype(np.int64) + off); own += [i] * n; off += len(pos)
+        P = np.concatenate(P); T = np.concatenate(T); own = np.array(own); comp = pieces(P, T); door = np.zeros(len(T), bool)
+        for c in np.unique(comp):
+            k = comp == c; mats = {H['meshes'][i]['mat'] for i in np.unique(own[k])}; cx = abs(P[np.unique(T[k])][:, 0].mean())
+            if mats & set(DOORS[id]) or (id == 'f22' and cx > 2.05 and 'rubber' not in mats): door[k] = True      # painted like the skin, or the hinges out at the door
+        for i in ms: out[i] = ~door[own == i]
+    return out
+
 def convert(id):
-    j = json.load(open(SRC + id + '.json')); H = j['head']; D = unpack(j); at = {'body': [0, 0, 0]}; parts = H['parts']
+    j = json.load(open(SRC + id + '.json')); H = j['head']; D = unpack(j); at = {'body': [0, 0, 0]}; parts = H['parts']; legs = loose_legs(id, H, D)
     for p in parts: at[p['name']] = p['p']
     nodes = []; idx = {}
     for p in parts:
@@ -71,9 +101,15 @@ def convert(id):
     for p in parts:
         if p.get('parent'): nodes[idx[p['parent']]]['children'].append(idx[p['name']])
         else: nodes[idx[p['name']]]['root'] = True
-    matn = list(H['mats'].keys()); meshes = []; sheet = []; tris = 0
+    matn = list(H['mats'].keys()); meshes = []; sheet = []; tris = 0; todo = []
     for i, m in enumerate(H['meshes']):
-        d = D[i]; ix = d['ix']
+        if i in legs:
+            leg = legs[i]; full = D[i]['ix'].reshape(-1, 3)
+            for part, keep in ((m['part'], ~leg), ('low' + m['part'][-1], leg)):
+                if keep.any(): todo.append((i, dict(m, part=part), full[keep].reshape(-1)))
+        else: todo.append((i, m, D[i]['ix']))
+    for n_, (i, m, ix0) in enumerate(todo):
+        d = dict(D[i]); d['ix'] = ix0; ix = d['ix']
         if id.split('-')[0] in POLISH: ix = wind(d['p'], d['nn'], ix)
         nrm = polish(d['p'], d['nn'], ix) if id in POLISH else np.maximum(d['nn'][:, :3].astype(np.float32) / 127, -1)
         ln = np.linalg.norm(nrm, axis=1); ln[ln == 0] = 1; nrm = (nrm / ln[:, None]).astype(np.float32)
@@ -81,7 +117,7 @@ def convert(id):
         wheel = m['part'].startswith('whl')
         pos = d['p'][:, :3].astype(np.float64) / 65535 * m['s'] + (np.array(m['mn']) - np.array(a) if not wheel else 0)      # wheels stay in their own small box: they are drawn once per place
         uv = np.stack([m['u'][0] + d['uv'][:, 0] / 65535 * m['u'][1], 1 - (m['u'][2] + d['uv'][:, 1] / 65535 * m['u'][3])], 1).astype(np.float32)
-        name = f"{m['part']}__{m['mat']}__{i}"; meshes.append(dict(name=name, pos=pos.astype(np.float32), nrm=nrm, uv=uv, col=d['c'].copy(), ix=ix.astype(np.uint32), mat=matn.index(m['mat'])))
+        name = f"{m['part']}__{m['mat']}__{n_}"; meshes.append(dict(name=name, pos=pos.astype(np.float32), nrm=nrm, uv=uv, col=d['c'].copy(), ix=ix.astype(np.uint32), mat=matn.index(m['mat'])))
         node = dict(name=name, mesh=len(meshes) - 1); nodes.append(node)
         if m['part'] in idx and not wheel: nodes[idx[m['part']]]['children'].append(len(nodes) - 1)
         else: node['root'] = True

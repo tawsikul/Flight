@@ -76,7 +76,7 @@ func build() -> void:
 	# ---- the thumb sticks, the power bar beside the left one, the brake under it
 	var sb := -(BAR + 20 + BTN)
 	stL = ThumbStick.new(); stL.box = true; add_child(stL); pin(stL, 0, 1, 0, 1, L + COL + 26, sb - STICK, L + COL + 26 + STICK, sb)
-	stR = ThumbStick.new(); add_child(stR); pin(stR, 1, 1, 1, 1, -(R + COL + 26 + STICK), sb - STICK, -(R + COL + 26), sb)
+	stR = ThumbStick.new(); stR.side = 1; stR.blocked = over_ui; stL.blocked = over_ui; add_child(stR); pin(stR, 1, 1, 1, 1, -(R + COL + 26 + STICK), sb - STICK, -(R + COL + 26), sb)
 	for q in [["capL", stL, "Power 0%\u2002 Rudder 0%"], ["capR", stR, "Roll 0%\u2002 Pitch 0%"]]:
 		var c := shade(lab(q[2], 13, 600, Color.WHITE, 0.9)); c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; (q[1] as Control).add_child(c); pin(c, 0.5, 0, 0.5, 0, -120, -22, 120, -4); t[q[0]] = c
 	pw = Panel.new(); pw.add_theme_stylebox_override("panel", box(GLASS, LINE, 1, 4, 0, 0)); pw.clip_contents = true; pw.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(pw); pin(pw, 0, 1, 0, 1, L + COL + 10, sb - STICK, L + COL + 18, sb)
@@ -108,6 +108,15 @@ func build() -> void:
 	big = BigMap.new(); add_child(big); big.setup(self)
 	veil = ColorRect.new(); veil.color = Color.BLACK; veil.modulate.a = 0.0; veil.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(veil); veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_fit); _fit()
+
+## is a button or a panel under this spot? Then a finger there is for it, never for a stick or the camera
+func over_ui(p: Vector2) -> bool:
+	for id in b:
+		var c = b[id]
+		if c is Control and id != "fps" and (c as Control).is_visible_in_tree() and (c as Control).get_global_rect().has_point(p): return true
+	for c in [mini_box, ap_box, menu, pals, guide_box]:
+		if c != null and (c as Control).is_visible_in_tree() and (c as Control).get_global_rect().has_point(p): return true
+	return big != null and big.open != ""
 
 func _fit() -> void:
 	var w := size.x; var gap := clampf(w * 0.032, 10, 44); bar_row.add_theme_constant_override("separation", int(gap))
