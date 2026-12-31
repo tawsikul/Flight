@@ -8,7 +8,7 @@ const CAMS := {
 	"scenictop": {"name": "Scenic top", "orbit": 1, "az": 52.0, "el": 44.0, "d": 1.0}, "circle": {"name": "Circling", "orbit": 1, "az": 20.0, "el": 14.0, "d": 1.05, "spin": 9.0},
 	"tail": {"name": "Tail", "mount": 1}, "belly": {"name": "Belly", "mount": 1}, "lwing": {"name": "Left wing", "mount": 1}, "rwing": {"name": "Right wing", "mount": 1}, "tip": {"name": "Wing tip", "mount": 1}, "wheels": {"name": "Wheels", "mount": 1}, "engine": {"name": "Engine", "mount": 1}, "front": {"name": "Front", "mount": 1},
 	"tower": {"name": "Tower", "world": 1}, "spotter": {"name": "Spotter", "world": 1}, "flyby": {"name": "Fly-by", "world": 1}, "topdown": {"name": "Top down", "down": 1.7, "noseUp": 1}, "overhead": {"name": "Overhead", "down": 9.0},
-	"movie": {"name": "Movie"}}
+	"movie": {"name": "Movie"}, "walk": {"name": "On foot", "walk": 1}}
 const GROUPS := [["Cockpit", ["captain"]], ["Outside", ["chase", "locked", "side", "scenic", "scenictop", "circle"]], ["On the plane", ["tail", "belly", "lwing", "rwing", "tip", "wheels", "engine", "front"]], ["World", ["tower", "spotter", "flyby", "topdown", "overhead"]], ["Movie", ["movie"]]]
 # Cameras bolted to each plane: right, up, back from its balance point in metres, then which way they point (degrees right of straight ahead, degrees up)
 const MOUNT := {
@@ -76,6 +76,7 @@ func update(dt: float, cam: Camera3D, s, P: Dictionary, p: Vector3, eye: Vector3
 		if film_left <= 0: _cut(s, p)
 	t += dt; var qp := Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]); var c: Dictionary = CAMS[cur]; var yaw := look.x; var pitch := -look.y
 	var D: float = (0.75 * (P.span + P.length) + 2) / zoom / dist_k; cam.near = 0.6
+	if c.has("walk"): fresh = false; return      # on foot: the walker places the camera
 	if c.has("orbit"): _orbit(c, dt, cam, s, P, p, qp, D, yaw, pitch); cam.fov = 62
 	elif c.has("world"): _standing(dt, cam, s, P, p, yaw, pitch)
 	elif c.has("down"):

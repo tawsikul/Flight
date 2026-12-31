@@ -13,7 +13,7 @@ signal tap(id: String)
 var F := {}                       # the game's letters: Barlow Semi Condensed in three weights
 var b := {}; var t := {}          # buttons and texts by id
 var colL: VBoxContainer; var colR: VBoxContainer; var bar: PanelContainer; var bar_row: HBoxContainer; var stL: ThumbStick; var stR: ThumbStick; var pw: Panel; var pw_fill: ColorRect
-var under: HBoxContainer; var feet: HBoxContainer; var topc: VBoxContainer; var say_box: PanelContainer; var say_t := 0.0; var fly_ui: Array = []
+var veil: ColorRect; var under: HBoxContainer; var feet: HBoxContainer; var topc: VBoxContainer; var say_box: PanelContainer; var say_t := 0.0; var fly_ui: Array = []
 var home: Control; var strip: HBoxContainer; var strip_box: PanelContainer; var pick: PanelContainer; var pick_list: VBoxContainer; var pick_open := ""; var cells := {}
 var sheet: Control; var over: Control; var menu: PanelContainer; var menu_for := ""; var pals: PanelContainer; var pals_box: VBoxContainer
 var inset := [8.0, 8.0, 8.0, 0.0]   # left, top, right, bottom: clear of a notch or a round corner
@@ -85,6 +85,7 @@ func build() -> void:
 	var rv := button("bRev", "Reverse", "", "", "under"); rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rv.visible = false; under.add_child(rv)
 	var pd := button("bPed", "Brake", "tPed", "slide up for more", "under"); pd.size_flags_horizontal = Control.SIZE_EXPAND_FILL; under.add_child(pd); (t.tPed as Label).add_theme_font_size_override("font_size", 11)
 	feet = HBoxContainer.new(); feet.add_theme_constant_override("separation", 8); feet.alignment = BoxContainer.ALIGNMENT_CENTER; feet.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(feet); pin(feet, 0.5, 1, 0.5, 1, -200, -(BAR + 12 + BTN), 200, -(BAR + 12))
+	var bo := button("bOut", "Get out", "", "", "feet"); bo.visible = false; feet.add_child(bo)
 	var ph := button("bPush", "Push back", "", "", "feet"); ph.visible = false; feet.add_child(ph)
 	# ---- the numbers along the bottom
 	bar = PanelContainer.new(); var bs := box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.72), Color(1, 1, 1, 0.18), 0, 0, 8, 0); bs.border_width_top = 1; bar.add_theme_stylebox_override("panel", bs); bar.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bar); pin(bar, 0, 1, 1, 1, 0, -BAR, 0, 0)
@@ -105,6 +106,7 @@ func build() -> void:
 	fly_ui = [colL, colR, stL, stR, pw, under, feet, bar, tags, mini_box]
 	_build_guide(); _build_ap(); _build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
 	big = BigMap.new(); add_child(big); big.setup(self)
+	veil = ColorRect.new(); veil.color = Color.BLACK; veil.modulate.a = 0.0; veil.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(veil); veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_fit); _fit()
 
 func _fit() -> void:

@@ -16,6 +16,7 @@ const Guide = preload("res://src/guide.gd")
 const Radio = preload("res://src/radio.gd")
 const Atc = preload("res://src/atc.gd")
 const Cameras = preload("res://src/cameras.gd")
+const Crew = preload("res://src/crew.gd")
 const Spray = preload("res://src/spray.gd")
 const Weather = preload("res://src/weather.gd")
 ## The game: one plane over the island. Flight model at 120 steps a second, the picture as fast as the device draws.
@@ -42,11 +43,12 @@ var snd := {}
 var fps_t := 0.0; var fps_worst := 0.0
 var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var guide := Guide.new(); var radio: Radio; var atc := Atc.new(); var trip_to := -1; var want_rw := ""; var up_t := 0.0; var went_up := false; var after := false; var flown0 := false; var flap_t := 0.0; var g_flap_was := 0; var oops := {}; var still_t := 0.0; var rolled := false; var down1 := 0.0; var off_line := 0.0; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
-var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
+var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
+var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
-	nav.m = self
+	nav.m = self; crew.setup(self)
 	guide.noticed = func(_n) -> void: _play("chime", 0.7, 1.0)
 	guide.settled = func(_id) -> void: oops = {}; say("Good. All sorted")
 	World.setup()
@@ -65,6 +67,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("plane="): id = a.substr(6)
 		if a.begins_with("shot="): shot_at = int(a.substr(5))
+		if a.begins_with("out="): out_at = int(a.substr(4))
 		if a.begins_with("view="): cams.pick("captain" if a.substr(5) == "pilot" else a.substr(5))
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
@@ -114,7 +117,7 @@ func start(where = false) -> void:
 	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false)
 	for e in L:
 		if e.name == want_rw: E = e      # the runway end you chose on the home screen
-	stand = {}; pushed = false; tug = null; rolling = false; ap_h = null
+	stand = {}; pushed = false; tug = null; rolling = false; ap_h = null; crew.reset()
 	if where is String and where == "stand" and net != null:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
@@ -162,6 +165,10 @@ func _ease(v: float, to: float, dt: float) -> float: return v + (to - v) * (1 - 
 
 func _controls(dt: float) -> void:
 	var k := func(a: Key, b: Key) -> float: return (1.0 if Input.is_key_pressed(a) else 0.0) - (1.0 if Input.is_key_pressed(b) else 0.0)
+	if crew.on:      # on foot the sticks walk and look; the plane stands with its brake set
+		var kw := 1.0 if Input.is_key_pressed(KEY_SHIFT) else 0.85; var p: Dictionary = crew.pad
+		p.lx = clampf(pad_l.x + k.call(KEY_D, KEY_A) * kw, -1, 1); p.ly = clampf(pad_l.y + k.call(KEY_S, KEY_W) * kw, -1, 1); p.rx = clampf(_curve(stick_r.x) + k.call(KEY_RIGHT, KEY_LEFT), -1, 1); p.ry = clampf(_curve(stick_r.y) + k.call(KEY_DOWN, KEY_UP), -1, 1)
+		kb = Vector3.ZERO; hand = Vector3.ZERO; inp.pitch = 0.0; inp.roll = 0.0; inp.yaw = 0.0; inp.brake = 1.0; return
 	kb.x = _ease(kb.x, k.call(KEY_RIGHT, KEY_LEFT), dt); kb.y = _ease(kb.y, k.call(KEY_DOWN, KEY_UP), dt); kb.z = _ease(kb.z, k.call(KEY_D, KEY_A), dt)
 	var th: float = k.call(KEY_W, KEY_S)
 	if th != 0: inp.throttle = clampf(inp.throttle + th * dt * 0.6, 0, 1); if th > 0: inp.rev = 0.0
@@ -215,6 +222,7 @@ func _process(dt: float) -> void:
 	_place(dt); _camera(dt); forest.update(cam.global_position); clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
 		shot_n += 1
+		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
 		if shot_n == shot_at:
 			get_viewport().get_texture().get_image().save_png("/tmp/g_shot.png"); print("saved picture; fps ", Engine.get_frames_per_second(), " ", RenderingServer.get_video_adapter_name()); get_tree().quit()
 
@@ -229,7 +237,7 @@ func _apart(d: Dictionary) -> void:
 	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
-	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent()}
+	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report()}
 
 func _place(dt: float) -> void:
 	var k := owed      # the flight model is a little behind the picture: carry it forward so the picture is smooth
@@ -244,6 +252,12 @@ func _place(dt: float) -> void:
 func _camera(dt: float) -> void:
 	if test_zoom != 1.0: look = test_look; cams.dist_k = test_zoom
 	if cam_fresh: cams.fresh = true; cam_fresh = false
+	if crew.on and cams.cur != "walk": crew.on = false; say("Back in the plane")      # another camera was picked
+	crew.update(dt)
+	for id in net.peers:
+		if friends.others.has(id): crew.other(id, net.peers[id], friends.others[id].P, dt, cam.global_position)
+	crew.gone(net.peers.keys())
+	if crew.on: cam.near = crew.foot(dt if screen == "fly" else 0.0, cam); cam.fov = Cameras._zoomed(66, cams.zoom); view = "walk"; return
 	cams.look = look; cams.update(dt, cam, s, P, model.position, model.eye); view = "pilot" if cams.inside() else cams.cur
 
 # ---------------------------------------------------------------- what is on the glass
@@ -301,11 +315,13 @@ func _build_ui() -> void:
 		if e is InputEventScreenTouch and not e.pressed and screen == "fly": _tap("bMap"))
 	for id in NOT_YET: H.b[id].off = true
 	H.txt("tWx", str(weather.W.name).replace("Thunderstorm", "Storm")); H.txt("tTime", str(IslandScene.TIMES[world.time_id].name).to_lower()); H.txt("tGfx", str(GFX[gfx].name).to_lower()); H.txt("tTank", _tank_text())
-	H.stL.moved.connect(func(x: float, _y: float, dy: float) -> void:
+	H.stL.moved.connect(func(x: float, y2: float, dy: float) -> void:
+		pad_l = Vector2(x, y2)
+		if crew.on: rud_touch = 0.0; return
 		rud_touch = signf(x) * maxf(0, absf(x) - 0.12) / 0.88
 		var d := dy / (H.stL.size.x * 1.35)
 		if d != 0: inp.throttle = clampf(inp.throttle + d, 0, 1); if d > 0: inp.rev = 0.0)
-	H.stL.released.connect(func() -> void: rud_touch = 0.0)
+	H.stL.released.connect(func() -> void: rud_touch = 0.0; pad_l = Vector2.ZERO)
 	H.stR.moved.connect(func(x: float, y: float, _dy: float) -> void: stick_r = Vector2(x, y))
 	H.stR.released.connect(func() -> void: stick_r = Vector2.ZERO)
 	# the brake under the left stick: a press is a gentle brake, sliding up (or out) is more
@@ -394,6 +410,12 @@ func _tap(id: String) -> void:
 		"bCam":
 			if H.menu_for == "bCam" and H.menu.visible: H.shut_menu()
 			else: _open_cams()
+		"bOut":
+			if crew.on:
+				if crew.near(): _fade(func() -> void: crew.inn())
+				else: say("Walk back to the plane first")
+			elif crew.why() != "": say(crew.why())
+			else: _fade(func() -> void: crew.out())
 		"bNext":
 			cams.step(1); look = Vector2.ZERO
 			if H.menu_for == "bCam" and H.menu.visible: _open_cams()
@@ -460,6 +482,13 @@ func _tap(id: String) -> void:
 		"factsX": H.hide_facts()
 
 # ---- the autopilot (autopilot, holdLevel in game.js; steer in nav.gd): it flies until you take the stick
+## a blink of black while you change places
+func _fade(go: Callable) -> void:
+	if shot_at >= 0 or "nofade" in OS.get_cmdline_user_args(): go.call(); return
+	if veil_on: return
+	veil_on = true; var tw := create_tween(); tw.tween_property(H.veil, "modulate:a", 1.0, 0.24); tw.tween_interval(0.02)
+	tw.tween_callback(func() -> void: go.call()); tw.tween_interval(0.09); tw.tween_property(H.veil, "modulate:a", 0.0, 0.24); tw.tween_callback(func() -> void: veil_on = false)
+
 func _heading() -> float: return Phys.attitude(s).x
 func _ap_tap(id: String) -> void:
 	var q := id.split(":"); var msg := ""
@@ -858,7 +887,11 @@ func _hud(dt: float) -> void:
 	H.txt("tSpoil", "none" if not P.spoilers else ["off", "flight", "armed"][inp.spoilers]); H.b.bSpoil.off = not P.spoilers
 	H.txt("tTrim", "auto" if P.fbw else ("+" if inp.trim > 0 else "") + "%d%%" % roundi(inp.trim * 100)); H.b.bTrim.off = P.fbw
 	H.txt("tPark", "on" if parked else "off"); H.b.bPark.on = parked; H.txt("tPlane", P.short); H.txt("tCam", cams.name_of(cams.id)); H.txt("tNext", cams.peek(1)); H.txt("tSound", "off" if muted else "on")
-	H.txt("capL", ("Reverse %d%%" % roundi(inp.rev * 100) if inp.rev > 0 else "Power %d%%" % roundi(inp.throttle * 100)) + "\u2002 Rudder " + _share(inp.yaw, "R", "L")); H.txt("capR", "Roll " + _share(inp.roll, "R", "L") + "\u2002 Pitch " + _share(inp.pitch, "up", "down"))
+	var afoot: bool = crew.on; var can_out: bool = crew.why() == ""
+	for id in ["bEng", "bGear", "bSpoil", "bTrim", "bFlap", "bPark", "bAP"]: H.b[id].visible = not afoot
+	H.pw.visible = not afoot and screen == "fly"; H.b.bOut.visible = crew.near() if afoot else can_out; H.txt("bOut", "Get in" if afoot else "Get out")
+	if afoot: H.txt("capL", "Walk / run"); H.txt("capR", "Look")
+	else: H.txt("capL", ("Reverse %d%%" % roundi(inp.rev * 100) if inp.rev > 0 else "Power %d%%" % roundi(inp.throttle * 100)) + "\u2002 Rudder " + _share(inp.yaw, "R", "L")); H.txt("capR", "Roll " + _share(inp.roll, "R", "L") + "\u2002 Pitch " + _share(inp.pitch, "up", "down"))
 	H.b.bRev.visible = P.get("reverse", 0) > 0; H.b.bRev.on = inp.rev > 0
 	H.txt("tAP", sys.ap_text()); H.b.bAP.on = sys.ap.on; H.ap_draw(sys.ap, nav)
 	H.txt("tEng", sys.text(P)); H.b.bEng.on = sys.want_run(P) < 0.99

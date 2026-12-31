@@ -79,7 +79,8 @@ static func read(d) -> Variant:
 		"o": d.o if _nums(d.get("o"), 2, 400) else [0.0, 0.0], "c": d.c if _nums(d.get("c"), 6, 2) else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "n": clean_name(d.get("n")),
 		"rd": int(d.rd) if _num(d.get("rd"), 1e9) else 0, "mn": _num(d.get("mn"), 2) and d.mn == 1, "rv": _num(d.get("rv"), 2) and d.rv == 1, "pc": _num(d.get("pc"), 2) and d.pc == 1,
 		"thr": clampf(d.thr, 0, 1) if _num(d.get("thr")) else 0.5, "gear": clampf(d.gear, 0, 1) if _num(d.get("gear")) else 1.0, "down": _num(d.get("down"), 2) and d.down == 1,
-		"plane": pl if pl is String and rx.search(pl) != null else "c172", "tx": Atc.good_tx(d.get("tx")), "tw": d.get("tw") is bool and d.tw}
+		"plane": pl if pl is String and rx.search(pl) != null else "c172", "tx": Atc.good_tx(d.get("tx")), "tw": d.get("tw") is bool and d.tw,
+		"w": [d.w[0], d.w[1], d.w[2], d.w[3], clampf(d.w[4], -6, 6)] if _nums(d.get("w"), 5, 1e7) else null}
 
 func _put(id: String, raw) -> void:
 	var d = read(raw)
@@ -150,6 +151,7 @@ func pack(g: Dictionary, t: float) -> Dictionary:
 	if g.get("name", "") != "": d["n"] = g.name
 	if g.get("mn", false): d["mn"] = 1
 	if g.get("tx") != null: d["tx"] = g.tx
+	if g.get("walk") != null: d["w"] = g.walk
 	if s.rev > 0.02: d["rv"] = 1
 	if s.chute > 0.05: d["pc"] = 1
 	return d
@@ -160,7 +162,7 @@ func tick(t: float, get_state: Callable) -> void:
 	var n := now()
 	if n - _was <= _gap: return
 	_was = n; var g: Dictionary = get_state.call(); var s = g.s; var sp := Vector3(s.v[0], s.v[1], s.v[2]).length()
-	_gap = 46.0 if (s.crashed != "" or sp > 14 or s.wheels_down == 0) else (92.0 if (sp > 0.05 or Vector3(s.w[0], s.w[1], s.w[2]).length() > 0.004 or absf(s.thr - _thr) > 0.01) else 240.0)
+	_gap = 46.0 if (g.get("walk") != null or s.crashed != "" or sp > 14 or s.wheels_down == 0) else (92.0 if (sp > 0.05 or Vector3(s.w[0], s.w[1], s.w[2]).length() > 0.004 or absf(s.thr - _thr) > 0.01) else 240.0)
 	_thr = s.thr
 	if friends.is_empty(): return
 	_say({"k": "s", "d": pack(g, t)})
