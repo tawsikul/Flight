@@ -30,7 +30,9 @@ func drop() -> void:
 		if is_instance_valid(C.door_out): C.door_out.queue_free()
 		C.queue_free()
 	C = null; of = ""; seat = null; near = null; spot = null
-func reset() -> void: on = false; seat = null; W.cab = false; m.model.from_cabin(false); drop()
+func reset() -> void:
+	on = false; seat = null; W.cab = false; drop()
+	if m.model != null: m.model.from_cabin(false)
 
 # ---------------------------------------------------------------- the cockpit's floor
 func _grid() -> void:

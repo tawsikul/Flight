@@ -752,6 +752,9 @@ func settle(tell := Callable(), most := 25000.0) -> void:
 		if tell.is_valid(): tell.call(0.4 + 0.6 * clampf(1 - left / top, 0, 1))
 		await get_tree().create_timer(0.05).timeout
 ## a friend's place on my flat map. at: the middle of their map [lat, lon]; x, z: where they are on it
+## where on Earth somebody is: o = the middle of their map, w = where they are on it
+static func place_of(o: Array, w: Array) -> Array:
+	var k0 := ROUND * cos(o[0] * DEG); var X: float = Earth.X_(o[1]) + w[0] / k0; var Y: float = Earth.Y_(o[0]) + w[1] / k0; return [atan(sinh(PI * (1 - 2 * Y))) / DEG, X * 360 - 180]
 func to_here(o: Array, x: float, z: float) -> Vector2:
 	var la: float = o[0]; var k0 := ROUND * cos(la * DEG); return Vector2(E.to_x(Earth.X_(o[1]) + x / k0), E.to_z(Earth.Y_(la) + z / k0))
 # ---------------------------------------------------------------- trees: where they may stand

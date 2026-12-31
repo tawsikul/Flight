@@ -71,6 +71,11 @@ static func _nums(a, n: int, m := 1e6) -> bool:
 		if not _num(x, m): return false
 	return true
 
+## a typed message: a number, the words, whose voice
+static func good_ty(t) -> Variant:
+	if not t is Array or t.size() != 3 or not _num(t[0], 1e13) or not t[1] is String or t[1].length() < 1 or t[1].length() > 140 or not _num(t[2], 11) or t[2] < 0: return null
+	for ch in t[1]: if ch.unicode_at(0) < 32 or ch.unicode_at(0) == 127: return null
+	return [int(t[0]), t[1], int(t[2])]
 ## Whatever arrives is checked before use: another player's game could send anything.
 static func read(d) -> Variant:
 	if not d is Dictionary or not _nums(d.get("f"), 10): return null
@@ -81,12 +86,13 @@ static func read(d) -> Variant:
 		"rd": int(d.rd) if _num(d.get("rd"), 1e9) else 0, "mn": _num(d.get("mn"), 2) and d.mn == 1, "rv": _num(d.get("rv"), 2) and d.rv == 1, "pc": _num(d.get("pc"), 2) and d.pc == 1,
 		"thr": clampf(d.thr, 0, 1) if _num(d.get("thr")) else 0.5, "gear": clampf(d.gear, 0, 1) if _num(d.get("gear")) else 1.0, "down": _num(d.get("down"), 2) and d.down == 1,
 		"plane": pl if pl is String and rx.search(pl) != null else "c172", "tx": Atc.good_tx(d.get("tx")), "tw": d.get("tw") is bool and d.tw,
-		"w": [d.w[0], d.w[1], d.w[2], d.w[3], clampf(d.w[4], -6, 6)] if _nums(d.get("w"), 5, 1e7) else null, "sm": clampi(int(d.sm), 0, 5) if _num(d.get("sm"), 9) else 0, "bd": _num(d.get("bd"), 2) and d.bd == 1, "bm": int(d.bm) if _num(d.get("bm"), 1e9) else 0, "wg": _num(d.get("wg"), 2) and d.wg == 1, "al": (d.al as Array).duplicate() if _nums(d.get("al"), 7, 4000) and (d.al[0] == 1 or d.al[0] == 2) else null, "bb": (d.bb as Array).duplicate() if (_nums(d.get("bb"), 10, 1e6) or _nums(d.get("bb"), 20, 1e6)) else null, "fl": clampi(int(d.fl), 0, 1000000) if _num(d.get("fl"), 1e9) else 0, "nt": _num(d.get("nt"), 2) and d.nt == 1, "vh": (d.vh as Array).duplicate() if _nums(d.get("vh"), 9, 1e9) else null}
+		"w": [d.w[0], d.w[1], d.w[2], d.w[3], clampf(d.w[4], -6, 6)] if _nums(d.get("w"), 5, 1e7) else null, "sm": clampi(int(d.sm), 0, 5) if _num(d.get("sm"), 9) else 0, "bd": _num(d.get("bd"), 2) and d.bd == 1, "bm": int(d.bm) if _num(d.get("bm"), 1e9) else 0, "wg": _num(d.get("wg"), 2) and d.wg == 1, "al": (d.al as Array).duplicate() if _nums(d.get("al"), 7, 4000) and (d.al[0] == 1 or d.al[0] == 2) else null, "bb": (d.bb as Array).duplicate() if (_nums(d.get("bb"), 10, 1e6) or _nums(d.get("bb"), 20, 1e6)) else null, "fl": clampi(int(d.fl), 0, 1000000) if _num(d.get("fl"), 1e9) else 0, "nt": _num(d.get("nt"), 2) and d.nt == 1, "st": clampi(int(d.st), 0, 3) if _num(d.get("st"), 9) else 0, "gv": int(d.gv) if _num(d.get("gv"), 1e9) else 0, "k": (d.k as Array).duplicate() if _nums(d.get("k"), 6, 9) else null, "u": (d.u as Array).duplicate() if _nums(d.get("u"), 9, 9) else null, "ask": _num(d.get("ask"), 2) and d.ask == 1, "rm": (d.rm as Array).duplicate() if _nums(d.get("rm"), 5, 60) else null, "dm": (d.dm as Array).map(func(v): return clampf(v, 0, 1)) if _nums(d.get("dm"), 4, 2) else null, "ty": good_ty(d.get("ty")), "mc": _num(d.get("mc"), 2) and d.mc == 1, "by": _num(d.get("by"), 2) and d.by == 1, "ht": d.get("ht"), "vh": (d.vh as Array).duplicate() if _nums(d.get("vh"), 9, 1e9) else null}
 
 func _put(id: String, raw) -> void:
 	var d = read(raw)
 	if d == null: return
 	var real: bool = d.o[0] != 0 or d.o[1] != 0; var mine: bool = globe != null and globe.on; d["far"] = real != mine      # over the real Earth and over the island are two worlds
+	d["w0"] = [d.f[0], d.f[2]]
 	if real and mine:      # their flat map has its middle somewhere else: bring them onto mine
 		var q: Vector2 = globe.to_here(d.o, d.f[0], d.f[2]); d.f[0] = q.x; d.f[2] = q.y
 		if d.w != null: var w2: Vector2 = globe.to_here(d.o, d.w[0], d.w[2]); d.w[0] = w2.x; d.w[2] = w2.y

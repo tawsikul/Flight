@@ -32,7 +32,11 @@ const SEATS := {"c172": [["Pilot", 0, 0, 0], ["Co-pilot", 0.42, 0, 0], ["Back se
 const SAME := {"a359": "a388", "b789": "b77w", "a225": "conc"}
 const PART := {"c172": [[0.1, -0.42, 1.5], [0.42, -0.72, 1.7]], "f16": [[0, -0.62, 1.45], [-0.92, -0.86, 1.25]], "f22": [[0, -0.55, 1.35], [-0.8, -0.95, 1.4]], "f35": [[0, -0.5, 1.35], [-0.85, -0.85, 1.4]], "a388": [[0.06, -0.6, 1.5], [0.95, -0.95, 1.4]], "a359": [[0.06, -0.6, 1.5], [0.95, -0.95, 1.4]], "b77w": [[0.1, -0.44, 1.5], [0.85, -0.72, 1.4]], "b2": [[0, -0.58, 1.35], [-0.72, -0.98, 1.4]], "sr71": [[0, -0.56, 1.35], [-0.72, -0.98, 1.4]], "mig29": [[0, -0.56, 1.35], [-0.72, -0.98, 1.4]], "su35": [[0, -0.56, 1.35], [-0.72, -0.98, 1.4]], "b789": [[0.1, -0.42, 1.5], [0.80, -0.80, 1.4]], "a225": [[0.1, -0.50, 1.4], [0.86, -0.80, 1.4]], "conc": [[0.1, -0.50, 1.4], [0.86, -0.80, 1.4]]}
 var plane := "c172"
-func seats() -> Array: return SEATS.get(SAME.get(plane, plane), [["Pilot", 0, 0, 0]])
+const TIGHT := {"f16": [0.27, 0.06, 0.40], "f22": [0.33, 0.06, 0.42], "f35": [0.32, 0.05, 0.42], "sr71": [0.27, 0.06, 0.40], "mig29": [0.27, 0.06, 0.40], "su35": [0.27, 0.06, 0.40]}      # with a friend aboard, the friend squeezes in behind the pilot's shoulder
+var crowd := false
+func seats() -> Array:
+	var L: Array = SEATS.get(SAME.get(plane, plane), [["Pilot", 0, 0, 0]])
+	return L + [["Squeezed in"] + TIGHT[plane]] if crowd and TIGHT.has(plane) else L
 func fits(k: String) -> bool: return int(CAMS[k].get("seat", 0)) < seats().size()
 var id := "chase"; var cur := "chase"; var fresh := true; var zoom := 1.0; var t := 0.0
 var cam_dir := Vector3(0, 0, -1); var off := Vector3.ZERO; var spot := Vector3.ZERO; var spot_set = false; var spot_t := 0.0; var auto := 62.0

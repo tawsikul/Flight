@@ -33,6 +33,8 @@ const Calls := preload("res://src/calls.gd")
 const Yard := preload("res://src/yard.gd")
 const Inside := preload("res://src/inside.gd")
 var inside := Inside.new()
+const Ride := preload("res://src/ride.gd")
+var ride := Ride.new()
 const Rooms := preload("res://src/rooms.gd")
 const Pit := preload("res://src/pit.gd")
 const Weather = preload("res://src/weather.gd")
@@ -68,7 +70,7 @@ var test_cab := PackedFloat64Array(); var test_float := -1e9; var cloud_shade: I
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
-	nav.m = self; crew.setup(self); inside.setup(self)
+	nav.m = self; crew.setup(self); inside.setup(self); ride.setup(self)
 	guide.noticed = func(_n) -> void: _play("chime", 0.7, 1.0)
 	guide.settled = func(_id) -> void: oops = {}; say("Good. All sorted")
 	World.setup()
@@ -151,6 +153,9 @@ func _ready() -> void:
 		cam_fresh = true; print("after ", ahead, " s: ", s.p, " ias ", s.ias * KT, " kt  ", s.crashed)
 
 func set_plane(id: String, in_air = false) -> void:
+	ride.on = false; cams.crowd = false; fit(id); _save("plane", id); start(in_air)
+func fit(id: String) -> void:
+	inside.reset()
 	P = planes[id]
 	if model: model.queue_free()
 	model = PlaneModel.new(); add_child(model); model.setup(P)
@@ -158,7 +163,6 @@ func set_plane(id: String, in_air = false) -> void:
 	if pit != null: pit.queue_free(); pit = null
 	cams.plane = id
 	if not cams.fits(cams.id): cams.pick("captain")
-	_save("plane", id); start(in_air)
 
 ## Where a flight begins (start() in game.js): "stand" = parked, engines off; false = on the runway; true = short final;
 ## "far" = further out, on the autopilot; "high" = at cruising height and speed
@@ -196,6 +200,24 @@ func visit(p, air) -> void:
 	if world.time_id == "live": _sun_now()
 	going = false; H.trip_hide()
 
+## the friend I sit with has left for another part of the world: go along
+func follow_to(d, name: String) -> bool:
+	if going: return false
+	going = true; H.trip_show("Flying with " + name); await get_tree().process_frame; await get_tree().process_frame; var ok := true
+	if d == null: globe.go_home()
+	else:
+		var at: Array = Globe.place_of(d.o, d.w0); var L: Array = Globe.near(at[0], at[1], 400000.0); var port = await globe.go(L[0][1], H.trip_step) if not L.is_empty() else null; ok = port != null
+		if ok: _camera(0.0); await globe.settle(H.trip_step, 12000.0)
+	going = false; H.trip_hide(); return ok
+## go to where a friend is flying, on a stand of an airport near them
+func visit_pal(d: Dictionary) -> void:
+	want_rw = ""; trip_p = null
+	if d.o[0] == 0 and d.o[1] == 0: visit(null, "stand"); return
+	var at: Array = Globe.place_of(d.o, d.w0); var best = null
+	for q in Globe.near(at[0], at[1], 400000.0):
+		if q[1].len > 1200 and (best == null or (best.size == 0 and q[1].size > 0)): best = q[1]
+	if best == null: var L: Array = Globe.near(at[0], at[1], 2e6); best = L[0][1] if not L.is_empty() else null
+	if best != null: visit(best, "stand")
 func start(where = false) -> void:
 	if globe.on and where is String and where == "stand" and (World.AIRPORTS[home_i].get("real", {}).get("stands", []) as Array).is_empty(): where = false      # nowhere to park here
 	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false)
@@ -284,22 +306,24 @@ func _process(dt: float) -> void:
 	fps_worst = maxf(fps_worst, dt); dt = minf(dt, 0.1)
 	if (screen == "fly" or (screen == "sheet" and not paused)) and not going and not test_hold:      # the flight waits while the map of a new place loads
 		_controls(dt)
+		if gave_away(): ride.hand_over(dt)
 		if tug != null: _towing(dt)
-		_autopilot(dt); arms.step(dt, owed); flock.step(dt, owed)
-		sys.tick(dt, P, s, inp)
+		if ride.on: ride.step(dt)
+		else: _autopilot(dt); arms.step(dt, owed); flock.step(dt, owed); sys.tick(dt, P, s, inp)
 		if sys.say != null: say(sys.say, 4); sys.say = null
-		var fm = sys.fuel_step(dt, P, s)
+		var fm = sys.fuel_step(dt, P, s) if not ride.on else null
 		if fm != null: say(fm[0], fm[1])
 		if auto != "": _auto(dt)
-		owed += dt
+		owed += dt if not ride.on else 0.0
 		while owed >= DT:
 			Phys.step(s, inp, DT, World, weather.wind); owed -= DT
 			if s.crashed != "" and not H.over.visible: _crashed()
-	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = world.look()[7]; friends.fx = fx; friends.sun_dir = world.sun.global_transform.basis.z; friends.update(dt)
+	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = world.look()[7]; friends.fx = fx; friends.ride = ride; friends.sun_dir = world.sun.global_transform.basis.z; friends.update(dt)
 	atc.update(dt)
 	for id in net.peers:      # what friends say on the radio
 		var d: Dictionary = net.peers[id]
 		if not d.far and d.get("tx") != null: atc.hear(d)
+		if not d.far and d.get("ty") != null: ride.hear(d)
 	if net_log > 0:
 		net_log -= dt
 		if net_log <= 0:
@@ -365,7 +389,7 @@ func _apart(d: Dictionary) -> void:
 	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
-	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": flock.report().merged(arms.report()), "at": globe.at}
+	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": flock.report().merged(arms.report()).merged(ride.report()), "at": globe.at}
 
 func _place(dt: float) -> void:
 	var k := owed      # the flight model is a little behind the picture: carry it forward so the picture is smooth
@@ -418,7 +442,8 @@ func _switch(w: Dictionary, turn: int) -> void:
 func need_pit() -> void:
 	if pit == null and Pit.has(P.id): pit = Pit.new(); add_child(pit); pit.setup(P.id); pit._fingers(sys); pit.agree(sys, inp)
 func sticks_reset() -> void: stick_r = Vector2.ZERO; pad_l = Vector2.ZERO; rud_touch = 0.0; hand = Vector3.ZERO
-func taken_seat(_i: int) -> bool: return false
+func taken_seat(i: int) -> bool: return ride.sitter(i) != null
+func gave_away() -> bool: return ride.gave != 0 and not ride.on
 ## the cockpit round you (inCockpit in game.js): built the first time you look, fed with what the plane does now
 func _pit(dt: float) -> void:
 	var on := view == "pilot"
@@ -471,6 +496,7 @@ func _camera(dt: float) -> void:
 	for id in net.peers:
 		if friends.others.has(id): crew.other(id, net.peers[id], friends.others[id].P, dt, cam.global_position)
 	crew.gone(net.peers.keys())
+	ride.people(dt)
 	for id in net.peers: yard.friend(id, null if net.peers[id].far else net.peers[id].vh, dt)
 	for id in yard.others.keys(): if not net.peers.has(id): yard.friend(id, null, dt)
 	if crew.on and pit != null: pit.visible = false
@@ -561,6 +587,10 @@ func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
 	atlas = Atlas.new(); H.add_child(atlas); atlas.setup(H, globe); H.move_child(atlas, H.veil.get_index()); atlas.on_earth = func() -> bool: return globe.on
+	atlas.pals = func() -> Array:
+		var L := []
+		for d in net.peers.values(): if (d.o[0] != 0 or d.o[1] != 0) and not d.rd: L.append({"name": d.n if d.n != "" else planes.get(d.plane, planes.c172).short, "at": Globe.place_of(d.o, d.w0)})
+		return L
 	atlas.where = func():
 		var e = globe.spot(); return [e[0], e[1], Phys.attitude(s).x] if e != null else null
 	H.big.world.connect(func() -> void: atlas.show_map())
@@ -763,11 +793,17 @@ func _tap(id: String) -> void:
 			if H.menu_for == "bCam" and H.menu.visible: H.shut_menu()
 			else: _open_cams()
 		"bOut":
-			if crew.on:
+			if ride.on:
+				if crew.why() != "": ride.leave()
+				else: ride.step_out()
+			elif crew.on and not crew.near() and ride.beside() != "": ride.board(ride.beside())
+			elif crew.on:
 				if crew.near(): _fade(func() -> void: crew.inn())
 				else: say("Walk back to the plane first")
 			elif crew.why() != "": say(crew.why())
 			else: _fade(func() -> void: crew.out())
+		"bCtl": ride.controls(); hud_t = 0.0
+		"bText": H.type_box(ride)
 		"bUp", "bDoor", "bSitC", "bBlind", "bTable", "bLamp": inside.act(id); hud_t = 0.0
 		"bVeh":
 			if yard.drive != null: var to: Vector3 = yard.leave(); crew.put(to)
@@ -1180,7 +1216,14 @@ func _pals_status() -> String:
 	return ("With you: " + ", ".join(w) + ". Through a relay") if w.size() else ("Connected. Waiting for a friend" if net.online else ("Connecting" if net.code != "" else ""))
 func _pals() -> void:
 	var who := []
-	for d in net.peers.values(): who.append([d.n if d.n != "" else "Your friend", "in the main menu" if d.mn else planes.get(d.plane, planes.c172).name])
+	for id in net.peers:
+		var d: Dictionary = net.peers[id]; var h = ride.by_luck(d.rd) if d.rd else null; var o: Array = [ride.called(d), "in the main menu" if d.mn else ((("in your plane" if d.rd == net.luck else "in " + (h.n if h != null and h.n != "" else "another") + "'s plane")) if d.rd else planes.get(d.plane, planes.c172).name)]
+		if d.mn: pass
+		elif ride.on and d.r == ride.r: o.append_array(["Leave", "pals:leave"])
+		elif d.rd == net.luck: o.append_array(["Take the controls" if ride.gave == d.r else "Give the controls", "pals:ctl"])
+		elif not d.rd and (d.far or Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() > 30000): o.append_array(["Go to them", "pals:go:" + id])
+		elif not d.rd and not d.down: o.append_array(["Sit with them", "pals:sit:" + id])
+		who.append(o)
 	H.show_pals({"code": net.code, "name": pilot, "status": _pals_status(), "who": who})
 func _sky(code: String) -> void:
 	_save("sky", code)
@@ -1191,6 +1234,13 @@ func _pals_tap(id: String) -> void:
 	if id == "pals:start": _sky(Net.fresh())
 	elif id == "pals:alone": _sky("")
 	elif id == "pals:link": DisplayServer.clipboard_set(LINK + net.code); H.txt("pals:link", "Link copied")
+	elif id == "pals:leave": H.hide_pals(); ride.leave()
+	elif id == "pals:ctl": H.hide_pals(); ride.controls()
+	elif id.begins_with("pals:sit:"): H.hide_pals(); ride.board(id.substr(9))
+	elif id.begins_with("pals:go:"):
+		H.hide_pals()
+		if ride.on: ride.leave()
+		if net.peers.has(id.substr(8)): visit_pal(net.peers[id.substr(8)])
 	elif id.begins_with("pals:join:"):
 		var c := Net.tidy(id.substr(10))
 		if c.length() >= 4: _sky(c)
@@ -1425,6 +1475,12 @@ func _hud(dt: float) -> void:
 	var afoot: bool = crew.on; var can_out: bool = crew.why() == ""; H.stL.reach = 0.55 if afoot or inside.on else 1.3
 	for id in ["bEng", "bGear", "bSpoil", "bTrim", "bFlap", "bPark", "bAP"]: H.b[id].visible = not afoot
 	H.pw.visible = not afoot and screen == "fly"; H.b.bOut.visible = crew.near() if afoot else can_out and not inside.on; H.txt("bOut", "Get in" if afoot else "Get out"); H.b.bSeat.visible = view == "pilot" and not afoot and not inside.on and cams.seats().size() > 1; H.b.bLit.visible = view == "pilot" and not afoot; H.txt("tLit", "all on" if sys.dome > 0.15 else ("panel" if sys.flood > 0.05 else "off"))
+	ride.look_after(); var by: String = ride.beside() if afoot and not crew.near() else ""; var L3: Array = ride.company() if not ride.on else []
+	if by != "": H.b.bOut.visible = true; H.txt("bOut", "Get in with " + ride.called(net.peers[by]))
+	if ride.on: H.b.bOut.visible = not inside.on; H.txt("bOut", "Leave the plane" if crew.why() != "" else "Get out")
+	H.b.bCtl.visible = screen == "fly" and not afoot and (ride.on or not L3.is_empty())
+	if H.b.bCtl.visible: H.txt("bCtl", ("Hand the controls back" if ride.have else "Ask for the controls") if ride.on else ("Take the controls" if ride.gave else "Give " + ride.called(L3[0]) + " the controls"))
+	H.b.bText.visible = net.peers.size() > 0 and screen == "fly"
 	inside.buttons(func(id: String, on: bool, text: String) -> void:
 		H.b[id].visible = on and screen == "fly"
 		if on and text != "": H.txt(id, text))

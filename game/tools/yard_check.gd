@@ -25,7 +25,7 @@ func _init() -> void:
 					if d.length() < 0.5: i += 1; continue
 					c.cam_yaw = atan2(-d.x, -d.y); m.look = Vector2.ZERO; m.pad_l = Vector2(0, -1.0); await create_timer(0.05).timeout; t += 0.05
 				m.pad_l = Vector2.ZERO; ok = i == 3; line += "; walked to the hall %s, in it %s, height %.2f, %.0f s" % [ok, m.rooms.inside(c.x, c.z), c.y - b.y - b.y0, t]
-				if not ok and b.gate.pier > 0: bad += 1; line += " stuck at leg %d" % i
+				if not ok and b.gate.pier > 0: bad += 1; line += " stuck at leg %d: at %.1f, %.1f, goal %.1f, %.1f, gate %s" % [i, c.x, c.z, way[mini(i, 2)].x, way[mini(i, 2)].y, b.gate]
 		# the stairs, by hand to the door
 		if D != null and id != "conc":
 			var s2 = Y.stairs; c.put(Vector3(s2.x + 3.0, s2.y, s2.z)); Y.enter(s2); s2.x = D.x + D.nx * 6.4; s2.z = D.z + D.nz * 6.4; s2.h = atan2(-D.nx, D.nz); await create_timer(5.0).timeout; line += "; stairs top %.2f, door %.2f" % [s2.y + s2.up, D.y]

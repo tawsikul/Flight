@@ -87,8 +87,8 @@ func build() -> void:
 	feet = HBoxContainer.new(); feet.add_theme_constant_override("separation", 8); feet.alignment = BoxContainer.ALIGNMENT_CENTER; feet.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(feet); pin(feet, 0.5, 1, 0.5, 1, -200, -(BAR + 12 + BTN), 200, -(BAR + 12))
 	var bo := button("bOut", "Get out", "", "", "feet"); bo.visible = false; feet.add_child(bo)
 	var bm := button("bMusic", "Music", "tMusic", "pick a song", "feet"); bm.visible = false; feet.add_child(bm)
-	for q in [["bSmoke", "Smoke", "tSmoke", "off"], ["bHelp", "Help", "tHelp", "on"], ["bGoIn", "Take me there", "", ""], ["bLetGo", "Let go", "", ""], ["bBoomV", "Boom view", "", ""], ["bBoom", "Boom down", "", ""], ["bLeave", "Leave", "", ""], ["bFill", "Fill the tanks", "", ""], ["bFlare", "Flares", "", ""], ["bShoot", "Shoot", "", ""], ["bLock", "Lock a target", "", ""], ["bSee", "See the target", "", ""], ["bLoad", "Load weapons", "", ""]]: var bf := button(q[0], q[1], q[2], q[3], "feet"); bf.visible = false; feet.add_child(bf)
-	for q in [["bVeh", "Drive the tug"], ["bHook", "Hook on"], ["bDown", "Go down"], ["bBus", "Ride to the terminal"], ["bUp", "Get up"], ["bDoor", "Open the door"], ["bSitC", "Sit down"], ["bBlind", "Blind down"], ["bTable", "Table down"], ["bLamp", "Reading light"]]: var bq := button(q[0], q[1], "", "", "feet"); bq.visible = false; feet.add_child(bq)
+	for q in [["bText", "Text", "tText", "read out loud"], ["bSmoke", "Smoke", "tSmoke", "off"], ["bHelp", "Help", "tHelp", "on"], ["bGoIn", "Take me there", "", ""], ["bLetGo", "Let go", "", ""], ["bBoomV", "Boom view", "", ""], ["bBoom", "Boom down", "", ""], ["bLeave", "Leave", "", ""], ["bFill", "Fill the tanks", "", ""], ["bFlare", "Flares", "", ""], ["bShoot", "Shoot", "", ""], ["bLock", "Lock a target", "", ""], ["bSee", "See the target", "", ""], ["bLoad", "Load weapons", "", ""]]: var bf := button(q[0], q[1], q[2], q[3], "feet"); bf.visible = false; feet.add_child(bf)
+	for q in [["bVeh", "Drive the tug"], ["bHook", "Hook on"], ["bDown", "Go down"], ["bBus", "Ride to the terminal"], ["bCtl", ""], ["bUp", "Get up"], ["bDoor", "Open the door"], ["bSitC", "Sit down"], ["bBlind", "Blind down"], ["bTable", "Table down"], ["bLamp", "Reading light"]]: var bq := button(q[0], q[1], "", "", "feet"); bq.visible = false; feet.add_child(bq)
 	var bs2 := button("bSeat", "Change seat", "", "", "feet"); bs2.visible = false; feet.add_child(bs2); var bl2 := button("bLit", "Lights", "tLit", "panel", "feet"); bl2.visible = false; feet.add_child(bl2)
 	var ph := button("bPush", "Push back", "", "", "feet"); ph.visible = false; feet.add_child(ph)
 	# ---- the numbers along the bottom
@@ -515,9 +515,25 @@ func show_pals(g: Dictionary) -> void:
 	t["palsSt"] = lab(g.get("status", ""), 15, 500, Color.WHITE, 0.9); (t.palsSt as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; (t.palsSt as Control).custom_minimum_size = Vector2(300, 18); pals_box.add_child(t.palsSt)
 	var who := VBoxContainer.new(); who.add_theme_constant_override("separation", 6); who.name = "who"; pals_box.add_child(who)
 	for q in g.get("who", []):
-		var row := VBoxContainer.new(); row.add_theme_constant_override("separation", -2); row.add_child(lab(q[0], 15, 600)); row.add_child(lab(q[1], 13, 500, Color.WHITE, 0.85)); who.add_child(row)
+		var row := VBoxContainer.new(); row.add_theme_constant_override("separation", -2); row.add_child(lab(q[0], 15, 600)); row.add_child(lab(q[1], 13, 500, Color.WHITE, 0.85))
+		var line := HBoxContainer.new(); row.size_flags_horizontal = Control.SIZE_EXPAND_FILL; line.add_child(row); who.add_child(line)
+		if q.size() > 3: line.add_child(button(q[3], q[2], "", "", "pal"))
 	pals.visible = true; pals.reset_size()
 
+## a line to type in: everybody on the radio hears it read out loud
+var typ: PanelContainer = null
+func type_box(ride) -> void:
+	if typ != null: _type_off(); return
+	ride.pick_voice(); typ = PanelContainer.new(); typ.add_theme_stylebox_override("panel", box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.94), LINE, 1, 10, 9, 9)); add_child(typ); var r := HBoxContainer.new(); r.add_theme_constant_override("separation", 8); typ.add_child(r)
+	var i := field("Say something to everybody", ""); i.max_length = 140; i.custom_minimum_size = Vector2(minf(340, size.x - 230), 44); r.add_child(i); var v := button("typV", ride.voice_name(), "", "", "pal"); r.add_child(v); var ok := button("typS", "Send", "", "", "pal"); r.add_child(ok)
+	var go := func(_t = "") -> void:
+		if ride.send(i.text): _type_off()
+	i.text_submitted.connect(go); ok.tapped.connect(func() -> void: go.call()); v.tapped.connect(func() -> void: ride.pick_voice(true); txt("typV", ride.voice_name()))
+	typ.reset_size(); typ.position = Vector2(((size.x - typ.size.x) / 2), 12).round(); i.grab_focus()
+func _type_off() -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	if f: f.release_focus()
+	typ.queue_free(); typ = null
 func hide_pals() -> void:
 	pals.visible = false
 	var f := get_viewport().gui_get_focus_owner()

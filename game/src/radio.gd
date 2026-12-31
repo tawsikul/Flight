@@ -122,3 +122,38 @@ static func _burst(f: PackedFloat32Array, t0: float, dur: float, vol: float) -> 
 static func _biquad(high: bool, hz: float, q_db: float) -> Array:
 	var w := TAU * hz / SR; var c := cos(w); var al := sin(w) / (2.0 * pow(10.0, q_db / 20.0)); var a0 := 1.0 + al
 	return [(1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0] if high else [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, -2 * c / a0, (1 - al) / a0]
+
+## a typed message, read out loud. The words go to our relay, which gives them back spoken; every device then puts the radio on top.
+## Without that voice, or for words in another alphabet, the device's own voice reads.
+func speak(text: String, v: int, who: String, m) -> void:
+	show.emit((who + ": " if who != "" else "") + text, maxf(6.0, text.length() / 11.0)); heard.append(["say", text])
+	if heard.size() > 60: heard.pop_front()
+	if muted: return
+	var plain := true; for ch in text: var u := ch.unicode_at(0); if u > 0x24f and (u < 0x2000 or u > 0x206f): plain = false
+	var b := PackedByteArray()
+	if plain:
+		var h := HTTPRequest.new(); h.timeout = 7.0; add_child(h)
+		if h.request("%s/say?v=%d" % [m.WX, v], ["Origin: https://tawsikul.github.io", "Content-Type: text/plain"], HTTPClient.METHOD_POST, text) == OK:
+			var r: Array = await h.request_completed
+			if r[0] == HTTPRequest.RESULT_SUCCESS and r[1] == 200: for q in r[2]: if q.to_lower().begins_with("content-type: audio"): b = r[3]
+		h.queue_free()
+	if b.is_empty(): _own(text, v, plain); return
+	var i := AudioServer.get_bus_index("Say")
+	if i < 0:
+		i = AudioServer.bus_count; AudioServer.add_bus(i); AudioServer.set_bus_name(i, "Say"); AudioServer.set_bus_send(i, "Master"); var c := AudioEffectCompressor.new(); c.threshold = -22; c.ratio = 8; c.gain = 10; var hp := AudioEffectHighPassFilter.new(); hp.cutoff_hz = 420; var lp := AudioEffectLowPassFilter.new(); lp.cutoff_hz = 2900; var ds := AudioEffectDistortion.new(); ds.mode = AudioEffectDistortion.MODE_ATAN; ds.drive = 0.25; ds.post_gain = -4
+		for e in [hp, c, ds, lp]: AudioServer.add_bus_effect(i, e)
+	var st := AudioStreamMP3.new(); st.data = b; var len := st.get_length()
+	if len <= 0.05: _own(text, v, plain); return
+	var t0 := maxf(now() + 0.05, end_at + 0.35); end_at = t0 + len + 0.28; var f := PackedFloat32Array(); f.resize(int((len + 0.3) * SR)); _burst(f, 0.0, 0.05, 0.12); _burst(f, 0.05, len + 0.12, 0.022); _burst(f, len + 0.17, 0.1, 0.18); var d := PackedByteArray(); d.resize(f.size() * 2)
+	for k in f.size(): d.encode_s16(k * 2, int(clampf(f[k], -1, 1) * 32767))
+	var hs := AudioStreamWAV.new(); hs.format = AudioStreamWAV.FORMAT_16_BITS; hs.mix_rate = SR; hs.data = d; var wait := t0 - now()
+	if wait > 0.01: await get_tree().create_timer(wait).timeout
+	for q in [[hs, 0.0], [st, 0.12]]:
+		var p := AudioStreamPlayer.new(); p.stream = q[0]; p.bus = "Say"; add_child(p); p.finished.connect(p.queue_free)
+		if q[1] > 0: await get_tree().create_timer(q[1]).timeout
+		p.play()
+func _own(text: String, v: int, plain: bool) -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH): return
+	var bn := false; for ch in text: if ch.unicode_at(0) >= 0x980 and ch.unicode_at(0) <= 0x9ff: bn = true
+	var L := DisplayServer.tts_get_voices_for_language("bn" if bn else "en"); if L.is_empty() and plain: return
+	end_at = maxf(end_at, now()) + 0.6 + text.length() / 13.0; DisplayServer.tts_speak(text, L[0] if not L.is_empty() else "", 60, 0.75 + v * 0.05 if v < 7 else 1.1 + (v - 7) * 0.06, 1.08)

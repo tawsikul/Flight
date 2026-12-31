@@ -10,7 +10,7 @@ var net: Net
 var planes: Dictionary
 var others := {}            # id -> {model, c, type, P, name}
 var night := 0.0
-var fx = null; var sun_dir := Vector3.UP      # the effects (fx.gd), for the flames of their engines
+var ride = null; var fx = null; var sun_dir := Vector3.UP      # the effects (fx.gd), for the flames of their engines
 
 func update(dt: float) -> void:
 	var now := Net.now()
@@ -22,7 +22,7 @@ func update(dt: float) -> void:
 			o = {"model": m, "c": (d.c as Array).duplicate(), "type": d.plane, "P": Q, "name": Q.name, "rig": fx.make_rig(m, Q) if fx != null else null}; others[id] = o
 		var T = net.tracks.get(id); var g: PlaneModel = o.model
 		if T == null or T.last == null: continue
-		if d.far or d.rd != 0: g.visible = false; continue          # over the real Earth, or a passenger in somebody's plane
+		if d.far or d.rd != 0 or (ride != null and ride.on and d.r == ride.r): g.visible = false; continue          # over the real Earth, a passenger in somebody's plane, or I sit in this one
 		g.visible = true
 		if T.at(now): g.position = T.p; g.quaternion = T.q
 		var e := 1 - exp(-dt * 12)

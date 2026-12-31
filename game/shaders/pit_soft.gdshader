@@ -9,6 +9,7 @@ uniform sampler2D t_hide : source_color, filter_linear_mipmap_anisotropic, repea
 uniform bool has_map = false; uniform bool letters = false; uniform bool glow = false; uniform bool one_side = false;      // one_side: clothes, seen only from outside
 uniform vec4 u_col = vec4(1.0); uniform float u_rough = 0.6; uniform float u_metal = 0.0;
 uniform bool has_sw = false; uniform sampler2D t_sw : filter_nearest;      // where every small switch is now: four columns a row
+uniform float u_cut = 0.0;
 uniform float u_fill = 1.1;          // light from all sides, so the shade is never black
 uniform vec3 u_ink = vec3(0.0);      // lamps behind the lettering
 uniform vec3 u_dome = vec3(0.0); uniform vec3 u_dome_at = vec3(0.0); uniform vec3 u_flood = vec3(0.0); uniform vec3 u_flood_a = vec3(0.0); uniform vec3 u_flood_b = vec3(0.0);
@@ -29,7 +30,7 @@ void fragment() {
 	if (one_side && !FRONT_FACING) discard;
 	vec3 c = u_col.rgb * COLOR.rgb; float al = u_col.a; float ro = u_rough; vec3 ink = vec3(0.0);
 	if (has_map) {
-		vec4 t = texture(u_map, UV);
+		vec4 t = texture(u_map, UV); if (u_cut > 0.0 && t.a < u_cut) discard;
 		if (letters) { al = smoothstep(0.06, 0.62, texture(u_map, UV, -0.7).a); if (al < 0.015) discard; ink = t.rgb; }
 		else if (u_ink.r > 0.0001) {      // lettering is what is finer and brighter than what lies round it: only that glows
 			vec3 e0 = t.rgb, e1 = texture(u_map, UV, 3.5).rgb, e2 = texture(u_map, UV, 5.0).rgb; vec3 w = vec3(0.3, 0.6, 0.1); float l0 = dot(e0, w), l1 = dot(e1, w), l2 = dot(e2, w), k = smoothstep(0.035, 0.20, l0 - l1 * 1.15) * (1.0 - smoothstep(0.16, 0.34, l2));

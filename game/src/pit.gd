@@ -46,14 +46,16 @@ const LAP := [10, -6, 8, 10, 14, 20, 10, 17, 24, 12, 20, 28, 14, 23, 32, 16, 0, 
 static var grips := {}; var leaf: Node3D = null; var bend := Vector2.ZERO; var me: Person; var mem := {}
 func _dress(kind: String) -> void:
 	if grips.is_empty(): grips = JSON.parse_string(FileAccess.get_file_as_string("res://data/seats.json"))
-	me = Person.new(); add_child(me); me.setup(DRESS.get(kind, "ga")); me.recorded = false
-	for mi: MeshInstance3D in me.body:
+	me = Person.new(); add_child(me); me.setup(DRESS.get(kind, "ga")); me.recorded = false; _paint(me, false)
+## a body in the cockpit wears the cockpit's own material. whole: with a head
+func _paint(who: Person, whole: bool) -> void:
+	for mi: MeshInstance3D in who.body:
 		var tag := str(mi.name).get_slice("__", 0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if not tag in ["suit", "shoe", "hand"]: mi.visible = false; continue      # you do not see your own head
-		var o := mi.get_surface_override_material(0) as StandardMaterial3D; var s := ShaderMaterial.new(); s.shader = load("res://shaders/pit.gdshader"); s.set_shader_parameter("u_map", o.albedo_texture); s.set_shader_parameter("has_map", o.albedo_texture != null); s.set_shader_parameter("one_side", tag == "suit")
+		if not whole and not tag in ["suit", "shoe", "hand"]: mi.visible = false; continue      # you do not see your own head
+		var o := mi.get_surface_override_material(0) as StandardMaterial3D; var s := ShaderMaterial.new(); s.shader = load("res://shaders/pit.gdshader"); s.set_shader_parameter("u_map", o.albedo_texture); s.set_shader_parameter("has_map", o.albedo_texture != null); s.set_shader_parameter("one_side", tag == "suit"); s.set_shader_parameter("u_cut", o.alpha_scissor_threshold if o.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 0.0)
 		s.set_shader_parameter("u_col", Vector4(o.albedo_color.srgb_to_linear().r, o.albedo_color.srgb_to_linear().g, o.albedo_color.srgb_to_linear().b, 1.0)); s.set_shader_parameter("u_rough", o.roughness); mi.set_surface_override_material(0, s); mats.append(s); mi.custom_aabb = AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6)); mi.extra_cull_margin = 16000.0
 	for q in ["u_dome_at", "u_flood_a", "u_flood_b"]:
-		for mi: MeshInstance3D in me.body:
+		for mi: MeshInstance3D in who.body:
 			var s := mi.get_surface_override_material(0) as ShaderMaterial
 			if s != null: s.set_shader_parameter(q, (mats[0] as ShaderMaterial).get_shader_parameter(q))
 func _part(n: String) -> Transform3D:
@@ -65,7 +67,21 @@ static func _a(v: Vector3) -> Array: return [v.x, v.y, v.z]
 ## seat: which chair; flies: hands on the controls; look: turned and tilted head; pedal: how hard the brakes are pressed
 func sit(kind: String, seat: int, at: Vector3, flies: bool, look: Vector2, pedal: float, dt: float) -> void:
 	if me == null: _dress(kind)
-	if not me.ok: return
+	_seat(me, mem, seat, at, flies, look, pedal, dt, bend)
+## friends who share the plane: L: key -> {seat, skin, flies, rm: where they walk}
+var pals := {}
+func mates(L: Dictionary, kind: String, dt: float) -> void:
+	for k in pals.keys(): if not L.has(k): (pals[k].p as Node).queue_free(); pals.erase(k)
+	for k in L:
+		var q: Dictionary = L[k]
+		if not pals.has(k): var n := Person.new(); add_child(n); n.setup(DRESS.get(kind, kind), q.skin); n.recorded = false; _paint(n, true); pals[k] = {"p": n, "mem": {}, "walk": false}
+		var o: Dictionary = pals[k]; var p: Person = o.p
+		if q.rm != null and file in ["a388", "b77w", "b789", "conc", "a225"]:
+			var e := 1 - exp(-dt * 8) if o.walk else 1.0; o.walk = true; p.position = Vector3(lerpf(p.position.x, q.rm[0], e), -1.18, lerpf(p.position.z, q.rm[1], e)); p.rotation = Vector3(0, lerp_angle(p.rotation.y, q.rm[2], e), 0); p.pose({"mode": "walk", "speed": 0.0 if absf(q.rm[3]) < 0.05 else q.rm[3], "low": q.rm[4]}, dt); continue
+		o.walk = false; var S: Array = grips.SEATS.get(id, grips.SEATS.c172); var c: Dictionary = S[mini(int(q.seat), S.size() - 1)]; var t: float = c.get("turn", 0.0); p.rotation = Vector3(0, t, 0); _seat(p, o.mem, int(q.seat), _v(c.get("body", c.at)), q.flies, Vector2(sin(Time.get_ticks_msec() * 0.0005 + float(hash(k) % 7)) * -0.7, -0.05), 0.0, dt, Vector2.ZERO)
+		p.position = _v(c.get("body", c.at)) - (p.sit_eye as Vector3).rotated(Vector3.UP, t)
+func _seat(who: Person, mem2: Dictionary, seat: int, at: Vector3, flies: bool, look: Vector2, pedal: float, dt: float, lean2: Vector2) -> void:
+	if not who.ok: return
 	var all: Array = grips.HOLDS.get(id, grips.HOLDS.c172); var H = all[seat] if seat < all.size() else null; var B: Dictionary = H if H != null else grips.REST; var S := {"lean": B.get("lean", 0.1), "short": B.get("short", 0.0), "feet": {}, "hands": {}}
 	if B.has("elbow"): S["elbow"] = B.elbow
 	for f in ["L", "R"]:
@@ -75,8 +91,8 @@ func sit(kind: String, seat: int, at: Vector3, flies: bool, look: Vector2, pedal
 		var on: bool = H != null and flies; var h: Dictionary = (H if on else grips.REST).hands[f]; var q := {"c": h.get("c", 1.05)}; var fd := _v(h.f); var n := _v(h.n)
 		if on: var T := _part(h.on) if h.get("on") != null else Transform3D.IDENTITY; q["w"] = T * _v(h.w) - at; fd = T.basis * fd; n = T.basis * n; q["g"] = h.g
 		else: fd = fd.normalized(); n = n.normalized(); q["w"] = _v(h.p) - fd * 0.092 - n * 0.022; q["g"] = LAP
-		var m: Dictionary = mem.get(f, {}); var key := "hold%d" % seat if on else "lap"      # a hand moves from one place to the next, it does not jump
-		if m.is_empty(): m = {"key": key, "t": 9.0, "from": null, "last": null}; mem[f] = m
+		var m: Dictionary = mem2.get(f, {}); var key := "hold%d" % seat if on else "lap"      # a hand moves from one place to the next, it does not jump
+		if m.is_empty(): m = {"key": key, "t": 9.0, "from": null, "last": null}; mem2[f] = m
 		if m.key != key: m.key = key; m.t = 0.0; m.from = m.last
 		m.t += dt; var w: Vector3 = q.w; var g: Array = q.g
 		if m.from != null and m.t < 0.7:
@@ -84,7 +100,7 @@ func sit(kind: String, seat: int, at: Vector3, flies: bool, look: Vector2, pedal
 			for j in 20: g2.append(lerpf(m.from[3][j], g[j], minf(1, k * 1.4)))
 			g = g2
 		m.last = [w, fd, n, g]; S.hands[f] = {"w": _a(w), "f": _a(fd), "n": _a(n), "g": g, "c": q.c}
-	me.pose({"mode": "sit", "speed": 0.0, "seat": S, "bend": [bend.x, bend.y, 0.0], "tuck": 0.2 * smoothstep(0.25, 1.0, -look.y), "look": [clampf(-look.x * 0.3, -0.25, 0.25), 0.0]}, dt); me.position = at - me.sit_eye
+	who.pose({"mode": "sit", "speed": 0.0, "seat": S, "bend": [lean2.x, lean2.y, 0.0], "tuck": 0.2 * smoothstep(0.25, 1.0, -look.y), "look": [clampf(-look.x * 0.3, -0.25, 0.25), 0.0]}, dt); who.position = at - who.sit_eye
 
 # ---------------------------------------------------------------- fingers on switches and levers
 const LEVERS := {"thr": 0.0, "spoil": 0.0, "flaps": 0.0, "brake": 0.0, "trim": -1.0, "gear": 0.0}      # what a lever drives, and its lowest value

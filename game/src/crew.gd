@@ -57,6 +57,7 @@ func blocked(px: float, pz: float) -> bool:
 		if R.shut(px, pz, y, 0.27): return true
 		if R.inside(px, pz) and R.floor_at(px, pz, y) == null and m.yard.floor_at(px, pz, y) == null: return true
 	elif m.globe.on and m.globe.wall_at(px, pz): return true
+	for f in [m.yard.floor_at(px, pz, y), R.floor_at(px, pz, y)]: if f != null and f > World.height(px, pz) + 0.3 and f > y - 0.62: return false      # up on a floor only its own walls count
 	var r := 0.27
 	if hull != null:
 		var q := hq; var o := ho
