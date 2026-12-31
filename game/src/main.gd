@@ -20,6 +20,7 @@ const Crew = preload("res://src/crew.gd")
 const Globe = preload("res://src/globe.gd")
 const Atlas = preload("res://ui/atlas.gd")
 const Spray = preload("res://src/spray.gd")
+const Fx = preload("res://src/fx.gd")
 const Weather = preload("res://src/weather.gd")
 ## The game: one plane over the island. Flight model at 120 steps a second, the picture as fast as the device draws.
 
@@ -30,6 +31,7 @@ var planes: Dictionary
 var P: Dictionary
 var s: Phys.State
 var model: PlaneModel
+var fx: Fx
 var world: IslandScene
 var forest: Forest
 var clouds: Clouds
@@ -49,7 +51,7 @@ var trip_p = null      # the real airport the world map said to fly to (trip2 in
 var from_p = null; var to_p = null; var lately: Array = []      # the trip on the home screen when it starts at a real airport (plan1 in game.js), and the airports you went to lately
 var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
-var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
+var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
@@ -74,12 +76,13 @@ func _ready() -> void:
 		if a.begins_with("plane="): id = a.substr(6)
 		if a.begins_with("shot="): shot_at = int(a.substr(5))
 		if a.begins_with("out="): out_at = int(a.substr(4))
+		if a.begins_with("thr="): test_thr = float(a.substr(4))      # for a test picture: this much power with the brakes on
 		if a.begins_with("earth="): earth_at = a.substr(6)      # for tests: straight to a real airport, e.g. earth=VGHS,air
 		if a.begins_with("view="): cams.pick("captain" if a.substr(5) == "pilot" else a.substr(5))
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
-	spray = Spray.new(); add_child(spray)
+	spray = Spray.new(); add_child(spray); fx = Fx.new(); add_child(fx)
 	facts = JSON.parse_string(FileAccess.get_file_as_string("res://data/facts.json"))
 	net = Net.new(); net.globe = globe; net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
 	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
@@ -119,6 +122,7 @@ func set_plane(id: String, in_air = false) -> void:
 	P = planes[id]
 	if model: model.queue_free()
 	model = PlaneModel.new(); add_child(model); model.setup(P)
+	if fx: fx.rig(id); fx.clear()
 	_save("plane", id); start(in_air)
 
 ## Where a flight begins (start() in game.js): "stand" = parked, engines off; false = on the runway; true = short final;
@@ -130,7 +134,7 @@ func on_ports() -> void:
 	if H: H.txt("tMap", (str(World.AIRPORTS[0].get("code", "")) if World.AIRPORTS[0].get("code", "") != "" else "the world") if (globe.on and not World.AIRPORTS.is_empty()) else "the island")
 ## the middle of the flat map moved: everything that remembers a place moves with it
 func on_move(move: Callable) -> void:
-	var q: Vector2 = move.call(s.p[0], s.p[2]); s.p[0] = q.x; s.p[2] = q.y; nav.forget(); net.tracks.clear(); cam_fresh = true
+	var q: Vector2 = move.call(s.p[0], s.p[2]); fx.move(Vector3(q.x - s.p[0], 0, q.y - s.p[2])); s.p[0] = q.x; s.p[2] = q.y; nav.forget(); net.tracks.clear(); cam_fresh = true
 	if crew.on: var w: Vector2 = move.call(crew.x, crew.z); crew.x = w.x; crew.z = w.y
 ## go to a real airport (or back to the island with null) and start there
 func visit(p, air) -> void:
@@ -218,6 +222,7 @@ func _controls(dt: float) -> void:
 	var th: float = k.call(KEY_W, KEY_S)
 	if th != 0: inp.throttle = clampf(inp.throttle + th * dt * 0.6, 0, 1); if th > 0: inp.rev = 0.0
 	var e := 1 - exp(-dt * 24); hand.y += (_curve(stick_r.y) - hand.y) * e; hand.x += (_curve(stick_r.x) - hand.x) * e; hand.z += (rud_touch - hand.z) * e      # a hand, not a switch
+	if test_thr >= 0: inp.throttle = test_thr; inp.brake = 1.0
 	inp.pitch = clampf(hand.y * (0.72 + 0.28 * absf(hand.y)) + kb.y, -1, 1); inp.roll = clampf(hand.x + kb.x, -1, 1); inp.yaw = clampf(hand.z + kb.z, -1, 1)
 	inp.pedal += (maxf(foot, 1.0 if Input.is_key_pressed(KEY_SPACE) else 0.0) - inp.pedal) * (1 - exp(-dt * 9))
 	if inp.pedal < 0.01: inp.pedal = 0.0
@@ -269,7 +274,9 @@ func _process(dt: float) -> void:
 	if sun_tick > 20:
 		sun_tick = 0.0
 		if world.time_id == "live" and Time.get_ticks_msec() / 1000.0 - sun_t > 240: _sun_now()
-	globe.step(dt if screen != "sheet" or not paused else 0.0); _place(dt); _camera(dt); globe.draw()
+	globe.step(dt if screen != "sheet" or not paused else 0.0); _place(dt); var fdt := 0.0 if (going or (screen == "sheet" and paused)) else dt
+	if fdt > 0 and model: fx.update(fdt, s, P, model.global_transform, sys.E, sys.run, cam, weather.wet_now, view != "pilot")
+	_camera(dt); fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw()
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
 		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)
@@ -282,6 +289,7 @@ func _process(dt: float) -> void:
 			if shot_n == 0 and not going: var eq := earth_at.split(","); visit(Globe.code(eq[0]), (true if eq[1] == "air" else eq[1]) if eq.size() > 1 else false)
 			if going and shot_n > 0: return
 		shot_n += 1
+		if shot_n == shot_at - 12 and "boom" in OS.get_cmdline_user_args(): s.crashed = "A test crash"      # for a test picture of fire and smoke
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
 		if shot_n == shot_at:
 			get_viewport().get_texture().get_image().save_png("/tmp/g_shot.png"); print("saved picture; fps ", Engine.get_frames_per_second(), " ", RenderingServer.get_video_adapter_name()); get_tree().quit()

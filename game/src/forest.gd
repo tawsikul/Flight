@@ -111,14 +111,25 @@ func _take() -> MultiMeshInstance3D:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = card; mm.instance_count = MAX; mm.visible_instance_count = 0
 	var o := MultiMeshInstance3D.new(); o.multimesh = mm; o.material_override = mat; o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(o); return o
 
+var tasks: Array = []
+## leaving the game: let the helpers finish first, so none of them works on a forest that is gone
+func _exit_tree() -> void:
+	for id in tasks: WorkerThreadPool.wait_for_task_completion(id)
+	tasks.clear()
 func update(p: Vector3) -> void:
+	if tasks.size() > 64:
+		var left: Array = []
+		for id in tasks:
+			if WorkerThreadPool.is_task_completed(id): WorkerThreadPool.wait_for_task_completion(id)
+			else: left.append(id)
+		tasks = left
 	visible = p.y < 5000
 	var ci := int(floor(p.x / T - (K - 1) / 2.0)); var cj := int(floor(p.z / T - (K - 1) / 2.0)); var want := {}; var changed := false; var todo: Array = []
 	for j in K:
 		for i in K:
 			var key := Vector2i(ci + i, cj + j); want[key] = true
 			if slots.has(key) or busy.has(key): continue
-			if ext == null: busy[key] = true; WorkerThreadPool.add_task(_fill.bind(key, epoch))
+			if ext == null: busy[key] = true; tasks.append(WorkerThreadPool.add_task(_fill.bind(key, epoch)))
 			else: todo.append([Vector2((key.x + 0.5) * T - p.x, (key.y + 0.5) * T - p.z).length_squared(), key])
 	for key in slots.keys():
 		if not want.has(key):
