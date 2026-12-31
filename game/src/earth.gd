@@ -404,6 +404,47 @@ static func _paint(base: Image, V: Dictionary, gain: Array, z: int, x: int, y: i
 		out[p] = clampi(int(d[o] + e), 0, 255); out[p + 1] = clampi(int(d[o + 1] + e), 0, 255); out[p + 2] = clampi(int(d[o + 2] + e), 0, 255); out[p + 3] = 204 if (wm != null and wm.d[i] != 0) else 255
 	return Image.create_from_data(DEM, DEM, false, Image.FORMAT_RGBA8, out)
 
+# ---------------------------------------------------------------- where trees, grass and nothing grow, on a grid of 256 by 256: [trees, fields, keep clear, water] (cover() in earthwork.js)
+static func _cover(V: Dictionary, im, real: bool, y: int) -> PackedByteArray:
+	var o := PackedByteArray(); o.resize(262144); var m := 256.0 / (ROUND * cos(lat_of((y + 0.5) / 16384.0) * RAD) / 16384.0)
+	if im is Image:
+		var q: Image = im
+		if q.get_width() != 256 or q.get_height() != 256: q = q.duplicate(); q.resize(256, 256, Image.INTERPOLATE_BILINEAR)
+		if q.get_format() != Image.FORMAT_RGB8: q.convert(Image.FORMAT_RGB8)
+		var d := q.get_data()
+		for i in 65536:
+			var r: float = d[i * 3]; var G: float = d[i * 3 + 1]; var b: float = d[i * 3 + 2]; var l := r * 0.3 + G * 0.59 + b * 0.11; var gr := G - maxf(r, b * 1.02)
+			var t := (clampf((92 - l) / 34, 0, 1) * clampf((gr + 5) / 7, 0, 1) * (1.0 if l > 16 else 0.0)) if real else (clampf((66 - l) / 26, 0, 1) * clampf((gr + 2) / 9, 0, 1) * (1.0 if l > 9 else 0.0))
+			o[i * 4] = int(t * 235); o[i * 4 + 1] = int(clampf((gr - (6.0 if l > 125 else 0.0)) * 22 + 90, 0, 255))
+	var wood := Mask.new(256, 256); var wet := Mask.new(256, 256); var hard := Mask.new(256, 256); var bare := Mask.new(256, 256)      # bare: nothing grows, not even grass
+	for F in V.get("land", []):
+		if LAND.get(F.props.get("kind", ""), "") == "w": wood.fill(F.rings, 256, 256, 0, 0)
+	for F in V.get("ocean", []) + V.get("water_polygons", []): wet.fill(F.rings, 256, 256, 0, 0); bare.fill(F.rings, 256, 256, 0, 0)
+	for F in V.get("street_polygons", []): hard.fill(F.rings, 256, 256, 0, 0); bare.fill(F.rings, 256, 256, 0, 0)
+	for F in V.get("buildings", []):
+		hard.fill(F.rings, 256, 256, 0, 0); bare.fill(F.rings, 256, 256, 0, 0)
+		for r in F.rings: var c: PackedFloat32Array = r; c.append(r[0]); c.append(r[1]); hard.stroke(c, 5 * m, 256, 256, 0, 0)
+	for F in V.get("streets", []):
+		if F.props.get("tunnel", false): continue
+		var k: String = F.props.get("kind", ""); var w: float = 330.0 if k == "runway" else (150.0 if k == "taxiway" else ROAD.get(k, 0.0)); var w2: float = ROAD.get(k, 0.0)
+		for r in F.rings:
+			if w > 2: hard.stroke(r, (w + 5) * m, 256, 256, 0, 0)
+			if w2 > 2: bare.stroke(r, w2 * m, 256, 256, 0, 0)
+	for F in V.get("water_lines", []):
+		var k: String = F.props.get("kind", "")
+		if k == "river" or k == "canal":
+			for r in F.rings: hard.stroke(r, 14 * m, 256, 256, 0, 0)
+	for i in 65536:
+		if wood.d[i] > 0: o[i * 4] = maxi(o[i * 4], 225)
+		if hard.d[i] > 0 or wet.d[i] > 0: o[i * 4 + 2] = 255; o[i * 4] = 0
+		if wet.d[i] > 0: o[i * 4 + 3] = 255
+		if bare.d[i] > 0: o[i * 4 + 1] = 0
+	return o
+func cover(x: int, y: int, drop: Callable) -> PackedByteArray:
+	var V: Dictionary = await drawing(14, x, y, 30); var real := await _is_sharp(14, x, y, 30)
+	var im = (await _photo(14, x, y, 30, drop)) if real else (await _picture(EOX + "14/%d/%d.jpg" % [y, x], 30, drop))
+	return await _work(func() -> PackedByteArray: return _cover(V, im, real, y))
+
 # ---------------------------------------------------------------- buildings as real blocks: walls and roofs for one 2 km square (blocks() in earthwork.js)
 static func _flat_roof(r) -> PackedInt32Array:      # cut a flat outline into triangles, one ear at a time
 	var n: int = r.size() / 2; var I: Array = range(n); var out := PackedInt32Array(); var guard := 0

@@ -350,7 +350,26 @@ func _build(p: Dictionary) -> Variant:
 		for t in 6:
 			for i in range(1, v.size() - 1): v[i] = (v[i - 1] + v[i] * 2 + v[i + 1]) / 4
 		r["line"] = v; r["n"] = n
-	port.rw = rw; port["box"] = [x0, z0, x1, z1]; port["reach"] = 400.0
+	port.rw = rw; port["box"] = [x0, z0, x1, z1]
+	# the open field: a wide strip beside everything planes roll on, and whatever that closes in. No trees there
+	var oR := 170.0 if p.size == 2 else (110.0 if p.size > 0 else 60.0); var oS := 20.0; var oM := oR + 340; var fx := x0 - oM; var fz := z0 - oM; var fw := ceili((x1 - x0 + 2 * oM) / oS); var fh := ceili((z1 - z0 + 2 * oM) / oS)
+	var om: Mask = await E._work(func() -> Mask:
+		var mk := Mask.new(fw, fh); var a := 1 / oS; var bx := -fx / oS; var bz := -fz / oS
+		for t in taxi: mk.stroke(t, (tw + oR * 1.3) / oS, a, a, bx, bz)
+		for q in stands:
+			if q.lead != null: mk.stroke(q.lead, (tw + oR * 1.3) / oS, a, a, bx, bz)
+			else: mk.stroke([q.x, q.z, q.x + 0.01, q.z], 2 * q.l / oS, a, a, bx, bz)
+		for t in areas:
+			mk.fill([t], a, a, bx, bz); var c: Array = Array(t); c.append(t[0]); c.append(t[1]); mk.stroke(c, oR * 0.6 / oS, a, a, bx, bz)
+		for r in rw: var l: float = r.len / 2 + oR * 0.6; mk.stroke([r.x - r.dx * l, r.z - r.dz * l, r.x + r.dx * l, r.z + r.dz * l], (r.wid + oR * 2) / oS, a, a, bx, bz)
+		var todo := PackedInt32Array([0]); mk.d[0] = 2      # everything the outside can reach is not the field
+		while todo.size() > 0:
+			var i := todo[todo.size() - 1]; todo.resize(todo.size() - 1); var x := i % fw
+			for j in [(i - 1) if x > 0 else -1, (i + 1) if x < fw - 1 else -1, i - fw, i + fw]:
+				if j >= 0 and j < mk.d.size() and mk.d[j] == 0: mk.d[j] = 2; todo.append(j)
+		return mk)
+	if port.dead: return null
+	port["open"] = {"m": om, "fx": fx, "fz": fz, "S": oS}; port["reach"] = oM
 	# How rough is it here? A big airport keeps its runways smooth, a small or narrow strip is patched and wavy
 	for r in rw:
 		var h := 0
@@ -571,6 +590,7 @@ func _seat(port: Dictionary) -> void:      # put an airport where it belongs on 
 	e.x = port.ox + port.main.x * port.sc; e.z = port.oz + port.main.z * port.sc; e.len = port.main.len * port.sc; e.wid = port.main.wid * port.sc
 func _add(port: Dictionary) -> void:
 	built[port.p.i] = port; _seat(port); add_child(port.group); var b: Array = port.box
+	var er: float = port.reach; m.forest.replant([port.ox + b[0] - er, port.oz + b[1] - er, port.ox + b[2] + er, port.oz + b[3] + er])
 	E.reshape(func(n) -> bool:
 		var x := E.to_x(n.X); var z := E.to_z(n.Y); var s: float = n.w * E.A.k; return x < port.ox + b[2] and x + s > port.ox + b[0] and z < port.oz + b[3] and z + s > port.oz + b[1])
 	_sort()
@@ -628,11 +648,11 @@ func _reshape_all() -> void: E.shape = _shape_for(built.values())
 # ---------------------------------------------------------------- going there and coming back
 func _away(v: bool) -> void:
 	if v and not on:
-		home.ports = World.AIRPORTS.duplicate(); home.paved = World.PAVED.duplicate(); m.world.show_island(false); m.forest.visible = false; m.ways.visible = false; World.PAVED.clear()
+		home.ports = World.AIRPORTS.duplicate(); home.paved = World.PAVED.duplicate(); m.world.show_island(false); m.forest.ext = self; m.forest.replant(); m.ways.visible = false; World.PAVED.clear()
 		World.swap_ground = _ground; World.swap_paved = paved; World.swap_lift = lift; World.swap_water = func(x: float, z: float) -> bool: return not paved(x, z) and E.is_water(x, z)
 		E.pins = _pins; _reshape_all(); m.cam.far = 450000.0; on = true; E.turn(true)
 	if not v and on:
-		on = false; here = null; E.turn(false); m.world.show_island(true); m.forest.visible = true; m.ways.visible = true
+		on = false; here = null; E.turn(false); m.world.show_island(true); m.forest.ext = null; m.forest.replant(); m.ways.visible = true
 		for b in built.values().duplicate(): _remove(b)
 		for t in houses.values(): _drop(t)
 		World.swap_ground = Callable(); World.swap_paved = Callable(); World.swap_lift = Callable(); World.swap_water = Callable(); m.cam.far = 120000.0
@@ -650,11 +670,11 @@ func go(p: Dictionary, tell := Callable()) -> Variant:
 	if tell.is_valid(): tell.call(0.05)
 	for b in built.values().duplicate(): _remove(b)
 	for t in houses.values(): _drop(t)
-	_away(true); here = p; E.leave(); E.anchor(p.lat, p.lon); _reshape_all(); E.prime(0, 0, 13)
+	bare = true; _away(true); here = p; E.leave(); E.anchor(p.lat, p.lon); m.forest.replant(); _reshape_all(); E.prime(0, 0, 13)
 	var port = await _build(p)
 	if port == null: busy = false; return null
 	if tell.is_valid(): tell.call(0.4)
-	_add(port); _reshape_all(); World.AIRPORTS.clear(); World.AIRPORTS.append(port.entry); m.on_ports(); busy = false; return port
+	_add(port); bare = false; _reshape_all(); World.AIRPORTS.clear(); World.AIRPORTS.append(port.entry); m.on_ports(); busy = false; return port
 ## wait until the ground in view is sharp enough to look at
 func settle(tell := Callable(), most := 25000.0) -> void:
 	var t0 := Time.get_ticks_msec(); var calm := 0; var top := 1.0
@@ -670,6 +690,39 @@ func settle(tell := Callable(), most := 25000.0) -> void:
 ## a friend's place on my flat map. at: the middle of their map [lat, lon]; x, z: where they are on it
 func to_here(o: Array, x: float, z: float) -> Vector2:
 	var la: float = o[0]; var k0 := ROUND * cos(la * DEG); return Vector2(E.to_x(Earth.X_(o[1]) + x / k0), E.to_z(Earth.Y_(la) + z / k0))
+# ---------------------------------------------------------------- trees: where they may stand
+var plants := {}; var plants_n: Array = []; var bare := true
+func _plant(i: int, j: int) -> Dictionary:
+	var k := i * 1000000 + j; var t = plants.get(k)
+	if t == null:
+		t = {"m": null}; plants[k] = t; plants_n.append(k)
+		while plants_n.size() > 60: plants.erase(plants_n.pop_front())
+		_plant_load(t, k, i, j)
+	return t
+func _plant_load(t: Dictionary, k: int, i: int, j: int) -> void:
+	var mm: PackedByteArray = await E.cover(i, j, func() -> bool: return plants.get(k) != t)
+	t.m = mm if mm.size() == 262144 else PackedByteArray()
+	if (t.m as PackedByteArray).is_empty(): var z := PackedByteArray(); z.resize(262144); t.m = z
+func open_at(b: Dictionary, x: float, z: float) -> bool:
+	var o: Dictionary = b.open; var lx: float = (x - b.ox) / b.sc; var lz: float = (z - b.oz) / b.sc; var a := floori((lx - o.fx) / o.S); var c := floori((lz - o.fz) / o.S); var mk: Mask = o.m
+	return a >= 0 and c >= 0 and a < mk.w and c < mk.h and mk.d[c * mk.w + a] != 2
+func cover(x: float, z: float, ch: int) -> float:
+	if ch == 0:
+		for b in built.values():
+			if open_at(b, x, z): return 0.0
+	var X := E.m_x(x) * 16384.0; var Y := E.m_y(z) * 16384.0; var i := floori(X); var j := floori(Y); var t = plants.get(i * 1000000 + j)
+	if t == null or t.m == null: return 1.0 if ch == 2 else 0.0
+	return (t.m as PackedByteArray)[(floori((Y - j) * 256) * 256 + floori((X - i) * 256)) * 4 + ch] / 255.0
+func cover_ready(x: float, z: float, w: float) -> bool:
+	if bare: return false
+	var ok := true
+	for v in [0.0, w]:
+		for u in [0.0, w]:
+			if _plant(floori(E.m_x(x + u) * 16384.0), floori(E.m_y(z + v) * 16384.0)).m == null: ok = false
+	return ok
+func pines(h: float) -> float:
+	var l: float = absf(E.A.lat); return clampf((l - 38) / 26, 0, 0.8) + clampf((h - 500 - maxf(0, 40 - l) * 55) / 900, 0, 0.9)
+
 # ---------------------------------------------------------------- houses
 var houses := {}                       # square -> {key, i, j, mesh, seen, gone, k}
 var wall: ShaderMaterial; var houses_on := true
@@ -719,7 +772,7 @@ func step(dt: float) -> void:
 			for b in built.values(): _seat(b)
 			for t in houses.values():
 				if t.mesh != null: _place_house(t)
-			m.on_move(move)
+			m.forest.replant(); m.on_move(move)
 		var la := Earth.lat_of(E.m_y(p[2])); var lo := Earth.lon_of(E.m_x(p[0])); var nr: Array = near(la, lo, 32000).filter(func(e) -> bool: return e[1].size > 0 or e[0] < 14000).slice(0, 5)
 		for b in built.values().duplicate():
 			if Earth.metres(la, lo, b.p.lat, b.p.lon) > 60000: _remove(b); _reshape_all()

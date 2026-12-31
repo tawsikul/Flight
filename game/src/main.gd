@@ -219,7 +219,7 @@ func _auto(dt: float) -> void:
 # ---------------------------------------------------------------- every picture
 func _process(dt: float) -> void:
 	fps_worst = maxf(fps_worst, dt); dt = minf(dt, 0.1)
-	if screen == "fly" or (screen == "sheet" and not paused):
+	if (screen == "fly" or (screen == "sheet" and not paused)) and not going:      # the flight waits while the map of a new place loads
 		_controls(dt)
 		if tug != null: _towing(dt)
 		_autopilot(dt)
@@ -253,7 +253,7 @@ func _process(dt: float) -> void:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
 		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)
 			var dk = globe.deck(s.p[0], s.p[2]); World.deck_k += ((dk.k if dk != null else 1.0) - World.deck_k) * minf(1.0, dt * 3)
-	else: forest.update(cam.global_position)
+	forest.update(cam.global_position)
 	H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
 		if shot_n == 2 and "atlas" in OS.get_cmdline_user_args(): atlas.show_map(); atlas.choose(Globe.code("VGHS"), true)      # for a test picture of the world map
