@@ -5,7 +5,7 @@ const Rng = preload("res://src/rng.gd")
 ## Far trees are crossed pictures; the ones right next to you are full models.
 
 const T := 300.0
-const KIND := [[17.0, 8.33], [15.0, 6.8], [14.0, 3.84], [16.0, 5.29], [22.0, 6.72], [9.0, 3.9]]
+const KIND := [[15.5, 10.2], [15.0, 7.58], [13.0, 7.29], [16.0, 3.55], [22.0, 4.12], [9.0, 5.76]]
 const THIN := 850.0
 var K := 17; var STEP := 12.0; var NEAR := 105.0; var MANY := 110
 var m := 25; var MAX := 625; var R := 0.0
@@ -36,8 +36,9 @@ func _ready() -> void:
 		var o := k * 4; idx.append_array(PackedInt32Array([o, o + 1, o + 2, o, o + 2, o + 3]))
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = pos; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_NORMAL] = nrm; arr[Mesh.ARRAY_INDEX] = idx
 	card = ArrayMesh.new(); card.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	mat = ShaderMaterial.new(); mat.shader = load("res://shaders/treefar.gdshader"); mat.set_shader_parameter("t_far", load("res://models/tex/tree-far.webp")); mat.set_shader_parameter("t_farn", load("res://models/tex/tree-farn.webp")); mat.set_shader_parameter("u_near", NEAR); mat.set_shader_parameter("u_r", R)
-	_close_models()
+	mat = ShaderMaterial.new(); mat.shader = load("res://shaders/treefar.gdshader"); mat.set_shader_parameter("t_far", load("res://models/tex/tree-far.webp")); mat.set_shader_parameter("t_farn", load("res://models/tex/tree-farn.webp")); mat.set_shader_parameter("u_near", 0.0); mat.set_shader_parameter("u_r", R)
+	# The trees right next to you used to be simple built models. Now every tree is drawn from the photographs of real tree models
+	# (tools/bake_trees.gd), which look better and cost less.
 
 func _close_models() -> void:
 	var sc: Node3D = (load("res://models/trees.glb") as PackedScene).instantiate()
@@ -165,6 +166,7 @@ func _pack(p: Vector3) -> void:
 
 ## the trees right next to you are full models
 func _near(p: Vector3) -> void:
+	if close.is_empty(): last_near = p; return
 	last_near = p; var cnt := [0, 0, 0, 0, 0, 0]
 	for key in slots:
 		var s: Dictionary = slots[key]

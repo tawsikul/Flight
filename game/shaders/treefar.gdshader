@@ -7,7 +7,7 @@ uniform sampler2D t_farn : filter_linear_mipmap, repeat_disable;
 uniform float u_near = 105.0;
 uniform float u_r = 2370.0;
 uniform float u_snow = 0.0;
-const vec3 KIND[6] = vec3[6](vec3(17.0, 8.33, 0.60), vec3(15.0, 6.8, 0.60), vec3(14.0, 3.84, 0.74), vec3(16.0, 5.29, 0.30), vec3(22.0, 6.72, 0.27), vec3(9.0, 3.9, 0.62));
+const vec3 KIND[6] = vec3[6](vec3(15.5, 10.20, 0.59), vec3(15.0, 7.58, 0.59), vec3(13.0, 7.29, 0.60), vec3(16.0, 3.55, 0.65), vec3(22.0, 4.12, 0.63), vec3(9.0, 5.76, 0.76));      // height, half the width, how high the view from above lies (tools/trees_atlas.py prints them)
 varying vec2 tq; varying float tv; varying float tf; varying vec2 tcs; varying vec3 tfl;
 void vertex() {
 	float kd = INSTANCE_CUSTOM.x; float an = INSTANCE_CUSTOM.y; float sc = INSTANCE_CUSTOM.w; int ki = int(kd); vec3 hw = KIND[ki];
@@ -31,9 +31,11 @@ void fragment() {
 	vec4 t = texture(t_far, tq);
 	float a = t.a;
 	if (tf < 0.995) { float ig = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))); a *= clamp(tf * 1.25 - ig * 0.25, 0.0, 1.0); }
-	ALPHA = a; ALPHA_SCISSOR_THRESHOLD = 0.4; ALPHA_ANTIALIASING_EDGE = 0.4; ALPHA_TEXTURE_COORDINATE = tq * vec2(2048.0, 1365.0);
+	float far_k = smoothstep(40.0, 500.0, length(VERTEX));      // thin twigs would vanish when the picture is drawn small: far away less is cut away
+	ALPHA = a * mix(1.0, 1.9, far_k); ALPHA_SCISSOR_THRESHOLD = mix(0.4, 0.22, far_k); ALPHA_ANTIALIASING_EDGE = 0.4; ALPHA_TEXTURE_COORDINATE = tq * vec2(4096.0, 2730.0);
 	vec3 col = t.rgb * mix(vec3(0.78, 0.86, 0.84), vec3(1.30, 1.13, 0.94), tv);
 	ALBEDO = mix(col, vec3(0.74, 0.79, 0.86), u_snow * smoothstep(0.30, 0.75, t.g * 2.2 + tv * 0.35) * 0.8); ROUGHNESS = 1.0;
+	BACKLIGHT = col * 0.55;      // leaves let light through: the side away from the sun is not black
 	vec3 tn = (texture(t_farn, tq).xyz * 2.0 - 1.0) * tfl; tn = normalize(tn + vec3(0.0, 0.12, 0.0));
 	NORMAL = normalize((VIEW_MATRIX * vec4(tcs.x * tn.x + tcs.y * tn.z, tn.y, -tcs.y * tn.x + tcs.x * tn.z, 0.0)).xyz);
 }
