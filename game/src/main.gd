@@ -121,6 +121,7 @@ func set_plane(id: String, in_air = false) -> void:
 ## the list of airports changed (over the real Earth it follows you)
 func on_ports() -> void:
 	nav.forget()
+	if H: H.mini.shapes = []; H.big.cv.shapes = []      # the maps draw the new airports
 	if H: H.txt("tMap", (str(World.AIRPORTS[0].get("code", "")) if World.AIRPORTS[0].get("code", "") != "" else "the world") if (globe.on and not World.AIRPORTS.is_empty()) else "the island")
 ## the middle of the flat map moved: everything that remembers a place moves with it
 func on_move(move: Callable) -> void:
@@ -253,7 +254,7 @@ func _process(dt: float) -> void:
 		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)
 			var dk = globe.deck(s.p[0], s.p[2]); World.deck_k += ((dk.k if dk != null else 1.0) - World.deck_k) * minf(1.0, dt * 3)
 	else: forest.update(cam.global_position)
-	H.mini_hide = globe.on; H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
+	H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
 		if shot_n == 2 and "atlas" in OS.get_cmdline_user_args(): atlas.show_map(); atlas.choose(Globe.code("VGHS"), true)      # for a test picture of the world map
 		if earth_at != "":
@@ -350,6 +351,7 @@ func _build_ui() -> void:
 	atlas = Atlas.new(); H.add_child(atlas); atlas.setup(H, globe); H.move_child(atlas, H.veil.get_index()); atlas.on_earth = func() -> bool: return globe.on
 	atlas.where = func():
 		var e = globe.spot(); return [e[0], e[1], Phys.attitude(s).x] if e != null else null
+	H.big.world.connect(func() -> void: atlas.show_map())
 	atlas.go.connect(func(p, how) -> void: want_rw = ""; await visit(p, how); if screen == "home": _home())
 	atlas.fly.connect(func(_p) -> void: say("The autopilot cannot fly to another real airport yet", 4))
 	H.big.push.connect(func(way: Array) -> void: _push_back(way)); H.big.guess = _push_guess; H.big.quick.connect(func() -> void: _push_back()); H.big.say.connect(func(t: String) -> void: say(t))
@@ -476,10 +478,7 @@ func _tap(id: String) -> void:
 		"bPush":
 			if tug != null: _push_back()
 			else: H.big.show_map("push", _me_now(), _pals_now(), H.mini_on)
-		"bMap":
-			H.shut_menu()
-			if globe.on: atlas.show_map()
-			else: H.big.show_map("map", _me_now(), _pals_now(), H.mini_on)
+		"bMap": H.shut_menu(); H.big.show_map("map", _me_now(), _pals_now(), H.mini_on)
 		"bAP": H.ap_box.visible = not H.ap_box.visible; H.ap_draw(sys.ap, nav)
 		"bAir": start(true); _show("fly")
 		"overB": start(began)

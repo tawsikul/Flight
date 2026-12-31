@@ -15,7 +15,40 @@ var plan := {}                 # the push back plan: {L: the way of the tail, ok
 func _init() -> void: clip_contents = true; mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 ## what lies on the ground at one airport, in world metres
+## many shapes as one piece that is drawn in one go (cut into triangles once, not at every picture)
+static func _pour(polys: Array) -> ArrayMesh:
+	var vs := PackedVector2Array(); var ix := PackedInt32Array()
+	for p in polys:
+		var q: PackedVector2Array = p
+		if q.size() > 3 and q[0].distance_to(q[q.size() - 1]) < 0.01: q = q.slice(0, q.size() - 1)
+		if q.size() < 3: continue
+		var t := Geometry2D.triangulate_polygon(q)
+		if t.is_empty(): continue
+		var o := vs.size(); vs.append_array(q)
+		for k in t: ix.append(o + k)
+	if ix.is_empty(): return null
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = vs; arr[Mesh.ARRAY_INDEX] = ix; var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return m
+## a real airport: everything from the lines the game itself lays on the ground there
+static func _real_shapes(a: Dictionary) -> Dictionary:
+	var S := {"runs": [], "taxi": [], "pads": [], "houses": [], "stands": [], "wide": [], "pads_m": null, "houses_m": null}; var q: Dictionary = a.real; var pl: Dictionary = q.get("plan", {})
+	var L := func(t) -> PackedVector2Array:
+		var o := PackedVector2Array()
+		for k in range(0, t.size(), 2): o.append(Vector2(q.ox + t[k] * q.sc, q.oz + t[k + 1] * q.sc))
+		return o
+	for r in q.rw: S.runs.append({"a": Vector2(q.ox + r.a.x * q.sc, q.oz + r.a.y * q.sc), "b": Vector2(q.ox + r.b.x * q.sc, q.oz + r.b.y * q.sc), "w": r.wid, "soft": r.soft, "ids": r.sign.ids if r.has("sign") else r.ids})
+	var tw: float = pl.get("tw", 18.0)
+	for t in pl.get("taxi", []): S.wide.append([L.call(t), tw])
+	var pads: Array = []; var houses: Array = []
+	for s in q.get("stands", []):
+		if s.lead != null: S.wide.append([L.call(s.lead), tw * 0.8])
+		var at := func(u: float, v: float) -> Vector2: return Vector2(q.ox + (s.x + s.dx * u - s.dz * v) * q.sc, q.oz + (s.z + s.dz * u + s.dx * v) * q.sc)
+		pads.append(PackedVector2Array([at.call(s.l / 2, -s.w / 2), at.call(s.l / 2, s.w / 2), at.call(-s.l / 2, s.w / 2), at.call(-s.l / 2, -s.w / 2)]))
+		S.stands.append([Vector2(q.ox + s.x * q.sc, q.oz + s.z * q.sc), RegEx.create_from_string("^(Gate|Stand|Parking|Hangar)\\s+").sub(s.name, "")])
+	for t in pl.get("areas", []): pads.append(L.call(t))
+	for h in pl.get("houses", []): houses.append(L.call(h))
+	S.pads_m = _pour(pads); S.houses_m = _pour(houses); return S
 static func shapes_of(a: Dictionary, i: int) -> Dictionary:
+	if a.has("real"): return _real_shapes(a)
 	var S := {"runs": [], "taxi": [], "pads": [], "houses": [], "stands": []}
 	var at := func(al: float, ac: float) -> Vector2: return Vector2(a.x + a.dx * al - a.dz * ac, a.z + a.dz * al + a.dx * ac)
 	var box := func(al: float, ac: float, l: float, w: float) -> PackedVector2Array: return PackedVector2Array([at.call(al - l / 2, ac - w / 2), at.call(al + l / 2, ac - w / 2), at.call(al + l / 2, ac + w / 2), at.call(al - l / 2, ac + w / 2)])
@@ -72,15 +105,19 @@ func _draw() -> void:
 	for M in shapes:
 		if (M.runs[0].a as Vector2).distance_to(v) > 9000 + 600 / k: continue
 		for p in M.pads: draw_colored_polygon(p, INK.apron)
+		if M.get("pads_m") != null: draw_mesh(M.pads_m, null, Transform2D.IDENTITY, INK.apron)
+		for t in M.get("wide", []): draw_polyline(t[0], INK.taxi, maxf(t[1], 1.6 * px), true)
 	for M in shapes:
 		if (M.runs[0].a as Vector2).distance_to(v) > 9000 + 600 / k: continue
 		if k > 0.05:
 			for p in M.houses: draw_colored_polygon(p, INK.house)
+			if M.get("houses_m") != null: draw_mesh(M.houses_m, null, Transform2D.IDENTITY, INK.house)
 		if k > 0.12:
 			for t in M.taxi: draw_line(t[0], t[1], INK.line, maxf(0.35, 0.8 * px), true)
+			for t in M.get("wide", []): draw_polyline(t[0], INK.line, maxf(0.35, 0.8 * px), true)
 		for r in M.runs:
-			draw_line(r.a, r.b, INK.run, maxf(r.w, 3 * px))
-			if k > 0.03: draw_dashed_line(r.a, r.b, Color("e8edf0"), maxf(0.9, px), 30.0, true)
+			draw_line(r.a, r.b, Color("4c6b46") if r.get("soft", false) else INK.run, maxf(r.w, 3 * px))
+			if k > 0.03 and not r.get("soft", false): draw_dashed_line(r.a, r.b, Color("e8edf0"), maxf(0.9, px), 30.0, true)
 	if way.size() > 1: draw_polyline(PackedVector2Array(way), Color("4dff9a"), maxf(1.2, 3 * px), true)
 	if route.size() > 1: draw_polyline(PackedVector2Array(route), Color("ff72f0"), 2.5 * px, true)
 	var good := Color("4dff9a"); var poor := Color("ff6a52")

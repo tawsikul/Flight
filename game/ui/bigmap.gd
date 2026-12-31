@@ -3,6 +3,7 @@ extends Control
 const MiniMap := preload("res://ui/minimap.gd")
 const Tap := preload("res://ui/tap.gd")
 const World := preload("res://src/world.gd")
+signal world
 signal push(L: Array)          # the tug shall push the plane along this way
 signal quick                   # straight back
 signal say(t: String)
@@ -24,7 +25,7 @@ func setup(h) -> void:
 	title = hud.lab("", 20, 700); title.size_flags_horizontal = Control.SIZE_EXPAND_FILL; title.add_theme_color_override("font_shadow_color", Color.BLACK); title.add_theme_constant_override("shadow_offset_y", 1); bar.add_child(title)
 	var bm := _btn(""); b_mini = bm.get_meta("lab"); bm.tapped.connect(func() -> void: mini_on = not mini_on; small.emit(mini_on); _names()); bar.add_child(bm)
 	var bme := _btn("Where am I"); bme.tapped.connect(func() -> void: V.x = me.x; V.z = me.z; V.k = 0.5); bar.add_child(bme)
-	b_world = _btn("World map"); b_world.off = true; bar.add_child(b_world)      # the real Earth is not in this game yet
+	b_world = _btn("World map"); bar.add_child(b_world); b_world.tapped.connect(func() -> void: close(); world.emit())
 	var bx := _btn("Close"); bx.tapped.connect(close); bar.add_child(bx)
 	foot = VBoxContainer.new(); foot.mouse_filter = Control.MOUSE_FILTER_IGNORE; (foot as VBoxContainer).add_theme_constant_override("separation", 8); add_child(foot); hud.pin(foot, 0, 1, 1, 1, 10, -96, -10, -12); (foot as VBoxContainer).alignment = BoxContainer.ALIGNMENT_END
 	note = hud.lab("", 16, 600); note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; note.add_theme_color_override("font_shadow_color", Color.BLACK); note.add_theme_constant_override("shadow_offset_y", 1); foot.add_child(note)
