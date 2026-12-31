@@ -54,6 +54,7 @@ func _close_models() -> void:
 		var o := MultiMeshInstance3D.new(); o.multimesh = mm; o.material_override = s; o.custom_aabb = AABB(Vector3(-1e5, -1e3, -1e5), Vector3(2e5, 1e4, 2e5)); add_child(o); close[k].append(o)
 	sc.free()
 
+var on_replant := Callable()
 var ext = null             # over the real Earth: the globe, which knows where trees may stand there
 var epoch := 0
 func cov(x: float, z: float, ch: int, e = null) -> float:
@@ -93,6 +94,7 @@ func _make(key: Vector2i, e) -> Array:
 	return [key, buf, L.size(), Vector3(X + T / 2, (lo + hi) / 2 + 9, Z + T / 2), Vector2(T * 0.72, (hi - lo) / 2 + 14).length()]
 ## start again: everywhere, or only in a box [x0, z0, x1, z1]
 func replant(b = null) -> void:
+	if on_replant.is_valid(): on_replant.call()
 	for key in slots.keys():
 		if b != null and (key.x * T > b[2] or key.x * T + T < b[0] or key.y * T > b[3] or key.y * T + T < b[1]): continue
 		var s: Dictionary = slots[key]

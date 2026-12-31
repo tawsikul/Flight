@@ -4,6 +4,7 @@ const Phys = preload("res://src/phys.gd")
 const PlaneModel = preload("res://src/plane.gd")
 const IslandScene = preload("res://src/scene.gd")
 const Forest = preload("res://src/forest.gd")
+const Grass = preload("res://src/grass.gd")
 const Clouds = preload("res://src/clouds.gd")
 const Air = preload("res://src/air.gd")
 const Hud = preload("res://ui/hud.gd")
@@ -52,7 +53,7 @@ var trip_p = null      # the real airport the world map said to fly to (trip2 in
 var from_p = null; var to_p = null; var lately: Array = []      # the trip on the home screen when it starts at a real airport (plan1 in game.js), and the airports you went to lately
 var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
-var cloud_shade: ImageTexture; var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
+var cloud_shade: ImageTexture; var grass: Grass; var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
@@ -63,7 +64,7 @@ func _ready() -> void:
 	planes = JSON.parse_string(FileAccess.get_file_as_string("res://data/planes.json"))
 	for k in planes: Phys.prepare(planes[k])
 	world = IslandScene.new(); add_child(world)
-	forest = Forest.new(); add_child(forest)
+	forest = Forest.new(); add_child(forest); grass = Grass.new(); grass.forest = forest; forest.on_replant = grass.reset; add_child(grass)
 	ways = Ways.new(); add_child(ways)
 	globe = Globe.new(); add_child(globe); globe.setup(self)
 	radio = Radio.new(); add_child(radio); radio.show.connect(func(t: String, secs: float) -> void: say(t, secs)); atc.radio = radio; atc.m = self
@@ -294,6 +295,8 @@ func _process(dt: float) -> void:
 		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)
 			var dk = globe.deck(s.p[0], s.p[2]); World.deck_k += ((dk.k if dk != null else 1.0) - World.deck_k) * minf(1.0, dt * 3)
 	forest.update(cam.global_position)
+	var eng_w: float = sys.run * (0.22 + 0.78 * s.thr) * (1.0 if P.kind == "prop" else 0.9) if s.crashed == "" and s.on.count(0) < s.on.size() else 0.0; var tail: Vector3 = model.global_transform.basis.z * (3.0 if P.kind == "prop" else 14.0)
+	grass.update(cam, weather.snow_now, Vector4(model.position.x + tail.x, model.position.z + tail.z, 5.5 if P.kind == "prop" else 13.0, eng_w))
 	H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
 		if shot_n == 2 and "atlas" in OS.get_cmdline_user_args(): atlas.show_map(); atlas.choose(Globe.code("VGHS"), true)      # for a test picture of the world map
@@ -944,6 +947,7 @@ func _set_gfx(id: String, keep := true) -> void:
 	var en: Environment = world.env; en.glow_enabled = world.mobile and gfx != "low"; en.glow_intensity = 0.55; en.glow_strength = 1.0; en.glow_bloom = 0.0; en.glow_hdr_threshold = 1.0; en.glow_hdr_scale = 2.0; en.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	if L.shadow > 0: world.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if L.shadow == 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	forest.set_density(L.trees)
+	if grass: grass.build(gfx)
 	if keep: _save("gfx", gfx)
 	if H: H.txt("tGfx", str(L.name).to_lower())
 func _gfx_menu(at: String) -> void:
