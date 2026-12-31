@@ -905,7 +905,7 @@ func _tags() -> void:
 	var one := func(p: Vector3, text: String, min_d: float, player: bool) -> void:
 		var d := p.distance_to(cam.global_position)
 		if d < min_d or cam.is_position_behind(p): return
-		var sp := cam.unproject_position(p) / maxf(1.0, get_window().content_scale_factor)
+		var sp := cam.unproject_position(p)      # already in the screen points of the buttons: dividing by the screen's scale again put the names up in the sky on an iPad
 		if sp.x < -0.025 * vp.x or sp.x > 1.025 * vp.x or sp.y < -0.025 * vp.y or sp.y > 1.025 * vp.y: return
 		out.append([sp, text + " " + _km(d), player])
 	if screen != "home":

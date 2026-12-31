@@ -657,7 +657,7 @@ func _away(v: bool) -> void:
 		for t in houses.values(): _drop(t)
 		World.swap_ground = Callable(); World.swap_paved = Callable(); World.swap_lift = Callable(); World.swap_water = Callable(); m.cam.far = 120000.0
 		World.AIRPORTS.clear(); World.AIRPORTS.append_array(home.ports); World.PAVED.clear(); World.PAVED.append_array(home.paved); m.on_ports()
-func go_home() -> void: _away(false)
+func go_home() -> void: _away(false); E.empty(); plants.clear(); plants_n.clear()
 var at: Array:
 	get: return [E.A.lat, E.A.lon] if on else [0.0, 0.0]
 ## where the plane is on the Earth: [lat, lon], or null over the island

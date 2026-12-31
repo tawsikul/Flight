@@ -1,4 +1,5 @@
 extends RefCounted
+const KEEP := {"kind": 1, "tunnel": 1, "bridge": 1, "rail": 1, "link": 1, "height": 1, "min_height": 1, "hide_3d": 1}
 ## Map drawings (OpenStreetMap, packed as vector tiles): parse() in earthwork.js. Gives {layer name: [{type, props, rings}]};
 ## every ring is a flat list x, y, x, y... in parts of the square (0..1), with "closed" kept beside it in `shut`.
 static func parse(b: PackedByteArray, want: Array = []) -> Dictionary:
@@ -54,7 +55,9 @@ static func parse(b: PackedByteArray, want: Array = []) -> Dictionary:
 			var props := {}
 			if tg != null:
 				p[0] = tg[0]
-				while p[0] < tg[1]: var i: int = vi.call(); var j: int = vi.call(); props[L.keys[i]] = L.vals[j]
+				while p[0] < tg[1]:
+					var i: int = vi.call(); var j: int = vi.call()
+					if KEEP.has(L.keys[i]): props[L.keys[i]] = L.vals[j]      # only what the game looks at: names and the rest would fill the memory
 			var rings: Array = []; var cur := PackedFloat32Array(); var X := 0; var Y := 0; var has := false
 			if ge != null:
 				p[0] = ge[0]

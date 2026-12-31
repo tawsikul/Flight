@@ -104,9 +104,12 @@ func _busy_http() -> int:
 ## work that is done beside the game, so it never holds up a picture
 func _work(fn: Callable) -> Variant:
 	var j := Job.new(); _flying += 1
-	WorkerThreadPool.add_task(func() -> void:
+	var id := WorkerThreadPool.add_task(func() -> void:
 		var r = fn.call() if fn.is_valid() else null; j.finish.call_deferred(r))
 	if not j.fin: await j.done
+	# A finished task keeps everything it was handed (pictures, height maps, map drawings) until somebody waits for it.
+	# Nobody did, so every one of them stayed in memory for good: hundreds of megabytes after a few minutes over the real Earth.
+	WorkerThreadPool.wait_for_task_completion(id)
 	_flying -= 1; return j.out
 
 static func _decode(b: PackedByteArray) -> Image:
@@ -167,13 +170,14 @@ func ground_at(x: float, z: float) -> float:
 const Mvt = preload("res://src/mvt.gd")
 const Mask = preload("res://src/mask.gd")
 const LAYERS := ["ocean", "water_polygons", "water_lines", "land", "sites", "streets", "street_polygons", "buildings", "bridges", "pier_polygons"]
+var DRAW_KEEP := 28      # each drawing of a town is several megabytes
 var _draw := {}; var _draw_n: Array = []; var _wet := {}; var _wet_n: Array = []
 ## the drawing of one 2 km square: {layer: [{type, props, rings}]}, empty when there is none
 func drawing(z: int, x: int, y: int, pri := 50.0) -> Dictionary:
 	var k := "%d/%d/%d" % [z, x, y]
 	if not _draw.has(k):
 		var j := Job.new(); _draw[k] = j; _draw_n.append(k)
-		while _draw_n.size() > 90: _draw.erase(_draw_n.pop_front())
+		while _draw_n.size() > DRAW_KEEP: _draw.erase(_draw_n.pop_front())
 		var b = await _fetch_url(VT + "osm-vector/" + k, pri)
 		if b is PackedByteArray: j.finish(await _work(func() -> Dictionary: return Mvt.parse(b, LAYERS)))
 		else:
@@ -770,6 +774,11 @@ func prime(x: float, z: float, to := 15) -> void:
 var stats: Dictionary:
 	get: return {"shown": shown, "best": best, "missing": missing, "waiting": waiting, "ready": nodes.values().filter(func(n) -> bool: return n.ready).size(), "own": own, "dem": dem.size(), "fresh": fresh.size()}
 func leave() -> void: era += 1
+## back to the island: give all of it back
+func empty() -> void:
+	era += 1
+	for n in nodes.values(): _forget(n)
+	nodes.clear(); dem.clear(); _draw.clear(); _draw_n.clear(); _soft.clear(); _soft_n.clear(); _tones.clear(); _wet.clear(); _wet_n.clear(); fresh.clear(); _queue.clear(); list.clear(); own = 0; _wide.clear(); _wide_n.clear()
 ## put the middle of the flat map here. gives how far everything has to move: a Callable (x, z) -> Vector2
 func anchor(lat: float, lon: float) -> Callable:
 	var o := {"X": A.X, "Y": A.Y, "k": A.k}; A.lat = lat; A.lon = lon; A.X = X_(lon); A.Y = Y_(lat); A.k = ROUND * cos(lat * RAD); stamp += 1

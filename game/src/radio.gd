@@ -37,6 +37,7 @@ static func wind_of(w: Array) -> String:
 	var v: float = w[0] * 1.944
 	return "calm" if v < 3 else "wind %s deg %s knots" % [digits(float((roundi(w[2] / 10.0) * 10 + 359) % 360 + 1), 3), digits(v, 2, true)]
 
+var _task := -1
 func now() -> float: return Time.get_ticks_msec() / 1000.0
 func load_voices(list: Array = ["twr", "gnd", "pil", "pal", "twr2", "gnd2", "pil2", "pal2"]) -> void:
 	if T.is_empty():
@@ -87,7 +88,8 @@ func play(voice: String, keys: String, who := "") -> float:
 		if not T.has(v) or not T[v].has(k): continue
 		var q: Array = T[v][k]; clips.append([v, float(q[0]), float(q[1]), t]); t += float(q[1]) - (0.07 if (k.length() == 2 and k[0] == "d" and k[1].is_valid_int()) else 0.015)
 	end_at = t0 + t + 0.14
-	WorkerThreadPool.add_task(_render.bind(clips, t, t0))
+	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task)      # a finished helper keeps what it was handed until somebody waits for it
+	_task = WorkerThreadPool.add_task(_render.bind(clips, t, t0))
 	return end_at - now()
 # puts the clips in a row, lays the hiss under them and the crackle at the end, and runs it all through the headset
 func _render(clips: Array, t: float, t0: float) -> void:
