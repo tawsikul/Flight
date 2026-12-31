@@ -148,7 +148,7 @@ func _tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial:
 
 func _airports() -> void:
 	Airport.build_all(self)
-	var asphalt := _tar(Vector3(0.100, 0.102, 0.106), false); var slab := _tar(Vector3(0.245, 0.24, 0.228), true)
+	var asphalt := _tar(Vector3(0.100, 0.102, 0.106), false); var slab := _tar(Vector3(0.245, 0.24, 0.228), true); slab.set_shader_parameter("gain", 2.0)
 	var yellow := StandardMaterial3D.new(); yellow.albedo_color = Color("c98a08"); yellow.roughness = 0.65
 	var white := StandardMaterial3D.new(); white.albedo_color = Color("c4c4bd"); white.roughness = 0.65; var red := StandardMaterial3D.new(); red.albedo_color = Color("9c1f14"); red.roughness = 0.65
 	for ai in World.AIRPORTS.size():

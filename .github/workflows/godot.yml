@@ -125,10 +125,12 @@ jobs:
         run: |
           ls -la a a/* || exit 0
           gh release view godot-latest -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create godot-latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Flight, Godot version (test builds)" --notes "Test builds of the Godot version, made automatically from the branch godot. Windows: unzip and run Flight.exe. Android: install the .apk. iPad: the .ipa is not signed; it is put on the iPad from a computer with a sideloading tool. The .pck files are the parts the installed apps fetch as updates."
-          for f in a/windows/* a/android/* a/ipad/*; do [ -f "$f" ] && gh release upload godot-latest "$f" -R "$GITHUB_REPOSITORY" --clobber; done
+          # GitHub answers with an error now and then: try each file up to three times
+          up() { for n in 1 2 3; do gh release upload godot-latest "$1" -R "$GITHUB_REPOSITORY" --clobber && return 0; sleep 8; done; return 1; }
+          for f in a/windows/* a/android/* a/ipad/*; do [ -f "$f" ] && up "$f"; done
           # the parts first, the list of parts last: an app never reads of a part that is not there yet
           if [ -f a/packs/manifest.json ]; then
-            for f in a/packs/*.pck; do [ -f "$f" ] && gh release upload godot-latest "$f" -R "$GITHUB_REPOSITORY" --clobber; done
-            gh release upload godot-latest a/packs/manifest.json -R "$GITHUB_REPOSITORY" --clobber
-            gh release view godot-latest -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep '\.pck$' | while read n; do grep -qx "$n" a/packs/wanted.txt || gh release delete-asset godot-latest "$n" -R "$GITHUB_REPOSITORY" -y; done
+            for f in a/packs/*.pck; do [ -f "$f" ] && up "$f"; done
+            up a/packs/manifest.json
+            gh release view godot-latest -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep '\.pck$' | while read n; do grep -qx "$n" a/packs/wanted.txt || gh release delete-asset godot-latest "$n" -R "$GITHUB_REPOSITORY" -y || true; done
           fi

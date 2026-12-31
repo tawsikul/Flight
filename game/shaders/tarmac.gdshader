@@ -7,6 +7,7 @@ uniform bool has_map = false;
 uniform bool slabs = false;
 uniform vec3 tint = vec3(0.100, 0.102, 0.106);
 uniform float u_wet = 0.0;
+uniform float gain = 3.0;        // flat ground looks up at the whole sky: it gets more of its light than a wall does
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
@@ -29,6 +30,6 @@ void fragment() {
 	float t_paint = 0.0;
 	if (has_map) { vec3 t = texture(u_map, UV).rgb; c *= mix(1.0, 0.42, t.g * (0.6 + 0.5 * m.r)); t_paint = smoothstep(0.32, 0.62, t.r) * mix(1.0, smoothstep(0.12, 0.42, f.b * 0.6 + m.b * 0.5 + 0.1), 0.75); c = mix(c, vec3(0.74, 0.74, 0.71) * (0.82 + 0.3 * m.r), t_paint); }
 	c *= mix(1.0, 0.66, u_wet * (1.0 - t_paint * 0.6));
-	ALBEDO = c; ROUGHNESS = mix(mix(0.92 - 0.12 * f.b, 0.62, t_paint * 0.6), 0.58, u_wet); SPECULAR = 0.3;
+	ALBEDO = c * gain; ROUGHNESS = mix(mix(0.92 - 0.12 * f.b, 0.62, t_paint * 0.6), 0.58, u_wet); SPECULAR = 0.3;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3((f.r - 0.5) * 0.5 * k + (st.y - 0.5) * 0.35 * k1, 1.0, (f.g - 0.5) * 0.5 * k + (st.x - 1.0) * 0.18 * k1)), 0.0)).xyz);
 }

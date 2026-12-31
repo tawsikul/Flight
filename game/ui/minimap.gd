@@ -9,6 +9,7 @@ var me := {}; var pals: Array = []; var zoom := 0.0; var font: Font; var mt := 0
 var view = null                # the big map: {x, z, k} to look at, north up, instead of following the plane
 var fs := 10.5                 # size of the words
 var route: Array = []          # the way the autopilot flies, in world metres
+var way: Array = []            # the green line on the ground
 var plan := {}                 # the push back plan: {L: the way of the tail, ok, G: {x, z, h} where the plane shall stand}
 
 func _init() -> void: clip_contents = true; mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -80,6 +81,7 @@ func _draw() -> void:
 		for r in M.runs:
 			draw_line(r.a, r.b, INK.run, maxf(r.w, 3 * px))
 			if k > 0.03: draw_dashed_line(r.a, r.b, Color("e8edf0"), maxf(0.9, px), 30.0, true)
+	if way.size() > 1: draw_polyline(PackedVector2Array(way), Color("4dff9a"), maxf(1.2, 3 * px), true)
 	if route.size() > 1: draw_polyline(PackedVector2Array(route), Color("ff72f0"), 2.5 * px, true)
 	var good := Color("4dff9a"); var poor := Color("ff6a52")
 	if not plan.is_empty():      # the way the tail goes: a wide soft band, and a dashed line in its middle

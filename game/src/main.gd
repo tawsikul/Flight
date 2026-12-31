@@ -11,6 +11,7 @@ const Friends = preload("res://src/friends.gd")
 const Stands = preload("res://src/stands.gd")
 const Systems = preload("res://src/systems.gd")
 const Nav = preload("res://src/nav.gd")
+const Ways = preload("res://src/ways.gd")
 const Cameras = preload("res://src/cameras.gd")
 const Spray = preload("res://src/spray.gd")
 const Weather = preload("res://src/weather.gd")
@@ -36,7 +37,7 @@ var H: Hud; var screen := "home"; var paused := false; var began = false; var hu
 var ui: CanvasLayer
 var snd := {}
 var fps_t := 0.0
-var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
@@ -48,6 +49,7 @@ func _ready() -> void:
 	for k in planes: Phys.prepare(planes[k])
 	world = IslandScene.new(); add_child(world)
 	forest = Forest.new(); add_child(forest)
+	ways = Ways.new(); add_child(ways)
 	clouds = Clouds.new(); add_child(clouds); _light_clouds()
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.6; cam.far = 120000; add_child(cam); cam.make_current()
 	weather = Weather.new(); add_child(weather)
@@ -108,10 +110,11 @@ func start(where = false) -> void:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
 	began = where; var kind: String = P.kind; var up: bool = where is String or where; var gear_up := 0 if not P.fixedGear else 1
-	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({}); sys.fuel_fresh(P)
+	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({}); sys.fuel_fresh(P); ways.hide_line(); bound = {}
 	inp.rev = 0.0; inp.chute = 0; inp.pedal = 0.0; inp.spoilers = 0; inp.trim = 0.0; inp.gear = 1; inp.flaps = 0; inp.brake = 0.0; foot = 0.0
 	if not stand.is_empty():
 		s = Phys.spawn(P, stand.x, stand.z, stand.hdg, World); s.up = 0.0; s.fire = 0.0; inp.throttle = 0.0; up = false
+		_taxi_to(E)
 	elif where is String and where == "high":      # at cruising height and speed, the autopilot flying: [metres, Mach]
 		var hm: Array = {"sr71": [24000.0, 3.18], "conc": [17000.0, 2.0], "c172": [2400.0, 0.17], "b2": [12000.0, 0.78], "a225": [10000.0, 0.72]}.get(P.id, [11300.0, 0.84] if kind == "airliner" else [11000.0, 0.88])
 		var A := Phys.air(hm[0]); var V: float = hm[1] * A[2]; var x: float = E.x - E.dx * 6000; var z: float = E.z - E.dz * 6000; var hot := 0.97 if P.id == "sr71" else (0.88 if P.id == "conc" else 0.7)
@@ -276,7 +279,7 @@ func _scale() -> void:
 func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
-	H.big.push.connect(func(way: Array) -> void: _push_back(way)); H.big.quick.connect(func() -> void: _push_back()); H.big.say.connect(func(t: String) -> void: say(t))
+	H.big.push.connect(func(way: Array) -> void: _push_back(way)); H.big.guess = _push_guess; H.big.quick.connect(func() -> void: _push_back()); H.big.say.connect(func(t: String) -> void: say(t))
 	H.big.small.connect(func(on: bool) -> void: H.mini_on = on; _save("mini", on))
 	H.mini_box.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventScreenTouch and not e.pressed and screen == "fly": _tap("bMap"))
@@ -299,6 +302,7 @@ func _show(m: String) -> void:
 	screen = m; paused = m == "sheet" and net.peers.is_empty(); H.mode(m)
 	if m == "sheet": H.txt("shT", "Paused" if paused else "Menu")
 	if m == "home": _home()
+	ways.see(m != "home")
 	hud_t = 0.0
 
 func _home() -> void:
@@ -498,11 +502,51 @@ func _untug(t: String, brake := true) -> void:
 	tug = null
 	if brake: parked = true
 	if t != "": say(t)
+## the green line from here to the start of a runway end (it has dx and len), or to a stand (taxiTo in game.js)
+func _taxi_to(to: Dictionary) -> bool:
+	bound = to
+	if to.is_empty(): ways.hide_line(); return false
+	var rw: bool = to.has("dx") and to.has("len"); var L := ways.way(home_i, s.p[0], s.p[2], Vector2(to.x + to.dx * 60, to.z + to.dz * 60) if rw else Vector2(to.x, to.z))
+	if L.is_empty(): ways.hide_line(); return false
+	if rw: L.append(Vector2(to.x + to.dx * 130, to.z + to.dz * 130))
+	ways.show_line([Vector2(s.p[0], s.p[2])] + L); return true
+## the line the tail follows by itself: back along the green line, then past the corner, so the nose points the way you will taxi
+func _push_line() -> Array:
+	var q: Array = ways.path; var h := deg_to_rad(Phys.attitude(s).x); var f := Vector2(sin(h), -cos(h)); var L := [Vector2(s.p[0], s.p[2])]; var len: float = P.length
+	if q.size() > 2 and not stand.is_empty() and stand.get("in", false):
+		var i := 1; var gone := 0.0
+		while i < q.size() - 1:
+			var a: Vector2 = q[i - 1]; var b: Vector2 = q[i]; var l := a.distance_to(b); if l == 0: l = 1.0
+			if (b - a).dot(f) / l > -0.5 and gone > len * 0.4: break
+			gone += l
+			if l > 0.5: L.append(b)
+			i += 1
+		var c: Vector2 = L[L.size() - 1]; var n := ways.along(c.x, c.y, len * 0.9)
+		if not n.is_empty():
+			var g := Vector2(sin(deg_to_rad(n.hdg)), -cos(deg_to_rad(n.hdg)))
+			if World.paved(c.x - g.x * len * 0.6, c.y - g.y * len * 0.6): L.append(c - g * len * 1.15)
+			else: L.append(c - f * len * 0.35)
+	else: L.append(L[0] - f * len * 1.6)
+	return L
+## the first idea for the push back plan: on the taxi line behind the plane, nose the way the green line goes, a little past the corner
+func _push_guess() -> Array:
+	var h := deg_to_rad(Phys.attitude(s).x); var b := Vector2(-sin(h), cos(h)); var len: float = P.length; var wb: float = P.get("wheelbase", 6.0); var R := maxf(12.0, (wb if wb != 0 else 6.0) * 1.6); var me := Vector2(s.p[0], s.p[2])
+	if not ways.path.is_empty():
+		for go in [len * 1.6, len * 2.2, len * 1.1]:
+			var n := ways.along(me.x + b.x * len, me.y + b.y * len, go)
+			if n.is_empty(): continue
+			var t := deg_to_rad(n.hdg); var g := Vector2(sin(t), -cos(t)); var c := b.x * g.y - b.y * g.x
+			if absf(c) < 0.6: continue
+			var k: float = ((n.x - me.x) * g.y - (n.z - me.y) * g.x) / c
+			if k < len * 0.5 or k > len * 3.2: continue
+			for m in [1.0, 0.7, 1.4]:
+				var p: Vector2 = me + b * k - g * R * m
+				if World.paved(p.x, p.y) and World.paved(p.x - g.x * len * 0.3, p.y - g.y * len * 0.3): return [p.x, p.y, t]
+	var d := len * 1.5; return [me.x + b.x * d, me.y + b.y * d, h]
 func _push_back(way: Array = []) -> void:
 	if tug != null: _untug("Tug away. Parking brake on"); return
 	if s.wheels_down == 0 or Vector3(s.v[0], s.v[1], s.v[2]).length() > 1.2: say("Stop first"); return
-	var h := deg_to_rad(Phys.attitude(s).x); var f := Vector2(sin(h), -cos(h)); var at := Vector2(s.p[0], s.p[2])
-	tug = {"L": way if way.size() > 1 else [at, at - f * P.length * 1.6], "i": 1, "v": 0.0, "lag": 0.0}; pushed = true; parked = false; inp.brake = 0.0; inp.throttle = 0.0; say("Pushing back")
+	tug = {"L": way if way.size() > 1 else _push_line(), "i": 1, "v": 0.0, "lag": 0.0}; pushed = true; parked = false; inp.brake = 0.0; inp.throttle = 0.0; say("Pushing back")
 func _towing(dt: float) -> void:
 	var a := deg_to_rad(Phys.attitude(s).x); var f := Vector2(sin(a), -cos(a)); var V: float = s.v[0] * f.x + s.v[2] * f.y; var me := Vector2(s.p[0], s.p[2])
 	if inp.throttle > 0.12 or parked: _untug("Tug away", false); return
@@ -646,8 +690,8 @@ func _hud(dt: float) -> void:
 	H.tick(dt); H.power(maxf(inp.throttle, inp.rev), inp.rev > 0)
 	if H.mini_box.visible or H.big.open != "":
 		var pl := _pals_now(); var me := _me_now(); var rt: Array = nav.drawn() if (not nav.dest.is_empty() and s.wheels_down == 0) else []
-		if H.mini_box.visible: H.mini.route = rt; H.mini.feed(me, pl, dt)
-		H.big.feed(me, pl, rt)
+		if H.mini_box.visible: H.mini.route = rt; H.mini.way = ways.path; H.mini.feed(me, pl, dt)
+		H.big.cv.way = ways.path if H.big.open != "push" else []; H.big.feed(me, pl, rt)
 	if screen == "home":      # the camera walks slowly round the parked plane
 		cam_t += dt; look.x = wrapf(0.9 + cam_t * 0.05, -PI, PI); look.y = 0.05
 	hud_t -= dt

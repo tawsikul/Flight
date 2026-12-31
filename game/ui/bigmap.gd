@@ -9,7 +9,7 @@ signal say(t: String)
 signal small(on: bool)         # the small map in the corner was switched
 var hud; var cv: MiniMap; var title: Label; var note: Label; var foot: Control; var b_mini: Label; var b_world: Tap; var b_go: Tap
 var open := ""; var V := {"x": 0.0, "z": 0.0, "k": 1.0}; var G := {}; var me := {}; var pals: Array = []; var mini_on := true
-var F := {}; var grab := ""; var two := {}
+var F := {}; var grab := ""; var two := {}; var guess := Callable()      # the game's first idea for the plan: [x, z, heading]
 
 func _btn(word: String, big := false) -> Tap:
 	var k := Tap.new(); k.custom_minimum_size = Vector2(48, 44)
@@ -87,6 +87,7 @@ func show_map(mode: String, m: Dictionary, friends: Array, small_on: bool) -> vo
 	me = m; pals = friends; mini_on = small_on; open = mode; visible = true; V = {"x": m.x, "z": m.z, "k": 0.5}; _names(); foot.visible = mode == "push"; b_world.visible = mode != "push"; title.text = "Push back plan" if mode == "push" else "Airport map"; F = {}; grab = ""; two = {}
 	if mode == "push":      # the first idea: a length and a half straight back, nose as it is now
 		var d: float = m.P.length * 1.5; G = {"x": m.x - sin(m.h) * d, "z": m.z + cos(m.h) * d, "h": m.h}
+		if guess.is_valid(): var w: Array = guess.call(); G = {"x": w[0], "z": w[1], "h": w[2]}
 		if not curve().ok: _better()
 		V.x = (m.x + G.x) / 2; V.z = (m.z + G.z) / 2; var S := minf(size.x, size.y - 120); if S <= 0: S = 500.0
 		V.k = clampf(S / (Vector2(G.x - m.x, G.z - m.z).length() + m.P.length * 2.2), 0.4, 6)
