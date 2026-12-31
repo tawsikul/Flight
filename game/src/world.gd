@@ -10,7 +10,7 @@ static var AIRPORTS: Array = [
 	{"name": "Ridge", "x": 9500.0, "z": -9500.0, "hdg": 60.0, "len": 1000.0, "wid": 26.0, "elev": 320.0, "plain": 2300.0},
 ]
 ## hard surfaces besides the runways: [airport, along, across, length along, width across, kind]
-const PAVED: Array = [
+static var PAVED: Array = [
 	[0, 0, 200, 3560, 25, "taxi"], [0, -1750, 121, 26, 182, "link"], [0, -900, 121, 26, 182, "link"], [0, 0, 121, 26, 182, "link"], [0, 900, 121, 26, 182, "link"], [0, 1750, 121, 26, 182, "link"],
 	[0, 300, 322, 860, 220, "apron"], [0, -1300, 276, 420, 128, "apron"], [0, -620, 300, 300, 176, "apron"],
 	[1, -300, 52, 130, 78, "apron"], [1, 120, 30, 16, 34, "link"], [1, -90, 46, 440, 12, "taxi"],
@@ -33,6 +33,7 @@ static func setup() -> void:
 
 ## height of the land (below 0 means sea bed)
 static func land(x: float, z: float) -> float:
+	if swap_ground.is_valid(): return swap_ground.call(x, z)
 	var gx := (x + SIZE / 2) / CELL; var gz := (z + SIZE / 2) / CELL
 	if gx < 0 or gz < 0 or gx >= N or gz >= N: return -60.0
 	var i := int(floor(gx)); var j := int(floor(gz)); var u := gx - i; var v := gz - j; var k := j * (N + 1) + i
@@ -54,7 +55,10 @@ static func slab(x: float, z: float) -> float:
 			if q[0] == i: h = maxf(h, _lip(minf(q[3] / 2.0 - absf(al - q[1]), q[4] / 2.0 - absf(ac - q[2])), 0.03))
 	return h
 
+## over the real Earth the ground comes from somewhere else (swap in world.js)
+static var swap_ground := Callable(); static var swap_water := Callable(); static var swap_paved := Callable(); static var swap_lift := Callable()
 static func height(x: float, z: float) -> float:
+	if swap_ground.is_valid(): return swap_ground.call(x, z) + (swap_lift.call(x, z) if swap_lift.is_valid() else 0.0)
 	return maxf(land(x, z), 0.0) + slab(x, z)
 
 static func rough(x: float, z: float) -> float:
@@ -62,6 +66,7 @@ static func rough(x: float, z: float) -> float:
 	return k * (0.011 * sin(x * 0.112 + z * 0.093 + 1.3 * sin(z * 0.021)) + 0.0035 * sin(x * 0.31 - z * 0.27 + 0.7) + (0.002 if k > 1 else 0.0005) * sin(x * 1.21 + z * 0.97))
 
 static func is_water(x: float, z: float) -> bool:
+	if swap_water.is_valid(): return swap_water.call(x, z)
 	return land(x, z) < 0
 
 static func on_runway(a: Dictionary, x: float, z: float) -> Vector2:      # x = along, y = across
@@ -69,6 +74,7 @@ static func on_runway(a: Dictionary, x: float, z: float) -> Vector2:      # x = 
 	return Vector2(px * a.dx + pz * a.dz, px * -a.dz + pz * a.dx)
 
 static func paved(x: float, z: float) -> bool:
+	if swap_paved.is_valid(): return swap_paved.call(x, z)
 	for a in AIRPORTS:
 		var r := on_runway(a, x, z)
 		if absf(r.x) < a.len / 2 and absf(r.y) < a.wid / 2: return true

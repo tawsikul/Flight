@@ -1,0 +1,395 @@
+extends Node3D
+## Flying over the real Earth (globe.js): puts the island away, brings in the ground and the real airports around you,
+## and moves the middle of the flat map along on long flights. Airport list: OurAirports.
+## Not here yet: taxiways, aprons, stands and terminals from the map drawing, runway lights, houses, trees and grass.
+const Earth = preload("res://src/earth.gd")
+const World = preload("res://src/world.gd")
+const Rng = preload("res://src/rng.gd")
+const ROUND := 40075016.7
+const DEG := PI / 180.0
+
+var m                                  # the game
+var E: Earth
+var on := false; var here = null; var clock := 0.0; var busy := false; var book = null
+var built := {}                        # airport number -> port
+var home := {"ports": [], "paved": []}
+var asphalt: ShaderMaterial
+var paint_font: Font
+
+static func _smooth(a: float, b: float, x: float) -> float:
+	var t := clampf((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+
+func setup(game) -> void:
+	m = game; E = Earth.new(); add_child(E); paint_font = load("res://ui/font/barlow-700.woff2")
+
+# ---------------------------------------------------------------- the list of real airports
+static var _book = null
+static func open_book() -> Dictionary:
+	if _book != null: return _book
+	var r: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/ports.json")); var L: Array = []; var grid := {}; var i := 0
+	for p in r.ports:
+		var q := {"i": i, "icao": p[0], "iata": p[1], "name": p[2], "city": p[3], "land": r.countries[int(p[4])] if int(p[4]) < r.countries.size() else "", "size": int(p[5]), "lat": float(p[6]), "lon": float(p[7]), "elev": float(p[8]), "rw": p[9], "len": 0.0, "fail": false}
+		for w in q.rw: q.len = maxf(q.len, Earth.metres(w[2], w[3], w[4], w[5]))
+		var k := floori(q.lat) * 1000 + floori(q.lon)
+		if not grid.has(k): grid[k] = []
+		grid[k].append(q); q["words"] = _plain(" ".join([q.icao, q.iata, q.name, q.city, q.land])); L.append(q); i += 1
+	_book = {"list": L, "grid": grid}; return _book
+static func _plain(t: String) -> String:
+	var out := ""
+	for c in t.to_lower():
+		var u := c.unicode_at(0); var base := "aaaaaaeceeeeiiiidnooooo ouuuuyty"
+		out += base[u - 0xE0] if (u >= 0xE0 and u <= 0xFF and u != 0xF7) else c
+	return out
+static func code(c: String):
+	for p in open_book().list:
+		if p.icao == c or p.iata == c: return p
+	return null
+static func near(lat: float, lon: float, far: float) -> Array:      # [[metres, airport], ...] nearest first
+	var out: Array = []; var n := ceili(far / 111000.0); var mm := mini(180, ceili(far / (111000.0 * maxf(0.05, cos(lat * DEG))))); var grid: Dictionary = open_book().grid
+	for j in range(-n, n + 1):
+		for i in range(-mm, mm + 1):
+			var o := posmod(floori(lon) + i + 180, 360) - 180
+			for p in grid.get((floori(lat) + j) * 1000 + o, []):
+				var d := Earth.metres(lat, lon, p.lat, p.lon)
+				if d < far: out.append([d, p])
+	out.sort_custom(func(a, b) -> bool: return a[0] < b[0]); return out
+static func find(q: String, most := 30) -> Array:
+	var w: Array = Array(_plain(q).split(" ", false)); if w.is_empty(): return []
+	var cd := str(w[0]).to_upper() if w.size() == 1 else ""
+	var L: Array = open_book().list.filter(func(p) -> bool:
+		for x in w:
+			if not (p.words as String).contains(x): return false
+		return true)
+	L.sort_custom(func(a, b) -> bool:
+		var ea := 1 if (a.iata == cd or a.icao == cd) else 0; var eb := 1 if (b.iata == cd or b.icao == cd) else 0
+		if ea != eb: return ea > eb
+		if a.size != b.size: return a.size > b.size
+		return a.len > b.len)
+	return L.slice(0, most)
+static func name_of(p: Dictionary) -> String:
+	var rx := RegEx.create_from_string("\\b(International|Intl|Domestic|Regional|Municipal)\\b\\s*"); var t := rx.sub(p.name, "", true); t = RegEx.create_from_string("\\s*(Airport|Airfield|Aerodrome)\\b").sub(t, "").strip_edges()
+	return t if t != "" else p.name
+static func town(p: Dictionary) -> String:
+	var t := RegEx.create_from_string("\\s*\\(.*$").sub(str(p.city), ""); return t if t != "" else name_of(p)
+
+# ---------------------------------------------------------------- one real airport
+static func _high(r: Dictionary, al: float) -> float:
+	var v: PackedFloat32Array = r.line; var e := clampf((al / r.len + 0.5) * r.n + 2, 0, v.size() - 1.001); var i := int(e); return v[i] + (v[i + 1] - v[i]) * (e - i)
+static func _grid(S: PackedFloat32Array, g: Dictionary, x: float, z: float) -> float:
+	var gx := clampf((x - g.x0) / 40.0, 0, g.gw - 1.001); var gz := clampf((z - g.z0) / 40.0, 0, g.gh - 1.001); var i := int(gx); var j := int(gz); var u := gx - i; var v := gz - j; var o: int = j * g.gw + i
+	return (S[o] * (1 - u) + S[o + 1] * u) * (1 - v) + (S[o + g.gw] * (1 - u) + S[o + g.gw + 1] * u) * v
+static func _blur(S: PackedFloat32Array, gw: int, gh: int, R: int, times: int) -> PackedFloat32Array:
+	var a := S.duplicate(); var b := PackedFloat32Array(); b.resize(S.size())
+	for t in times:
+		for j in gh:
+			for i in gw:
+				var v := 0.0
+				for e in range(-R, R + 1): v += a[j * gw + clampi(i + e, 0, gw - 1)]
+				b[j * gw + i] = v / (2 * R + 1)
+		for j in gh:
+			for i in gw:
+				var v := 0.0
+				for e in range(-R, R + 1): v += b[clampi(j + e, 0, gh - 1) * gw + i]
+				a[j * gw + i] = v / (2 * R + 1)
+	return a
+## the ground under one airport, levelled. p: the airport's own metres
+static func port_shape(port: Dictionary, x: float, z: float, h: float) -> float:
+	var g: Dictionary = port.g
+	if not (x > g.x0 and x < g.x1 and z > g.z0 and z < g.z1): return h
+	var mk := _grid(g.K, g, x, z)
+	if mk > 0.002: h += (_grid(g.H, g, x, z) - h) * _smooth(0, 0.8, mk)
+	for r in port.rw:
+		var px: float = x - r.x; var pz: float = z - r.z; var al: float = px * r.dx + pz * r.dz; var ac: float = absf(pz * r.dx - px * r.dz); var e: float = maxf(0, absf(al) - r.len / 2 - 40)
+		if ac < r.wid / 2 + 90 and e < 160:
+			var w: float = (1 - _smooth(r.wid / 2 + 14, r.wid / 2 + 90, ac)) * (1 - _smooth(0, 160, e)); h += (_high(r, clampf(al, -r.len / 2 - 60, r.len / 2 + 60)) - h) * w
+	return h
+static func port_strip(port: Dictionary, x: float, z: float) -> float:
+	var d := -99.0
+	for r in port.rw:
+		if r.soft: continue
+		var px: float = x - r.x; var pz: float = z - r.z; d = maxf(d, minf(r.len / 2 - absf(px * r.dx + pz * r.dz), r.wid / 2 - absf(pz * r.dx - px * r.dz)))
+	return d
+## the numbers painted on a runway end: the list's own, or worked out from the way it points
+static func _signs(r: Dictionary) -> Array:
+	var out := []
+	for e in 2:
+		var v := str(r.ids[e]); var rx := RegEx.create_from_string("^\\d")
+		if v != "" and rx.search(v) != null: out.append(("0" + v) if RegEx.create_from_string("^\\d(?!\\d)").search(v) != null else v)
+		else:
+			var n := roundi(fposmod(r.hdg + e * 180, 360) / 10.0); out.append("%02d" % (n if n != 0 else 36))
+	return out
+
+func _build(p: Dictionary) -> Variant:
+	var X0 := Earth.X_(p.lon); var Y0 := Earth.Y_(p.lat); var k := ROUND * cos(p.lat * DEG); var lx := func(X: float) -> float: return (X - X0) * k
+	var lz := func(Y: float) -> float: return (Y - Y0) * k
+	var port := {"p": p, "X0": X0, "Y0": Y0, "k": k, "dead": false, "group": Node3D.new(), "ox": 0.0, "oz": 0.0, "sc": 1.0, "rw": []}; var rw: Array = []
+	for r in p.rw:
+		rw.append({"ids": [str(r[0]), str(r[1])], "a": Vector2(lx.call(Earth.X_(r[3])), lz.call(Earth.Y_(r[2]))), "b": Vector2(lx.call(Earth.X_(r[5])), lz.call(Earth.Y_(r[4]))), "wid": float(r[6]) if float(r[6]) > 0 else (45.0 if p.size > 0 else 23.0), "soft": int(r[7]) == 2, "hard": int(r[7]) == 1, "lit": int(r[8]) != 0 or p.size == 2})
+	if rw.is_empty(): return null
+	var x0 := 1e9; var x1 := -1e9; var z0 := 1e9; var z1 := -1e9
+	for r in rw:
+		for e in [r.a, r.b]: x0 = minf(x0, e.x); x1 = maxf(x1, e.x); z0 = minf(z0, e.y); z1 = maxf(z1, e.y)
+	x0 -= 900; x1 += 900; z0 -= 900; z1 += 900
+	var Z := 16384.0; var ti0 := floori((X0 + x0 / k) * Z); var ti1 := floori((X0 + x1 / k) * Z); var tj0 := floori((Y0 + z0 / k) * Z); var tj1 := floori((Y0 + z1 / k) * Z); var waits: Array = []
+	for j in range(floori(tj0 / 4.0), floori(tj1 / 4.0) + 1):
+		for i in range(floori(ti0 / 4.0), floori(ti1 / 4.0) + 1):
+			var t = E.dem_tile(12, i, j, 300)
+			if t != null: waits.append(t)
+	var got := 0
+	for t in waits:
+		if not t.done: await (t.wait as Earth.Job).done
+		if not t.bad: got += 1
+	if port.dead or (got == 0 and not waits.is_empty()): return null      # no heights at all: the internet is away
+	for r in rw:
+		var d: Vector2 = r.b - r.a; var L := maxf(d.length(), 1.0); r["len"] = L; r["dx"] = d.x / L; r["dz"] = d.y / L; r["x"] = (r.a.x + r.b.x) / 2; r["z"] = (r.a.y + r.b.y) / 2; r["hdg"] = fposmod(atan2(r.dx, -r.dz) / DEG + 360, 360); r["big"] = L > 2000
+	rw.sort_custom(func(a, b) -> bool:
+		if a.soft != b.soft: return not a.soft
+		return a.len * (1.0 if a.wid > 25 else 0.7) > b.len * (1.0 if b.wid > 25 else 0.7))
+	var main: Dictionary = rw[0]
+	# ---- level the ground: the free height map has every hangar and tree in it, so smooth it out under the airport ----
+	var C := 40.0; var gw := ceili((x1 - x0) / C) + 1; var gh := ceili((z1 - z0) / C) + 1; var raw := PackedFloat32Array(); raw.resize(gw * gh)
+	for j in gh:
+		for i in gw: raw[j * gw + i] = maxf(0, E.raw_at(X0 + (x0 + i * C) / k, Y0 + (z0 + j * C) / k))
+	var lev: Array = await E._work(func() -> Array:
+		var H := PackedFloat32Array(); H.resize(gw * gh); var w: Array = []; w.resize(25)
+		for j in gh:
+			for i in gw:
+				var q := 0
+				for b in range(-2, 3):
+					for a in range(-2, 3): w[q] = raw[clampi(j + b, 0, gh - 1) * gw + clampi(i + a, 0, gw - 1)]; q += 1
+				w.sort(); H[j * gw + i] = w[9]
+		H = _blur(H, gw, gh, 4, 2); var K := PackedFloat32Array(); K.resize(gw * gh)
+		var stamp := func(x: float, z: float, r: float) -> void:
+			var ci := (x - x0) / C; var cj := (z - z0) / C; var R := ceili(r / C)
+			for j in range(maxi(0, floori(cj) - R), mini(gh - 1, ceili(cj) + R) + 1):
+				for i in range(maxi(0, floori(ci) - R), mini(gw - 1, ceili(ci) + R) + 1):
+					if Vector2(i - ci, j - cj).length() * C < r: K[j * gw + i] = 1.0
+		for r in rw:
+			var al: float = -r.len / 2 - 90
+			while al <= r.len / 2 + 90: stamp.call(r.x + r.dx * al, r.z + r.dz * al, 190.0); al += 40
+		return [H, _blur(K, gw, gh, 1, 2)])
+	if port.dead: return null
+	var g := {"x0": x0, "z0": z0, "x1": x1, "z1": z1, "gw": gw, "gh": gh, "H": lev[0], "K": lev[1]}; port["g"] = g
+	# each runway gets one even line of heights along its middle, and is flat from side to side
+	for r in rw:
+		var n := maxi(2, ceili(r.len / 60.0)); var v := PackedFloat32Array()
+		for i in range(-2, n + 3):
+			var al: float = (float(i) / n - 0.5) * r.len; v.append(_grid(g.H, g, r.x + r.dx * al, r.z + r.dz * al))
+		for t in 6:
+			for i in range(1, v.size() - 1): v[i] = (v[i - 1] + v[i] * 2 + v[i + 1]) / 4
+		r["line"] = v; r["n"] = n
+	port.rw = rw; port["box"] = [x0, z0, x1, z1]; port["reach"] = 400.0
+	# How rough is it here? A big airport keeps its runways smooth, a small or narrow strip is patched and wavy
+	for r in rw:
+		var h := 0
+		for c in (str(p.icao) if str(p.icao) != "" else str(p.name)) + str(r.ids[0]): h = (h * 31 + c.unicode_at(0)) % 9973
+		var age := 0.7 + 0.75 * h / 9973.0; var base := maxf(maxf(0.15 if p.size == 2 else (0.3 if p.size == 1 else 0.7), 0.55 if r.len < 1500 else 0.0), 0.8 if r.wid < 25 else 0.0)
+		r["deck"] = {"k": 1.0, "joint": 0.0} if r.soft else {"k": base * age * (1.15 if r.hard else 1.0), "joint": minf(1, 0.25 + base * age) if r.hard else 0.0}
+	# ---- draw it ----
+	var pin := PackedFloat32Array(); var ri := 0
+	for r in rw:
+		if r.soft: continue
+		var n := ceili(r.len / 30.0); var Wd := 4; var pos := PackedVector3Array(); var uv := PackedVector2Array(); var nrm := PackedVector3Array(); var idx := PackedInt32Array()
+		for j in n + 1:
+			for i in Wd + 1:
+				var al: float = (float(j) / n - 0.5) * r.len; var ac: float = (float(i) / Wd - 0.5) * r.wid; var v := Vector3(r.x + r.dx * al - r.dz * ac, _high(r, al) + 0.05, r.z + r.dz * al + r.dx * ac)
+				pos.append(v); uv.append(Vector2(float(i) / Wd, 1.0 - float(j) / n)); nrm.append(Vector3.UP); pin.append_array(PackedFloat32Array([v.x, v.z, v.y]))
+		for j in n:
+			for i in Wd:
+				var a := j * (Wd + 1) + i; var b := a + 1; var c := a + Wd + 1; var d := c + 1; idx.append_array(PackedInt32Array([a, c, b, b, c, d]))
+				for t in [[a, b, c], [b, d, c]]:
+					var q: Vector3 = (pos[t[0]] + pos[t[1]] + pos[t[2]]) / 3.0; pin.append_array(PackedFloat32Array([q.x, q.z, q.y]))
+		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = pos; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_NORMAL] = nrm; arr[Mesh.ARRAY_INDEX] = idx
+		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); var mi := MeshInstance3D.new(); mi.mesh = am; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		r["sign"] = {"len": r.len, "wid": r.wid, "hdg": r.hdg, "ids": _signs(r)}; var skin: ShaderMaterial = m.world.tar(Vector3(0.088, 0.089, 0.093), false, null); skin.set_shader_parameter("curve", Earth.CURVE); skin.render_priority = ri; r["skin"] = skin; r["fine"] = null
+		mi.material_override = skin; mi.sorting_offset = 0.01 * ri; (port.group as Node3D).add_child(mi); ri += 1
+	port["pins"] = pin; port["main"] = main; port["elev"] = _high(main, 0)
+	var cd: String = p.iata if str(p.iata) != "" else p.icao
+	port["entry"] = {"real": port, "code": cd, "name": name_of(p) + ((" (" + cd + ")") if cd != "" else ""), "wid": main.wid, "x": 0.0, "z": 0.0, "hdg": main.hdg, "len": main.len, "dx": main.dx, "dz": main.dz, "elev": port.elev, "plain": 0.0}
+	return port
+
+## the paint on a runway (runwayPicture in scenery.js): red is paint, green is black tyre marks
+class Paint extends Control:
+	var a: Dictionary; var light := true; var font: Font; var tw := 256; var th := 4096; var part := 0
+	func _draw() -> void:
+		var Wd: float = a.wid; var L: float = a.len; var big: bool = L > 2000; var S := Transform2D(0, Vector2(tw / Wd, th / L), 0, Vector2.ZERO); draw_set_transform_matrix(S)
+		if part == 0:      # black tyre marks where planes touch down
+			var r := Rng.new(3)
+			for e in 2:
+				for i in (420 if big else 160):
+					var t: float = (300 if big else 90) + absf(r.next() + r.next() - 1) * (620 if big else 240) * (1.0 if r.next() < 0.5 else 0.4)
+					var s: float = (-1 if r.next() < 0.5 else 1) * (Wd * 0.09 + r.next() * Wd * 0.06) + (r.next() - 0.5) * Wd * 0.08; var l: float = 18 + r.next() * 80
+					var col := Color(0, (120 + int(r.next() * 135)) / 255.0, 0, 0.05 + r.next() * 0.16); draw_rect(Rect2(Wd / 2 + s, (L - t - l) if e == 1 else t, 0.35 + r.next() * 0.5, l), col)
+			return
+		var red := Color(1, 0, 0); var lw := 0.9 if big else 0.45
+		draw_rect(Rect2(1.2, 0, lw, L), red); draw_rect(Rect2(Wd - 1.2 - lw, 0, lw, L), red)
+		var y := 150.0 if big else 90.0
+		while y < L - (150 if big else 90): draw_rect(Rect2(Wd / 2 - lw * 0.5, y, lw, 30), red); y += 50
+		for e in 2:
+			var Tm := S * (Transform2D(PI, Vector2(Wd, L)) if e == 1 else Transform2D.IDENTITY); draw_set_transform_matrix(Tm); var label: String = a.ids[e]
+			var n := 8 if big else 6; var bw := (Wd - 5) / (n * 2 + 1)
+			for i in n: draw_rect(Rect2(2.5 + (i + (0.5 if i >= n / 2 else 0.0) + 0.25) * bw * 2, L - (36 if big else 24), bw, 30 if big else 18), red)
+			var lt := label.right(1) if label.right(1) in ["L", "R", "C"] else ""; var dg := ""
+			for c in label:
+				if c >= "0" and c <= "9": dg += c
+			var px := 14.0 if big else 8.0; var K := 16.0; var Tt := Tm * Transform2D(0, Vector2(1.0 / K, 1.9 / K), 0, Vector2(Wd / 2, L - (48 if big else 30))); draw_set_transform_matrix(Tt); var fs := int(px * K)
+			if lt != "": draw_string(font, Vector2(-font.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x / 2, 0), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, red)
+			draw_string(font, Vector2(-font.get_string_size(dg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x / 2, ((-12.6 if big else -7.4) * K) if lt != "" else 0.0), dg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, red)
+			draw_set_transform_matrix(Tm)
+			if big:
+				for s in [-1, 1]:
+					draw_rect(Rect2(Wd / 2 + s * 13.5 - 4.5, L - 460, 9, 60), red)
+					for q in [[150, 3], [300, 2], [600, 2], [750, 1]]:
+						for i in q[1]: draw_rect(Rect2(Wd / 2 + s * (10 + i * 3) - 0.9, L - q[0] - 22.5, 1.8, 22.5), red)
+			else:
+				for s in [-1, 1]: draw_rect(Rect2(Wd / 2 + s * 5 - 1.5, L - 210, 3, 30), red)
+## paints one runway picture off the screen and hands it over as a picture for the graphics chip
+func _runway_picture(sign: Dictionary, light: bool) -> Texture2D:
+	var big: bool = sign.len > 2000; var tw := 512 if (big and not light) else 256; var th := 8192 if (big and not light) else 4096
+	var vp := SubViewport.new(); vp.size = Vector2i(tw, th); vp.render_target_update_mode = SubViewport.UPDATE_ONCE; vp.transparent_bg = false; vp.disable_3d = true
+	var bg := ColorRect.new(); bg.color = Color.BLACK; bg.size = Vector2(tw, th); vp.add_child(bg)
+	for part in 2:
+		var c := Paint.new(); c.a = sign; c.light = light; c.font = paint_font; c.tw = tw; c.th = th; c.part = part; c.size = Vector2(tw, th)
+		if part == 0: var cm := CanvasItemMaterial.new(); cm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD; c.material = cm
+		vp.add_child(c)
+	add_child(vp); await RenderingServer.frame_post_draw; await RenderingServer.frame_post_draw
+	var im := vp.get_texture().get_image(); vp.queue_free()
+	if im == null or im.is_empty(): return null
+	im.convert(Image.FORMAT_RGB8); im.generate_mipmaps(); return ImageTexture.create_from_image(im)
+## the sharp paint on a runway takes a lot of memory, so only the two main runways close by get it
+func _crisp() -> void:
+	if _painting: return
+	for b in built.values():
+		var d := Vector2(b.ox - m.s.p[0], b.oz - m.s.p[2]).length(); var n := 0
+		for r in b.rw:
+			if not r.has("skin"): continue
+			n += 1
+			var want = (true if d < 7000 else (false if d > 14000 else (r.fine == true))) if n <= 2 else false
+			if r.fine != null and want == r.fine: continue
+			_painting = true; _paint(b, r, want); return
+var _painting := false
+func _paint(b: Dictionary, r: Dictionary, fine: bool) -> void:
+	var t := await _runway_picture(r.sign, not fine); _painting = false
+	if b.dead or t == null: r.fine = fine; return
+	r.fine = fine; (r.skin as ShaderMaterial).set_shader_parameter("u_map", t); (r.skin as ShaderMaterial).set_shader_parameter("has_map", true)
+
+func _seat(port: Dictionary) -> void:      # put an airport where it belongs on the flat map
+	port.ox = E.to_x(port.X0); port.oz = E.to_z(port.Y0); port.sc = E.A.k / port.k; var g: Node3D = port.group; var e: Dictionary = port.entry; g.position = Vector3(port.ox, 0, port.oz); g.scale = Vector3(port.sc, 1, port.sc)
+	e.x = port.ox + port.main.x * port.sc; e.z = port.oz + port.main.z * port.sc; e.len = port.main.len * port.sc; e.wid = port.main.wid * port.sc
+func _add(port: Dictionary) -> void:
+	built[port.p.i] = port; _seat(port); add_child(port.group); var b: Array = port.box
+	E.reshape(func(n) -> bool:
+		var x := E.to_x(n.X); var z := E.to_z(n.Y); var s: float = n.w * E.A.k; return x < port.ox + b[2] and x + s > port.ox + b[0] and z < port.oz + b[3] and z + s > port.oz + b[1])
+	_sort()
+func _remove(port: Dictionary) -> void:
+	port.dead = true; built.erase(port.p.i); (port.group as Node3D).queue_free()
+func _sort() -> void:
+	var L: Array = []
+	for b in built.values(): L.append(b.entry)
+	var p := Vector2(m.s.p[0], m.s.p[2]); L.sort_custom(func(a, b) -> bool: return Vector2(a.x, a.z).distance_to(p) < Vector2(b.x, b.z).distance_to(p))
+	if here != null and built.has(here.i) and m.s.wheels_down > 0:
+		var e: Dictionary = built[here.i].entry; L.erase(e); L.push_front(e)
+	if not L.is_empty() and m.s.wheels_down == 0: here = L[0].real.p
+	var same := L.size() == World.AIRPORTS.size()
+	if same:
+		for i in L.size():
+			if not is_same(L[i], World.AIRPORTS[i]): same = false
+	if not L.is_empty() and not same: World.AIRPORTS.clear(); World.AIRPORTS.append_array(L); m.on_ports()
+## these two run beside the game, on a copy of the list of airports
+func _shape_for(ports: Array) -> Callable:
+	return func(x: float, z: float, h: float) -> float:
+		for b in ports: h = port_shape(b, (x - b.ox) / b.sc, (z - b.oz) / b.sc, h)
+		return h
+func _pins(x0: float, z0: float, x1: float, z1: float, tell: Callable) -> void:
+	for b in built.values():
+		var q: Array = b.box; var c: float = b.sc; var X: float = b.ox; var Zz: float = b.oz
+		if x0 > X + q[2] * c or x1 < X + q[0] * c or z0 > Zz + q[3] * c or z1 < Zz + q[1] * c: continue
+		var P: PackedFloat32Array = b.pins; var u0 := (x0 - X) / c; var u1 := (x1 - X) / c; var v0 := (z0 - Zz) / c; var v1 := (z1 - Zz) / c
+		for i in range(0, P.size(), 3):
+			if P[i] >= u0 and P[i] <= u1 and P[i + 1] >= v0 and P[i + 1] <= v1: tell.call(X + P[i] * c, Zz + P[i + 1] * c, P[i + 2])
+func paved(x: float, z: float) -> bool:
+	for b in built.values():
+		if port_strip(b, (x - b.ox) / b.sc, (z - b.oz) / b.sc) > 0: return true
+	return false
+func lift(x: float, z: float) -> float:
+	for b in built.values():
+		var d := port_strip(b, (x - b.ox) / b.sc, (z - b.oz) / b.sc)
+		if d > -1.4: return 0.05 * clampf(1 + d / 1.4, 0, 1)
+	return 0.0
+func deck(x: float, z: float):
+	for b in built.values():
+		var u: float = (x - b.ox) / b.sc; var v: float = (z - b.oz) / b.sc
+		for r in b.rw:
+			var px: float = u - r.x; var pz: float = v - r.z
+			if absf(px * r.dx + pz * r.dz) < r.len / 2 + 20 and absf(pz * r.dx - px * r.dz) < r.wid / 2 + 3: return r.deck
+	return null
+func _ground(x: float, z: float) -> float:
+	var h := maxf(0.0, E.raw_at(E.m_x(x), E.m_y(z)))
+	for b in built.values(): h = port_shape(b, (x - b.ox) / b.sc, (z - b.oz) / b.sc, h)
+	return h
+func _reshape_all() -> void: E.shape = _shape_for(built.values())
+
+# ---------------------------------------------------------------- going there and coming back
+func _away(v: bool) -> void:
+	if v and not on:
+		home.ports = World.AIRPORTS.duplicate(); home.paved = World.PAVED.duplicate(); m.world.show_island(false); m.forest.visible = false; m.ways.visible = false; World.PAVED.clear()
+		World.swap_ground = _ground; World.swap_paved = paved; World.swap_lift = lift; World.swap_water = func(x: float, z: float) -> bool: return not paved(x, z) and E.is_water(x, z)
+		E.pins = _pins; _reshape_all(); m.cam.far = 450000.0; on = true; E.turn(true)
+	if not v and on:
+		on = false; here = null; E.turn(false); m.world.show_island(true); m.forest.visible = true; m.ways.visible = true
+		for b in built.values().duplicate(): _remove(b)
+		World.swap_ground = Callable(); World.swap_paved = Callable(); World.swap_lift = Callable(); World.swap_water = Callable(); m.cam.far = 120000.0
+		World.AIRPORTS.clear(); World.AIRPORTS.append_array(home.ports); World.PAVED.clear(); World.PAVED.append_array(home.paved); m.on_ports()
+func go_home() -> void: _away(false)
+var at: Array:
+	get: return [E.A.lat, E.A.lon] if on else [0.0, 0.0]
+## where the plane is on the Earth: [lat, lon], or null over the island
+func spot():
+	return [Earth.lat_of(E.m_y(m.s.p[2])), Earth.lon_of(E.m_x(m.s.p[0]))] if on else null
+## fetch everything for one airport and settle there. tell(0..1) reports how far along it is. gives the port, or null
+func go(p: Dictionary, tell := Callable()) -> Variant:
+	if busy: return null
+	busy = true
+	if tell.is_valid(): tell.call(0.05)
+	for b in built.values().duplicate(): _remove(b)
+	_away(true); here = p; E.leave(); E.anchor(p.lat, p.lon); _reshape_all(); E.prime(0, 0, 13)
+	var port = await _build(p)
+	if port == null: busy = false; return null
+	if tell.is_valid(): tell.call(0.4)
+	_add(port); _reshape_all(); World.AIRPORTS.clear(); World.AIRPORTS.append(port.entry); m.on_ports(); busy = false; return port
+## wait until the ground in view is sharp enough to look at
+func settle(tell := Callable(), most := 25000.0) -> void:
+	var t0 := Time.get_ticks_msec(); var calm := 0; var top := 1.0
+	while Time.get_ticks_msec() - t0 < (most if E.shown > 0 else most * 2.4):
+		E.prime(m.s.p[0], m.s.p[2]); E.update(m.cam); var left := float(E.missing + E.fresh.size()); top = maxf(top, left)
+		if E.shown > 0 and ((left < 3) if E.best >= 13 else (left == 0 and E.waiting == 0)):
+			calm += 1
+			if calm > 3: break
+		else: calm = 0
+		if tell.is_valid(): tell.call(0.4 + 0.6 * clampf(1 - left / top, 0, 1))
+		await get_tree().create_timer(0.05).timeout
+## a friend's place on my flat map. at: the middle of their map [lat, lon]; x, z: where they are on it
+func to_here(o: Array, x: float, z: float) -> Vector2:
+	var la: float = o[0]; var k0 := ROUND * cos(la * DEG); return Vector2(E.to_x(Earth.X_(o[1]) + x / k0), E.to_z(Earth.Y_(la) + z / k0))
+func draw() -> void:
+	if on: E.update(m.cam)
+func step(dt: float) -> void:
+	if not on: return
+	var was := clock; clock += dt; var p = m.s.p
+	if floori(clock / 2) != floori(was / 2) and not busy:
+		# a long way from the middle of the flat map: bring the middle along
+		if Vector2(p[0], p[2]).length() > 45000 and m.s.wheels_down == 0:
+			var la0 := Earth.lat_of(E.m_y(p[2])); var lo0 := Earth.lon_of(E.m_x(p[0])); var move := E.anchor(la0, lo0)
+			for b in built.values(): _seat(b)
+			m.on_move(move)
+		var la := Earth.lat_of(E.m_y(p[2])); var lo := Earth.lon_of(E.m_x(p[0])); var nr: Array = near(la, lo, 32000).filter(func(e) -> bool: return e[1].size > 0 or e[0] < 14000).slice(0, 5)
+		for b in built.values().duplicate():
+			if Earth.metres(la, lo, b.p.lat, b.p.lon) > 60000: _remove(b); _reshape_all()
+		_crisp()
+		for e in nr:
+			if not built.has(e[1].i) and not e[1].fail and built.size() < 7: _more(e[1]); break
+		_sort()
+func _more(q: Dictionary) -> void:
+	busy = true; var b = await _build(q); busy = false
+	if b != null and on: _add(b); _reshape_all()
+	elif b == null: q.fail = true

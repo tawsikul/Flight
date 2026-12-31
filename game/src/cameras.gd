@@ -126,7 +126,7 @@ func _standing(dt: float, cam: Camera3D, s, P: Dictionary, p: Vector3, yaw: floa
 		var L := maxf(40.0, sp * secs); var f := Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]) * Vector3(0, 0, -1); var hd := (v / sp) if sp > 5 else Vector3(f.x, 0, f.z)
 		spot = Vector3(p.x + hd.x * L - hd.z * side, 0, p.z + hd.z * L + hd.x * side); var g := _ground(spot.x, spot.z); spot.y = (g + 2) if h == null else maxf(g + 3, p.y + hd.y * L + h); spot_set = true; spot_t = 0.0
 	if cur == "tower":
-		var T: Dictionary = TOWERS[ai]; var xz := _at(a, T.across, T.along); spot = Vector3(xz.x, a.elev + T.h, xz.y)
+		var T: Dictionary = TOWERS[ai] if (ai < TOWERS.size() and not a.has("real")) else TOWERS[1]; var xz := _at(a, T.across, T.along); spot = Vector3(xz.x, a.elev + T.h, xz.y)
 	elif cur == "spotter" and far < 6500:
 		var along: float = (p.x - a.x) * a.dx + (p.z - a.z) * a.dz; var same: bool = spot_set is int and spot_set == ai + 1; var end = null if (absf(along) < a.len * 0.12 and same) else (signf(along) if along != 0 else 1.0)
 		if end != null or not same:

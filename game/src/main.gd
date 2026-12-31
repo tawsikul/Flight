@@ -17,6 +17,8 @@ const Radio = preload("res://src/radio.gd")
 const Atc = preload("res://src/atc.gd")
 const Cameras = preload("res://src/cameras.gd")
 const Crew = preload("res://src/crew.gd")
+const Globe = preload("res://src/globe.gd")
+const Atlas = preload("res://ui/atlas.gd")
 const Spray = preload("res://src/spray.gd")
 const Weather = preload("res://src/weather.gd")
 ## The game: one plane over the island. Flight model at 120 steps a second, the picture as fast as the device draws.
@@ -43,6 +45,7 @@ var snd := {}
 var fps_t := 0.0; var fps_worst := 0.0
 var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var guide := Guide.new(); var radio: Radio; var atc := Atc.new(); var trip_to := -1; var want_rw := ""; var up_t := 0.0; var went_up := false; var after := false; var flown0 := false; var flap_t := 0.0; var g_flap_was := 0; var oops := {}; var still_t := 0.0; var rolled := false; var down1 := 0.0; var off_line := 0.0; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
+var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
 var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
@@ -57,6 +60,7 @@ func _ready() -> void:
 	world = IslandScene.new(); add_child(world)
 	forest = Forest.new(); add_child(forest)
 	ways = Ways.new(); add_child(ways)
+	globe = Globe.new(); add_child(globe); globe.setup(self)
 	radio = Radio.new(); add_child(radio); radio.show.connect(func(t: String, secs: float) -> void: say(t, secs)); atc.radio = radio; atc.m = self
 	clouds = Clouds.new(); add_child(clouds); _light_clouds()
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.6; cam.far = 120000; add_child(cam); cam.make_current()
@@ -68,13 +72,14 @@ func _ready() -> void:
 		if a.begins_with("plane="): id = a.substr(6)
 		if a.begins_with("shot="): shot_at = int(a.substr(5))
 		if a.begins_with("out="): out_at = int(a.substr(4))
+		if a.begins_with("earth="): earth_at = a.substr(6)      # for tests: straight to a real airport, e.g. earth=VGHS,air
 		if a.begins_with("view="): cams.pick("captain" if a.substr(5) == "pilot" else a.substr(5))
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
 	spray = Spray.new(); add_child(spray)
 	facts = JSON.parse_string(FileAccess.get_file_as_string("res://data/facts.json"))
-	net = Net.new(); net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
+	net = Net.new(); net.globe = globe; net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
 	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
 	pilot = cfg.get_value("game", "name", ""); var sky: String = Net.tidy(cfg.get_value("game", "sky", ""))
 	for a in OS.get_cmdline_user_args():
@@ -113,7 +118,30 @@ func set_plane(id: String, in_air = false) -> void:
 
 ## Where a flight begins (start() in game.js): "stand" = parked, engines off; false = on the runway; true = short final;
 ## "far" = further out, on the autopilot; "high" = at cruising height and speed
+## the list of airports changed (over the real Earth it follows you)
+func on_ports() -> void:
+	nav.forget()
+	if H: H.txt("tMap", (str(World.AIRPORTS[0].get("code", "")) if World.AIRPORTS[0].get("code", "") != "" else "the world") if (globe.on and not World.AIRPORTS.is_empty()) else "the island")
+## the middle of the flat map moved: everything that remembers a place moves with it
+func on_move(move: Callable) -> void:
+	var q: Vector2 = move.call(s.p[0], s.p[2]); s.p[0] = q.x; s.p[2] = q.y; nav.forget(); net.tracks.clear(); cam_fresh = true
+	if crew.on: var w: Vector2 = move.call(crew.x, crew.z); crew.x = w.x; crew.z = w.y
+## go to a real airport (or back to the island with null) and start there
+func visit(p, air) -> void:
+	if going: return
+	going = true; H.trip_show(("To " + Globe.town(p)) if p != null else "To the island"); await get_tree().process_frame; await get_tree().process_frame
+	if p == null:
+		globe.go_home(); home_i = isle_i; _save("place", ""); start(air)
+	else:
+		if not globe.on: isle_i = home_i
+		var port = await globe.go(p, H.trip_step)
+		if port == null:
+			globe.go_home(); home_i = isle_i; _save("place", ""); start(false); going = false; H.trip_hide(); say("Could not load the map. Check the internet", 5); return
+		home_i = 0; trip_to = -1; _save("place", p.icao); start(air); _camera(0.0); await globe.settle(H.trip_step)
+	going = false; H.trip_hide()
+
 func start(where = false) -> void:
+	if globe.on and where is String and where == "stand": where = false      # real airports have no stands in this game yet
 	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false)
 	for e in L:
 		if e.name == want_rw: E = e      # the runway end you chose on the home screen
@@ -219,8 +247,15 @@ func _process(dt: float) -> void:
 	if "wetshow" in OS.get_cmdline_user_args(): s.wet = 1; s.wet_v = 70.0; s.wet_at = PackedFloat64Array([s.p[0] - 9, s.p[1] - 1.0, s.p[2] - 6]); s.v[2] = -0.001      # for a test picture
 	spray.feed(s.wet > 0 and s.crashed == "", Vector3(s.wet_at[0], s.wet_at[1], s.wet_at[2]), s.wet_v, Vector3(s.v[0], 0, s.v[2]).normalized()); wet_say -= dt
 	if s.wet > 0 and wet_say <= 0 and screen == "fly": wet_say = 5.0; say("%s wing is cutting through the water" % ("Left" if s.wet == 1 else "Right"), 3)
-	_place(dt); _camera(dt); forest.update(cam.global_position); clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
+	globe.step(dt if screen != "sheet" or not paused else 0.0); _place(dt); _camera(dt); globe.draw()
+	if globe.on: globe.E.set_weather(weather.wet_now, weather.snow_now)
+	else: forest.update(cam.global_position)
+	H.mini_hide = globe.on; H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
+		if shot_n == 2 and "atlas" in OS.get_cmdline_user_args(): atlas.show_map(); atlas.choose(Globe.code("VGHS"), true)      # for a test picture of the world map
+		if earth_at != "":
+			if shot_n == 0 and not going: var eq := earth_at.split(","); visit(Globe.code(eq[0]), true if (eq.size() > 1 and eq[1] == "air") else false)
+			if going and shot_n > 0: return
 		shot_n += 1
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
 		if shot_n == shot_at:
@@ -237,7 +272,7 @@ func _apart(d: Dictionary) -> void:
 	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
-	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report()}
+	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "at": globe.at}
 
 func _place(dt: float) -> void:
 	var k := owed      # the flight model is a little behind the picture: carry it forward so the picture is smooth
@@ -309,6 +344,11 @@ func _scale() -> void:
 func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
+	atlas = Atlas.new(); H.add_child(atlas); atlas.setup(H, globe); H.move_child(atlas, H.veil.get_index()); atlas.on_earth = func() -> bool: return globe.on
+	atlas.where = func():
+		var e = globe.spot(); return [e[0], e[1], Phys.attitude(s).x] if e != null else null
+	atlas.go.connect(func(p, how) -> void: want_rw = ""; await visit(p, how); if screen == "home": _home())
+	atlas.fly.connect(func(_p) -> void: say("The autopilot cannot fly to another real airport yet", 4))
 	H.big.push.connect(func(way: Array) -> void: _push_back(way)); H.big.guess = _push_guess; H.big.quick.connect(func() -> void: _push_back()); H.big.say.connect(func(t: String) -> void: say(t))
 	H.big.small.connect(func(on: bool) -> void: H.mini_on = on; _save("mini", on))
 	H.mini_box.gui_input.connect(func(e: InputEvent) -> void:
@@ -339,7 +379,7 @@ func _show(m: String) -> void:
 
 func _home() -> void:
 	var fl: Array = facts.facts.get(P.id, []); H.txt("hFact", fl[0][0] if fl.size() else ""); H.b.hFact.visible = fl.size() > 0; H.b.hFact.reset_size()
-	H.cell("Plane", P.short); H.cell("From", World.AIRPORTS[home_i].name, "The island"); H.cell("To", World.AIRPORTS[trip_to].name if trip_to >= 0 else "Anywhere", _gap(home_i, trip_to) if trip_to >= 0 else "Just fly around")
+	H.cell("Plane", P.short); H.cell("From", World.AIRPORTS[home_i].name, "The real Earth" if globe.on else "The island"); H.cell("To", World.AIRPORTS[trip_to].name if trip_to >= 0 else "Anywhere", _gap(home_i, trip_to) if trip_to >= 0 else "Just fly around")
 	for q in STARTS:
 		if q[0] == start_at: H.cell("Start", q[1], "Runway " + want_rw if want_rw != "" else "")
 	H.cell("Time", IslandScene.TIMES[world.time_id].name); H.cell("Wx", weather.W.name)
@@ -433,7 +473,10 @@ func _tap(id: String) -> void:
 		"bPush":
 			if tug != null: _push_back()
 			else: H.big.show_map("push", _me_now(), _pals_now(), H.mini_on)
-		"bMap": H.shut_menu(); H.big.show_map("map", _me_now(), _pals_now(), H.mini_on)
+		"bMap":
+			H.shut_menu()
+			if globe.on: atlas.show_map()
+			else: H.big.show_map("map", _me_now(), _pals_now(), H.mini_on)
 		"bAP": H.ap_box.visible = not H.ap_box.visible; H.ap_draw(sys.ap, nav)
 		"bAir": start(true); _show("fly")
 		"overB": start(began)
@@ -454,7 +497,9 @@ func _tap(id: String) -> void:
 		"hPlane": H.list("Plane", _plane_items(func() -> void: _home(); _tap("hPlane")))
 		"hFrom":
 			var L: Array = ["The island, works offline"]
-			for i in World.AIRPORTS.size(): L.append([World.AIRPORTS[i].name, "Short runway in the hills" if i else "Long runway by the sea", i == home_i, func() -> void: home_i = i; _save("from", i); want_rw = ""; _save("rw", ""); start("stand"); _home()])
+			L.append(["Choose on the map", "Any airport in the world", false, func() -> void: H.shut_pick(); atlas.ask("Fly from here", func(p) -> void: await visit(p, "stand"); _home())])
+			if globe.on: L.append(["The island", "The first world, works offline", false, func() -> void: await visit(null, "stand"); _home()])
+			for i in (0 if globe.on else World.AIRPORTS.size()): L.append([World.AIRPORTS[i].name, "Short runway in the hills" if i else "Long runway by the sea", i == home_i, func() -> void: home_i = i; _save("from", i); want_rw = ""; _save("rw", ""); start("stand"); _home()])
 			H.list("From", L)
 		"hTo":
 			var L: Array = [["Anywhere", "Just fly around", trip_to < 0, func() -> void: trip_to = -1; _save("to", -1); _home()]]

@@ -141,6 +141,11 @@ func _strip(a: Dictionary, al0: float, ac0: float, l: float, w: float, mat: Mate
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
 
+## the island and everything on it: away while you fly over the real Earth
+func show_island(v: bool) -> void:
+	for c in get_children():
+		if not (c is WorldEnvironment or c is DirectionalLight3D): (c as Node3D).visible = v
+func tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial: return _tar(tint, slabs, map)
 func _tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tarmac.gdshader"); ground_mats.append(m); m.set_shader_parameter("u_detail", detail); m.set_shader_parameter("tint", tint); m.set_shader_parameter("slabs", slabs)
 	if map: m.set_shader_parameter("u_map", map); m.set_shader_parameter("has_map", true)

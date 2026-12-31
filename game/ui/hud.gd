@@ -13,7 +13,7 @@ signal tap(id: String)
 var F := {}                       # the game's letters: Barlow Semi Condensed in three weights
 var b := {}; var t := {}          # buttons and texts by id
 var colL: VBoxContainer; var colR: VBoxContainer; var bar: PanelContainer; var bar_row: HBoxContainer; var stL: ThumbStick; var stR: ThumbStick; var pw: Panel; var pw_fill: ColorRect
-var veil: ColorRect; var under: HBoxContainer; var feet: HBoxContainer; var topc: VBoxContainer; var say_box: PanelContainer; var say_t := 0.0; var fly_ui: Array = []
+var mini_hide := false; var veil: ColorRect; var trip: ColorRect; var trip_bar: ProgressBar; var under: HBoxContainer; var feet: HBoxContainer; var topc: VBoxContainer; var say_box: PanelContainer; var say_t := 0.0; var fly_ui: Array = []
 var home: Control; var strip: HBoxContainer; var strip_box: PanelContainer; var pick: PanelContainer; var pick_list: VBoxContainer; var pick_open := ""; var cells := {}
 var sheet: Control; var over: Control; var menu: PanelContainer; var menu_for := ""; var pals: PanelContainer; var pals_box: VBoxContainer
 var inset := [8.0, 8.0, 8.0, 0.0]   # left, top, right, bottom: clear of a notch or a round corner
@@ -106,6 +106,15 @@ func build() -> void:
 	fly_ui = [colL, colR, stL, stR, pw, under, feet, bar, tags, mini_box]
 	_build_guide(); _build_ap(); _build_over(); _build_home(); _build_sheet(); _build_menu(); _build_pals()
 	big = BigMap.new(); add_child(big); big.setup(self)
+	# whose pictures and maps the real Earth is made of: always on show while you are over it
+	t["src"] = shade(lab("Sentinel-2 cloudless by EOX, USGS, © OpenStreetMap contributors, VersaTiles, Mapterhorn", 10.5, 500, Color.WHITE, 0.8)); (t.src as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; (t.src as Label).visible = false; (t.src as Label).mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(t.src); pin(t.src, 0, 0, 0, 0, maxf(8, inset[0]), maxf(6, inset[1]), maxf(8, inset[0]) + maxf(128, get_viewport_rect().size.x / 2 - 300), maxf(6, inset[1]) + 40)
+	# on the way to another place: its name and how far along the loading is
+	trip = ColorRect.new(); trip.color = Color("10202e"); trip.visible = false; trip.mouse_filter = Control.MOUSE_FILTER_STOP; add_child(trip); trip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var tb := VBoxContainer.new(); tb.alignment = BoxContainer.ALIGNMENT_CENTER; tb.add_theme_constant_override("separation", 12); trip.add_child(tb); tb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	t["tripT"] = lab("", 22, 600); (t.tripT as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; tb.add_child(t.tripT)
+	trip_bar = ProgressBar.new(); trip_bar.show_percentage = false; trip_bar.max_value = 1.0; trip_bar.custom_minimum_size = Vector2(260, 4); trip_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	trip_bar.add_theme_stylebox_override("background", box(Color(1, 1, 1, 0.22), Color.TRANSPARENT, 0, 2, 0, 0)); trip_bar.add_theme_stylebox_override("fill", box(WARM, Color.TRANSPARENT, 0, 2, 0, 0)); tb.add_child(trip_bar)
+	var ts := lab("Loading the ground and the airport", 14, 500, Color.WHITE, 0.85); ts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; tb.add_child(ts)
 	veil = ColorRect.new(); veil.color = Color.BLACK; veil.modulate.a = 0.0; veil.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(veil); veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_fit); _fit()
 
@@ -117,6 +126,10 @@ func over_ui(p: Vector2) -> bool:
 	for c in [mini_box, ap_box, menu, pals, guide_box]:
 		if c != null and (c as Control).is_visible_in_tree() and (c as Control).get_global_rect().has_point(p): return true
 	return big != null and big.open != ""
+
+func trip_show(text: String) -> void: txt("tripT", text); trip_bar.value = 0.0; trip.visible = true
+func trip_step(v: float) -> void: trip_bar.value = maxf(trip_bar.value, v)
+func trip_hide() -> void: trip.visible = false
 
 func _fit() -> void:
 	var w := size.x; var gap := clampf(w * 0.032, 10, 44); bar_row.add_theme_constant_override("separation", int(gap))
@@ -151,7 +164,7 @@ func tick(dt: float) -> void:
 	if here_t > 0:
 		here_t -= dt; here.visible = here_t > 0 and is_instance_valid(here_at) and here_at.is_visible_in_tree()
 		if here.visible: var g := 3.0 + 2.0 + 2.5 * sin((3.2 - here_t) * TAU); var r := Rect2(here_at.global_position - global_position, here_at.size).grow(g + 4); here.position = r.position; here.size = r.size
-	if cur == "fly": mini_box.visible = mini_on and not ap_box.visible; stL.visible = big.open == ""; stR.visible = big.open == ""      # the panel takes the mini map's attention (as in the browser game)
+	if cur == "fly": mini_box.visible = mini_on and not ap_box.visible and not mini_hide; stL.visible = big.open == ""; stR.visible = big.open == ""      # the panel takes the mini map's attention (as in the browser game)
 	if ap_box.visible:
 		ap_place()
 		if not ap_rep.is_empty():      # a held + or - goes faster and faster

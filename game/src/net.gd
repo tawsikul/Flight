@@ -12,6 +12,7 @@ signal changed
 signal came(id: String, d: Dictionary)
 signal went(id: String)
 
+var globe = null
 var code := ""; var me := ""; var luck := randi() % 1000000000
 var peers := {}; var tracks := {}; var friends := {}
 var online := false; var up := false
@@ -85,7 +86,10 @@ static func read(d) -> Variant:
 func _put(id: String, raw) -> void:
 	var d = read(raw)
 	if d == null: return
-	d["far"] = d.o[0] != 0 or d.o[1] != 0          # they fly over the real Earth; this game has the island only (so far)
+	var real: bool = d.o[0] != 0 or d.o[1] != 0; var mine: bool = globe != null and globe.on; d["far"] = real != mine      # over the real Earth and over the island are two worlds
+	if real and mine:      # their flat map has its middle somewhere else: bring them onto mine
+		var q: Vector2 = globe.to_here(d.o, d.f[0], d.f[2]); d.f[0] = q.x; d.f[2] = q.y
+		if d.w != null: var w2: Vector2 = globe.to_here(d.o, d.w[0], d.w[2]); d.w[0] = w2.x; d.w[2] = w2.y
 	var T: Track = tracks.get(id)
 	if T == null: T = Track.new(ground); tracks[id] = T
 	var isnew := not peers.has(id)
@@ -152,6 +156,7 @@ func pack(g: Dictionary, t: float) -> Dictionary:
 	if g.get("mn", false): d["mn"] = 1
 	if g.get("tx") != null: d["tx"] = g.tx
 	if g.get("walk") != null: d["w"] = g.walk
+	if g.get("at") != null and (g.at[0] != 0 or g.at[1] != 0): d["o"] = [snappedf(g.at[0], 1e-7), snappedf(g.at[1], 1e-7)]
 	if s.rev > 0.02: d["rv"] = 1
 	if s.chute > 0.05: d["pc"] = 1
 	return d

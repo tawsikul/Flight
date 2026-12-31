@@ -9,7 +9,8 @@ uniform vec3 tint = vec3(0.100, 0.102, 0.106);
 uniform float u_wet = 0.0;
 uniform float gain = 3.0;        // flat ground looks up at the whole sky: it gets more of its light than a wall does
 varying vec3 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+uniform float curve = 0.0;        // the round Earth drops away with distance (only over the real Earth)
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; vec2 cd = wp.xz - CAMERA_POSITION_WORLD.xz; VERTEX.y -= dot(cd, cd) * curve; wp.y = VERTEX.y; }
 void fragment() {
 	vec3 rel = wp - CAMERA_POSITION_WORLD; float dist = length(rel);
 	vec3 f = texture(u_detail, wp.xz / 1.9).rgb, m = texture(u_detail, wp.xz / 23.0).rgb, l = texture(u_detail, wp.zx / 170.0).rgb;
