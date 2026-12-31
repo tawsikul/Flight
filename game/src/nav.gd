@@ -30,13 +30,18 @@ static func ends_of(a: Dictionary) -> Array:
 		out.append({"wid": a.wid, "elev": [a.elev, a.elev], "n": 0, "soft": false, "e": e, "name": id_of(e, h), "x": bx if e == 1 else ax, "z": bz if e == 1 else az, "dx": dx * k, "dz": dz * k, "hdg": fposmod(h + e * 180.0, 360.0), "len": L})
 	return out
 ## the best one: long, hard, into the wind and, when you arrive from far away, not behind your back
-func best(L: Array, x: float, z: float, flying: bool):
+## landing: also look at the ground under the way in. (Not in the browser game: there the autopilot can pick the end of Ridge
+## whose way in leads through a hill, and flies into it.)
+func best(L: Array, x: float, z: float, flying: bool, landing := false):
 	var w: Array = m.weather.W.wind; var mean: float = w[0]; var from: float = w[2]; var b = null; var bs := -1e9
 	for q in L:
 		var v: float = minf(q.len, 3200.0) / 900.0 - (4.0 if q.soft else 0.0) - q.n * 0.05 - q.e * 0.02
 		if mean > 1.6: v += mean * cos(deg_to_rad(from - q.hdg)) * 0.55
 		if flying:
 			var t: float = -((x - q.x) * q.dx + (z - q.z) * q.dz); var D := Vector2(x - q.x, z - q.z).length(); v += clampf(t / maxf(D, 1.0), -1, 1) * 1.1
+		if landing:
+			for t in range(1000, 8001, 500):
+				if World.height(q.x - q.dx * t, q.z - q.dz * t) - q.elev[q.e] > t * tan(SLOPE) - 30: v -= 6.0; break
 		if v > bs: bs = v; b = q
 	return b
 func list(d: Dictionary) -> Array: return ends_of(World.AIRPORTS[d.i]) if not d.is_empty() else []
@@ -49,7 +54,7 @@ func end():
 	if L.is_empty(): E = null; return null
 	var has := false
 	for q in L: has = has or q.name == dest.rw
-	if dest.rw == "" or not has: dest.rw = best(L, s.p[0], s.p[2], s.wheels_down == 0).name
+	if dest.rw == "" or not has: dest.rw = best(L, s.p[0], s.p[2], s.wheels_down == 0, true).name
 	for q in L:
 		if q.name == dest.rw: E = q
 	seen = s.t; return E

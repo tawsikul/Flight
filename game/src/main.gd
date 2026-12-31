@@ -38,7 +38,7 @@ var H: Hud; var screen := "home"; var paused := false; var began = false; var hu
 var ui: CanvasLayer
 var snd := {}
 var fps_t := 0.0; var fps_worst := 0.0
-var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var guide := Guide.new(); var up_t := 0.0; var went_up := false; var after := false; var flown0 := false; var flap_t := 0.0; var g_flap_was := 0; var oops := {}; var still_t := 0.0; var rolled := false; var down1 := 0.0; var off_line := 0.0; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
+var weather: Weather; var ap_h = null; var rolling := false; var nav := Nav.new(); var ways: Ways; var bound := {}; var guide := Guide.new(); var trip_to := -1; var want_rw := ""; var up_t := 0.0; var went_up := false; var after := false; var flown0 := false; var flap_t := 0.0; var g_flap_was := 0; var oops := {}; var still_t := 0.0; var rolled := false; var down1 := 0.0; var off_line := 0.0; var flap_was := 0.0; var touch_was := 0.0; var facts := {}; var spray: Spray; var wet_say := 0.0; var cams := Cameras.new(); var sys := Systems.new(); var stand := {}; var pushed := false; var tug = null
 var net: Net; var friends: Friends; var sim_t := 0.0; var pilot := ""; var net_log := 0.0
 var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
@@ -84,7 +84,7 @@ func _ready() -> void:
 	weather.choose(cfg.get_value("game", "wx", "fair"))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("wx="): weather.choose(a.substr(3))
-	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); guide.on = cfg.get_value("game", "steps", "off") == "on"; sys.tank.real = cfg.get_value("game", "fuel", "real") == "real"; _set_gfx(cfg.get_value("game", "gfx", "high"), false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
+	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); trip_to = clampi(int(cfg.get_value("game", "to", -1)), -1, World.AIRPORTS.size() - 1); want_rw = str(cfg.get_value("game", "rw", "")); guide.on = cfg.get_value("game", "steps", "off") == "on"; sys.tank.real = cfg.get_value("game", "fuel", "real") == "real"; _set_gfx(cfg.get_value("game", "gfx", "high"), false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("gfx="): _set_gfx(a.substr(4), false)
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
@@ -108,12 +108,16 @@ func set_plane(id: String, in_air = false) -> void:
 ## Where a flight begins (start() in game.js): "stand" = parked, engines off; false = on the runway; true = short final;
 ## "far" = further out, on the autopilot; "high" = at cruising height and speed
 func start(where = false) -> void:
-	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false); stand = {}; pushed = false; tug = null; rolling = false; ap_h = null
+	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false)
+	for e in L:
+		if e.name == want_rw: E = e      # the runway end you chose on the home screen
+	stand = {}; pushed = false; tug = null; rolling = false; ap_h = null
 	if where is String and where == "stand" and net != null:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
 	began = where; var kind: String = P.kind; var up: bool = where is String or where; var gear_up := 0 if not P.fixedGear else 1
 	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({}); sys.fuel_fresh(P); ways.hide_line(); bound = {}
+	if trip_to >= 0 and (not stand.is_empty() or (where is bool and not where)): nav.go({"i": trip_to})      # the trip you planned: the autopilot knows where to
 	rolled = false; went_up = false; after = false; flown0 = false; up_t = 0.0; flap_t = 0.0; still_t = 0.0; g_flap_was = 0; oops = {}; down1 = 0.0; off_line = 0.0; guide.reset()
 	inp.rev = 0.0; inp.chute = 0; inp.pedal = 0.0; inp.spoilers = 0; inp.trim = 0.0; inp.gear = 1; inp.flaps = 0; inp.brake = 0.0; foot = 0.0
 	if not stand.is_empty():
@@ -311,16 +315,16 @@ func _show(m: String) -> void:
 
 func _home() -> void:
 	var fl: Array = facts.facts.get(P.id, []); H.txt("hFact", fl[0][0] if fl.size() else ""); H.b.hFact.visible = fl.size() > 0; H.b.hFact.reset_size()
-	H.cell("Plane", P.short); H.cell("From", World.AIRPORTS[home_i].name, "The island"); H.cell("To", "Anywhere", "Just fly around")
+	H.cell("Plane", P.short); H.cell("From", World.AIRPORTS[home_i].name, "The island"); H.cell("To", World.AIRPORTS[trip_to].name if trip_to >= 0 else "Anywhere", _gap(home_i, trip_to) if trip_to >= 0 else "Just fly around")
 	for q in STARTS:
-		if q[0] == start_at: H.cell("Start", q[1])
+		if q[0] == start_at: H.cell("Start", q[1], "Runway " + want_rw if want_rw != "" else "")
 	H.cell("Time", IslandScene.TIMES[world.time_id].name); H.cell("Wx", weather.W.name)
 
 func _go_home() -> void:
 	cams.pick("chase"); H.hide_pals(); start("stand"); _show("home")
 
 func _fly() -> void:
-	look = Vector2.ZERO; start({"stand": "stand", "runway": false, "far": "far", "high": "high", "final": true}[start_at]); _show("fly"); say((stand.name + ", " if not stand.is_empty() else "") + World.AIRPORTS[home_i].name)
+	look = Vector2.ZERO; start({"stand": "stand", "runway": false, "far": "far", "high": "high", "final": true}[start_at]); _show("fly"); say((stand.name + ", " if not stand.is_empty() else "") + World.AIRPORTS[home_i].name + (" to " + nav.long_name() if (not nav.dest.is_empty() and trip_to >= 0) else ""))
 
 func _light_clouds() -> void:
 	var k: Array = IslandScene.LOOK[world.time_id]; clouds.set_sun(world.sun.global_transform.basis.z)
@@ -416,13 +420,18 @@ func _tap(id: String) -> void:
 		"hPlane": H.list("Plane", _plane_items(func() -> void: _home(); _tap("hPlane")))
 		"hFrom":
 			var L: Array = ["The island, works offline"]
-			for i in World.AIRPORTS.size(): L.append([World.AIRPORTS[i].name, "Short runway in the hills" if i else "Long runway by the sea", i == home_i, func() -> void: home_i = i; _save("from", i); start(false); _home()])
+			for i in World.AIRPORTS.size(): L.append([World.AIRPORTS[i].name, "Short runway in the hills" if i else "Long runway by the sea", i == home_i, func() -> void: home_i = i; _save("from", i); want_rw = ""; _save("rw", ""); start("stand"); _home()])
 			H.list("From", L)
-		"hTo": H.list("To", [["Anywhere", "Just fly around", true, func() -> void: pass]])
+		"hTo":
+			var L: Array = [["Anywhere", "Just fly around", trip_to < 0, func() -> void: trip_to = -1; _save("to", -1); _home()]]
+			for i in World.AIRPORTS.size(): L.append([World.AIRPORTS[i].name, _gap(home_i, i), trip_to == i, func() -> void: trip_to = i; _save("to", i); _home()])
+			H.list("To", L)
 		"hStart":
 			var L := []
 			for q in STARTS: L.append([q[1], q[2], q[0] == start_at, func() -> void: start_at = q[0]; _save("start", start_at); _home()])
-			L.append("Runway"); L.append(["Best for the wind", "", true, func() -> void: pass]); H.list("Start", L)
+			L.append("Runway"); L.append(["Best for the wind", "", want_rw == "", func() -> void: want_rw = ""; _save("rw", ""); _home()])
+			for e in Nav.ends_of(World.AIRPORTS[home_i]): L.append(["Runway " + e.name, "", want_rw == e.name, func() -> void: want_rw = e.name; _save("rw", want_rw); _home()])
+			H.list("Start", L)
 		"hTime", "bTime":
 			var L := []
 			for tid in IslandScene.TIMES: L.append([IslandScene.TIMES[tid].name, "", tid == world.time_id, func() -> void: _set_time(tid)])
@@ -533,6 +542,9 @@ func _push_line() -> Array:
 			if l > 0.5: L.append(b)
 			i += 1
 		var c: Vector2 = L[L.size() - 1]; var n := ways.along(c.x, c.y, len * 0.9)
+		# where the line bends again soon after the corner (Gate 1), the far look would point the tail back at the terminal: look closer then
+		var n0 := ways.along(c.x, c.y, 14.0)
+		if not n.is_empty() and not n0.is_empty() and absf(wrapf(n.hdg - n0.hdg, -180.0, 180.0)) > 40: n = n0
 		if not n.is_empty():
 			var g := Vector2(sin(deg_to_rad(n.hdg)), -cos(deg_to_rad(n.hdg)))
 			if World.paved(c.x - g.x * len * 0.6, c.y - g.y * len * 0.6): L.append(c - g * len * 1.15)
@@ -557,7 +569,9 @@ func _push_guess() -> Array:
 func _push_back(way: Array = []) -> void:
 	if tug != null: _untug("Tug away. Parking brake on"); return
 	if s.wheels_down == 0 or Vector3(s.v[0], s.v[1], s.v[2]).length() > 1.2: say("Stop first"); return
-	tug = {"L": way if way.size() > 1 else _push_line(), "i": 1, "v": 0.0, "lag": 0.0}; pushed = true; parked = false; inp.brake = 0.0; inp.throttle = 0.0; say("Pushing back")
+	tug = {"L": way if way.size() > 1 else _push_line(), "i": 1, "v": 0.0, "lag": 0.0, "t": 0.0}; var far := 0.0
+	for i in range(1, tug.L.size()): far += (tug.L[i] as Vector2).distance_to(tug.L[i - 1])
+	tug.most = far / 0.45 + 30.0; pushed = true; parked = false; inp.brake = 0.0; inp.throttle = 0.0; say("Pushing back")
 func _towing(dt: float) -> void:
 	var a := deg_to_rad(Phys.attitude(s).x); var f := Vector2(sin(a), -cos(a)); var V: float = s.v[0] * f.x + s.v[2] * f.y; var me := Vector2(s.p[0], s.p[2])
 	if inp.throttle > 0.12 or parked: _untug("Tug away", false); return
@@ -569,7 +583,11 @@ func _towing(dt: float) -> void:
 	tug.i = bi; var left: float = -bt * (L[bi] as Vector2).distance_to(L[bi - 1])
 	for i in range(bi, L.size()): left += (L[i] as Vector2).distance_to(L[i - 1])
 	if left < 2.5 and absf(V) < 0.15 and tug.v < -0.2: tug.lag += dt
-	if left < 0.5 or tug.lag > 4: _untug("Push back done. Parking brake is on"); return
+	tug.t = float(tug.get("t", 0.0)) + dt      # a tug that cannot get there does not push for ever
+	if left < 0.5 or tug.lag > 4 or tug.t > float(tug.get("most", 240.0)):
+		_untug("Push back done. Parking brake is on")
+		if not bound.is_empty(): _taxi_to(bound)      # the green line again, from where the plane stands now
+		return
 	var wb: float = P.get("wheelbase", 6.0); var go := maxf(6.0, wb * 0.62); var i := bi; var t2 := bt; var g := Vector2.ZERO
 	while true:
 		var p: Vector2 = L[i - 1]; var q: Vector2 = L[i]; var l := maxf(1e-6, p.distance_to(q)); var r := l * (1 - t2)
@@ -688,6 +706,7 @@ func _gfx_pace() -> void:
 		if gfx_ok >= 5 and gfx_scale < L.top: gfx_scale = minf(L.top, gfx_scale + 0.04); gfx_ok = 2; get_viewport().scaling_3d_scale = gfx_scale
 	else: gfx_ok = 0
 
+static func _gap(a: int, b: int) -> String: return "Round and back" if a == b else "13 km"      # the two airports of the island (gap in game.js)
 func _tank_text() -> String: return "%d%%, real" % ceili(sys.low(P) * 100) if sys.tank.real else "never runs out"
 # ---- what the plane is doing right now, for the co-pilot (onRunway, look2 in game.js). Ten times a second
 func _on_runway(h: float):
