@@ -85,6 +85,7 @@ const WINGS := {
 	"f35": [[1.75, -2.1, 3.0, 0.4], [2.11, -1.75, 2.9, 0.39], [2.63, -1.4, 2.75, 0.37], [3.66, -0.7, 2.63, 0.37], [4.7, 0.0, 2.2, 0.36], [5.15, 0.3, 2.05, 0.35]]}
 const THIN := {"conc": 0.42, "sr71": 0.5}
 class Rig:
+	static var HEATX := 2.5      # how strong the shimmer is next to the browser game's (1): he wanted it easier to see. A test picture may raise it
 	static var tubes := {}
 	## a tube of radius 1 from z = 0 to z = 1, closed at both ends
 	static func _tube(n: int) -> ArrayMesh:
@@ -104,9 +105,12 @@ class Rig:
 					for j in NZ: var a := o + i * (NZ + 1) + j; var b := a + NZ + 1; st.add_index(a); st.add_index(b); st.add_index(a + 1); st.add_index(a + 1); st.add_index(b); st.add_index(b + 1)
 				o += (NX + 1) * (NZ + 1)
 		st.generate_normals(); return st.commit()
-	var grp := Node3D.new(); var fl: Array = []; var wing: MeshInstance3D; var cone: Array = []; var t := 0.0
-	func _init(plane: Node3D, id: String, span: float, length: float) -> void:
+	var grp := Node3D.new(); var fl: Array = []; var wing: MeshInstance3D; var cone: Array = []; var t := 0.0; var heat: Array = []
+	func _init(plane: Node3D, id: String, span: float, length: float, kind := "airliner") -> void:
 		plane.add_child(grp); var fighter := id.begins_with("f") or id == "mig29" or id == "su35"; var fire := fighter or id == "sr71" or id == "conc"
+		if kind != "prop":      # hot air behind every jet engine (the first four, as in the browser game)
+			for j in JETS.get(id, []).slice(0, 4):
+				var hm := MeshInstance3D.new(); hm.mesh = _tube(16); var hs := ShaderMaterial.new(); hs.shader = load("res://shaders/heat.gdshader"); hs.render_priority = 5; hm.material_override = hs; hm.position = Vector3(j[0], j[1], j[2]); hm.visible = false; hm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; hm.extra_cull_margin = 60.0; grp.add_child(hm); heat.append({"m": hm, "j": j})
 		if not fire: return
 		for j in JETS.get(id, []):
 			var f := MeshInstance3D.new(); f.mesh = _tube(20); var fm := ShaderMaterial.new(); fm.shader = load("res://shaders/flame.gdshader"); fm.render_priority = 11; f.material_override = fm; f.position = Vector3(j[0], j[1], j[2] - 0.35); f.scale = Vector3(j[3], j[3], 6); f.visible = false; f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; f.extra_cull_margin = 40.0; grp.add_child(f)
@@ -121,6 +125,15 @@ class Rig:
 	## c: {burner, noz, thr, vapour, cone}. dark: 0 by day, 1 at night. lit: the colour white mist has in this light. sun: where the sun is
 	func pose(c: Dictionary, dt: float, dark: float, lit: Color, sun: Vector3) -> void:
 		t += dt; var b: float = c.get("burner", 0.0); var bright := lerpf(1.0, 2.2, dark)
+		# heat: no engine, no heat. At idle a short weak shimmer, at full power a long strong one
+		var cam: Camera3D = grp.get_viewport().get_camera_3d() if grp.is_inside_tree() else null; var thr: float = c.get("thr", 0.0)
+		var hot: float = Ribbon.Fx_smooth(0.12, 0.85, c.get("run", 1.0)) if (c.get("seen", true) and cam != null) else 0.0; var hk: float = hot * (0.22 + 0.78 * pow(maxf(thr, c.get("rev", 0.0) * 0.5), 1.2))
+		for e in heat:
+			var hm: MeshInstance3D = e.m; var j: Array = e.j; var dist: float = cam.global_position.distance_to(hm.global_position) if cam != null else 1e9; hm.visible = hk > 0.01 and dist < 420
+			if not hm.visible: continue
+			var r0: float = j[3] * 1.05; var L: float = j[3] * (7 + 30 * thr + 26 * b); var rmax := r0 + 0.13 * L; hm.scale = Vector3(rmax, rmax, L); var hs: ShaderMaterial = hm.material_override; var tf := tan(deg_to_rad(cam.fov) / 2); var vs: Vector2 = grp.get_viewport().get_visible_rect().size
+			hs.set_shader_parameter("k", hk); hs.set_shader_parameter("t", fmod(t, 200.0)); hs.set_shader_parameter("r0n", r0 / rmax); hs.set_shader_parameter("z0", b * j[3] * 13 / L); hs.set_shader_parameter("speed", 12 + 46 * thr); hs.set_shader_parameter("size_m", Vector2(rmax, L))
+			var a := r0 * 0.25 / (maxf(dist, 2.0) * tf) * HEATX; hs.set_shader_parameter("amp", Vector2(a * vs.y / maxf(vs.x, 1.0), a))
 		for e in fl:
 			var f: MeshInstance3D = e.f; var j: Array = e.j; f.visible = b > 0.02; var wide: float = j[3] * (0.82 + 0.18 * c.get("noz", 1.0)); var ln := 6 + 11 * b; f.scale = Vector3(wide, wide, ln * wide)
 			var fm: ShaderMaterial = f.material_override; fm.set_shader_parameter("len", ln); fm.set_shader_parameter("on", Ribbon.Fx_smooth(0, 0.25, b)); fm.set_shader_parameter("t", fmod(t, 50.0)); fm.set_shader_parameter("bright", bright)
@@ -133,7 +146,7 @@ class Rig:
 			if not o.visible: continue
 			var cm: ShaderMaterial = o.material_override; cm.set_shader_parameter("a", k); cm.set_shader_parameter("t", fmod(t, 50.0)); cm.set_shader_parameter("lit", lv * 0.85); cm.set_shader_parameter("amb", Vector3(day * 1.25, day * 1.5, day * 1.9)); cm.set_shader_parameter("sun_w", sun)
 ## flames and mist for one plane's model
-func make_rig(plane: Node3D, PL: Dictionary) -> Rig: return Rig.new(plane, PL.id, PL.span, PL.length)
+func make_rig(plane: Node3D, PL: Dictionary) -> Rig: return Rig.new(plane, PL.id, PL.span, PL.length, PL.kind)
 
 func _ready() -> void:
 	if OS.has_feature("mobile"): MAX = 320

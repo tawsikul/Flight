@@ -78,6 +78,7 @@ func _ready() -> void:
 		if a.begins_with("out="): out_at = int(a.substr(4))
 		if a.begins_with("lk="):
 			for kv in a.substr(3).split(","): IslandScene.TUNE[kv.get_slice(":", 0)] = float(kv.get_slice(":", 1))
+		if a.begins_with("heatx="): Fx.Rig.HEATX = float(a.substr(6))
 		if a.begins_with("thr="): test_thr = float(a.substr(4))      # for a test picture: this much power with the brakes on
 		if a.begins_with("earth="): earth_at = a.substr(6)      # for tests: straight to a real airport, e.g. earth=VGHS,air
 		if a.begins_with("view="): cams.pick("captain" if a.substr(5) == "pilot" else a.substr(5))
@@ -283,7 +284,7 @@ func _process(dt: float) -> void:
 	if fdt > 0 and model: fx.update(fdt, s, P, model.global_transform, sys.E, sys.run, cam, weather.wet_now, view != "pilot")
 	if rig == null and model and fx: rig = fx.make_rig(model, P)
 	if shot_at >= 0 and "mist" in OS.get_cmdline_user_args(): fx.R.vap = 0.8; fx.R.con = 0.8      # for a test picture of the mist on the wing and the shock cloud
-	if rig != null: rig.pose({"noz": 1.0, "thr": s.thr, "burner": s.burner, "vapour": fx.R.vap, "cone": fx.R.con}, fdt, world.dark_k, fx.lit, world.sun.global_transform.basis.z)
+	if rig != null: rig.pose({"noz": 1.0, "thr": s.thr, "burner": s.burner, "vapour": fx.R.vap, "cone": fx.R.con, "rev": s.rev, "run": sys.run, "seen": view != "pilot"}, fdt, world.dark_k, fx.lit, world.sun.global_transform.basis.z)
 	_camera(dt); fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw()
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
@@ -935,6 +936,8 @@ var gfx := "high"; var gfx_scale := 1.0; var gfx_t := 0.0; var gfx_n := 0; var g
 func _set_gfx(id: String, keep := true) -> void:
 	gfx = id if GFX.has(id) else "high"; var L: Dictionary = GFX[gfx]; var vp := get_viewport(); gfx_scale = L.top; vp.scaling_3d_scale = gfx_scale; vp.msaa_3d = L.msaa; gfx_t = Time.get_ticks_msec() / 1000.0 + 4.0; gfx_ok = 0
 	world.shadows = L.shadow > 0; world.sun.shadow_enabled = world.shadows
+	# a little glow round what is brighter than white: flames, lamps at night, the sun on metal (the "b" picture of the browser game's film pass)
+	var en: Environment = world.env; en.glow_enabled = world.mobile and gfx != "low"; en.glow_intensity = 0.55; en.glow_strength = 1.0; en.glow_bloom = 0.0; en.glow_hdr_threshold = 1.0; en.glow_hdr_scale = 2.0; en.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	if L.shadow > 0: world.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if L.shadow == 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	forest.set_density(L.trees)
 	if keep: _save("gfx", gfx)
