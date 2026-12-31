@@ -81,7 +81,7 @@ static func read(d) -> Variant:
 		"rd": int(d.rd) if _num(d.get("rd"), 1e9) else 0, "mn": _num(d.get("mn"), 2) and d.mn == 1, "rv": _num(d.get("rv"), 2) and d.rv == 1, "pc": _num(d.get("pc"), 2) and d.pc == 1,
 		"thr": clampf(d.thr, 0, 1) if _num(d.get("thr")) else 0.5, "gear": clampf(d.gear, 0, 1) if _num(d.get("gear")) else 1.0, "down": _num(d.get("down"), 2) and d.down == 1,
 		"plane": pl if pl is String and rx.search(pl) != null else "c172", "tx": Atc.good_tx(d.get("tx")), "tw": d.get("tw") is bool and d.tw,
-		"w": [d.w[0], d.w[1], d.w[2], d.w[3], clampf(d.w[4], -6, 6)] if _nums(d.get("w"), 5, 1e7) else null, "vh": (d.vh as Array).duplicate() if _nums(d.get("vh"), 9, 1e9) else null}
+		"w": [d.w[0], d.w[1], d.w[2], d.w[3], clampf(d.w[4], -6, 6)] if _nums(d.get("w"), 5, 1e7) else null, "sm": clampi(int(d.sm), 0, 5) if _num(d.get("sm"), 9) else 0, "bd": _num(d.get("bd"), 2) and d.bd == 1, "bm": int(d.bm) if _num(d.get("bm"), 1e9) else 0, "wg": _num(d.get("wg"), 2) and d.wg == 1, "al": (d.al as Array).duplicate() if _nums(d.get("al"), 7, 4000) and (d.al[0] == 1 or d.al[0] == 2) else null, "bb": (d.bb as Array).duplicate() if (_nums(d.get("bb"), 10, 1e6) or _nums(d.get("bb"), 20, 1e6)) else null, "fl": clampi(int(d.fl), 0, 1000000) if _num(d.get("fl"), 1e9) else 0, "nt": _num(d.get("nt"), 2) and d.nt == 1, "vh": (d.vh as Array).duplicate() if _nums(d.get("vh"), 9, 1e9) else null}
 
 func _put(id: String, raw) -> void:
 	var d = read(raw)
@@ -161,6 +161,8 @@ func pack(g: Dictionary, t: float) -> Dictionary:
 	if g.get("tx") != null: d["tx"] = g.tx
 	if g.get("walk") != null: d["w"] = g.walk
 	if g.get("vh") != null: d["vh"] = g.vh
+	var ex: Dictionary = g.get("extra", {})
+	for k in ex: d[k] = ex[k]
 	if g.get("at") != null and (g.at[0] != 0 or g.at[1] != 0): d["o"] = [snappedf(g.at[0], 1e-7), snappedf(g.at[1], 1e-7)]
 	if s.rev > 0.02: d["rv"] = 1
 	if s.chute > 0.05: d["pc"] = 1

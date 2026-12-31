@@ -87,6 +87,7 @@ func build() -> void:
 	feet = HBoxContainer.new(); feet.add_theme_constant_override("separation", 8); feet.alignment = BoxContainer.ALIGNMENT_CENTER; feet.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(feet); pin(feet, 0.5, 1, 0.5, 1, -200, -(BAR + 12 + BTN), 200, -(BAR + 12))
 	var bo := button("bOut", "Get out", "", "", "feet"); bo.visible = false; feet.add_child(bo)
 	var bm := button("bMusic", "Music", "tMusic", "pick a song", "feet"); bm.visible = false; feet.add_child(bm)
+	for q in [["bSmoke", "Smoke", "tSmoke", "off"], ["bHelp", "Help", "tHelp", "on"], ["bGoIn", "Take me there", "", ""], ["bLetGo", "Let go", "", ""], ["bBoomV", "Boom view", "", ""], ["bBoom", "Boom down", "", ""], ["bLeave", "Leave", "", ""], ["bFill", "Fill the tanks", "", ""], ["bFlare", "Flares", "", ""], ["bShoot", "Shoot", "", ""], ["bLock", "Lock a target", "", ""], ["bSee", "See the target", "", ""], ["bLoad", "Load weapons", "", ""]]: var bf := button(q[0], q[1], q[2], q[3], "feet"); bf.visible = false; feet.add_child(bf)
 	for q in [["bVeh", "Drive the tug"], ["bHook", "Hook on"], ["bDown", "Go down"], ["bBus", "Ride to the terminal"]]: var bq := button(q[0], q[1], "", "", "feet"); bq.visible = false; feet.add_child(bq)
 	var bs2 := button("bSeat", "Change seat", "", "", "feet"); bs2.visible = false; feet.add_child(bs2); var bl2 := button("bLit", "Lights", "tLit", "panel", "feet"); bl2.visible = false; feet.add_child(bl2)
 	var ph := button("bPush", "Push back", "", "", "feet"); ph.visible = false; feet.add_child(ph)
@@ -265,6 +266,7 @@ func _build_sheet() -> void:
 	var hm := button("bHome", "Main menu", "", "", "sheet"); hm.custom_minimum_size.x = 0; top.add_child(hm); top.add_child(button("bGo", "Back to the flight", "", "", "big"))
 	for sec in [["Start again", [["bStand", "Parking stand", "engines off"], ["bRun", "Runway", "ready to go"], ["bFar", "Approach", "autopilot on"], ["bAir", "Short final", "about to land"]]],
 			["Fly together", [["bForm", "Formation", "beside a leader or a friend"], ["bAirFuel", "Fuel in the air", "behind a tanker"], ["bTank", "Fuel", "real", "tTank"]]],
+			["Targets", [["bRange", "Practice range", "fighters with missiles"]]],
 			["Change", [["bPlane", "Aircraft", "", "tPlane"], ["bAbout", "About this plane", "true stories"], ["bWx", "Weather", "", "tWx"], ["bTime", "Time", "", "tTime"]]],
 			["Settings", [["bGfx", "Graphics", "", "tGfx"], ["bSound", "Sound", "on", "tSound"], ["bSong", "Music on the plane", "your own song"], ["bGuide", "Co-pilot's steps", "on", "tGuide"]]]]:
 		var h := lab(sec[0], 15, 600, Color.WHITE, 0.85); v.add_child(h); var g := GridContainer.new(); g.columns = 5; g.add_theme_constant_override("h_separation", 7); g.add_theme_constant_override("v_separation", 7); v.add_child(g); g.set_meta("grid", true)

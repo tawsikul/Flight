@@ -17,6 +17,7 @@ static var PAVED: Array = [
 ]
 static var wet := false
 static var grip := 0.0
+static var cleared: Array = []      # round places without trees: [x, z, how wide]
 static var deck_k := 1.0
 
 static func setup() -> void:

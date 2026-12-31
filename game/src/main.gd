@@ -24,6 +24,8 @@ const Atlas = preload("res://ui/atlas.gd")
 const Spray = preload("res://src/spray.gd")
 const Fx = preload("res://src/fx.gd")
 const Airport := preload("res://src/airport.gd")
+const Arms := preload("res://src/arms.gd")
+const Flock := preload("res://src/flock.gd")
 const Music := preload("res://src/music.gd")
 const Sound := preload("res://src/sound.gd")
 const Shock := preload("res://src/shock.gd")
@@ -60,7 +62,7 @@ var trip_p = null      # the real airport the world map said to fly to (trip2 in
 var from_p = null; var to_p = null; var lately: Array = []      # the trip on the home screen when it starts at a real airport (plan1 in game.js), and the airports you went to lately
 var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
-var cloud_shade: ImageTexture; var grass: Grass; var rooms: Rooms; var yard: Yard; var sound: Sound; var music: Music; var shock: Shock; var calls := Calls.new(); var yard_for = null; var yard_t := 0.0; var pit: Pit = null; var eng := {"n1": 20.0, "egt": 20.0}; var rev_now := 0.0; var test_eye := PackedFloat64Array(); var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
+var cloud_shade: ImageTexture; var grass: Grass; var rooms: Rooms; var yard: Yard; var sound: Sound; var music: Music; var flock: Flock; var arms: Arms; var shock: Shock; var calls := Calls.new(); var yard_for = null; var yard_t := 0.0; var pit: Pit = null; var eng := {"n1": 20.0, "egt": 20.0}; var rev_now := 0.0; var test_eye := PackedFloat64Array(); var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
@@ -80,6 +82,7 @@ func _ready() -> void:
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.6; cam.far = 120000; add_child(cam); cam.make_current()
 	weather = Weather.new(); add_child(weather)
 	_build_ui(); sound = Sound.new(); add_child(sound); shock = Shock.new(); add_child(shock); shock.setup(self, ui); calls.m = self
+	flock = Flock.new(); add_child(flock); flock.setup(self); arms = Arms.new(); add_child(arms); arms.setup(self)
 	music = Music.new(); add_child(music); music.setup.call_deferred(self)
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg")
 	var id: String = cfg.get_value("game", "plane", "c172")
@@ -128,6 +131,12 @@ func _ready() -> void:
 	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("at="): var q := a.substr(3).split(","); s = Phys.spawn(P, float(q[0]), float(q[1]), float(q[2]), World); cam_fresh = true      # for tests: stand anywhere
+		if a.begins_with("job="):      # for tests: job=form,right  job=fuel  job=range  job=lock (the first target)
+			var jq := a.substr(4).split(",")
+			if jq[0] == "range" or jq[0] == "lock": start("range")
+			else: flock.last = [jq[0], jq[1] if jq.size() > 1 else "right"]; start("join"); flock.smoke = 2 if jq[0] == "form" else 0; flock.J.go = true
+			if jq[0] == "lock": arms.lock(arms.R.T[0])
+			_show("fly")
 		if a.begins_with("fly="): var q2 := a.substr(4).split(","); s = Phys.spawn(P, float(q2[0]), float(q2[1]), float(q2[2]), World, float(q2[3]), float(q2[4]) if q2.size() > 4 else 60.0, 0.5); cam_fresh = true      # for tests: in the air anywhere (x, z, heading, height above the ground)
 	var args := OS.get_cmdline_user_args(); _show("fly" if ("now" in args or shot_at >= 0 and not "home" in args or auto != "" or net_log > 0) else "home")
 	if screen == "home": start("stand")
@@ -157,7 +166,7 @@ func on_ports() -> void:
 	if H: H.txt("tMap", (str(World.AIRPORTS[0].get("code", "")) if World.AIRPORTS[0].get("code", "") != "" else "the world") if (globe.on and not World.AIRPORTS.is_empty()) else "the island")
 ## the middle of the flat map moved: everything that remembers a place moves with it
 func on_move(move: Callable) -> void:
-	var q: Vector2 = move.call(s.p[0], s.p[2]); var by2 := Vector2(q.x - s.p[0], q.y - s.p[2]); fx.move(Vector3(q.x - s.p[0], 0, q.y - s.p[2])); s.p[0] = q.x; s.p[2] = q.y; nav.forget(); net.tracks.clear(); cam_fresh = true; shock.move(by2); yard.move(by2)
+	var q: Vector2 = move.call(s.p[0], s.p[2]); var by2 := Vector2(q.x - s.p[0], q.y - s.p[2]); fx.move(Vector3(q.x - s.p[0], 0, q.y - s.p[2])); s.p[0] = q.x; s.p[2] = q.y; nav.forget(); net.tracks.clear(); cam_fresh = true; shock.move(by2); yard.move(by2); flock.move(by2); arms.move(by2)
 	if yard_for is Array: yard_for[0] += by2.x; yard_for[1] += by2.y
 	if crew.on: var w: Vector2 = move.call(crew.x, crew.z); crew.x = w.x; crew.z = w.y
 ## go to a real airport (or back to the island with null) and start there
@@ -189,7 +198,7 @@ func start(where = false) -> void:
 	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false)
 	for e in L:
 		if e.name == want_rw: E = e      # the runway end you chose on the home screen
-	stand = {}; pushed = false; tug = null; yard_for = null; yard_t = 0.0; yard.drive = null; rolling = false; ap_h = null; crew.reset(); shock.clear(); calls.reset(); head0 = null
+	stand = {}; pushed = false; tug = null; yard_for = null; yard_t = 0.0; yard.drive = null; rolling = false; ap_h = null; crew.reset(); flock.reset(where is String and where == "join"); arms.reset(); shock.clear(); calls.reset(); head0 = null
 	if where is String and where == "stand" and net != null:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
@@ -203,6 +212,12 @@ func start(where = false) -> void:
 	if not stand.is_empty():
 		s = Phys.spawn(P, stand.x, stand.z, stand.hdg, World); s.up = 0.0; s.fire = 0.0; inp.throttle = 0.0; up = false
 		_taxi_to(E)
+	elif where is String and where == "range":      # on the way to the practice range
+		var jr: Dictionary = arms.where(); s = Phys.spawn(P, jr.x, jr.z, jr.hdg, World, jr.y - World.height(jr.x, jr.z), jr.V, jr.thr, 0.0); inp.throttle = s.thr; inp.gear = 0; s.gear = 0.0; parked = false
+	elif where is String and where == "join":      # up in the air beside a leader, or behind a tanker
+		var jj: Dictionary = flock.where({"x": a.x, "z": a.z, "hdg": E.hdg}); s = Phys.spawn(P, jj.x, jj.z, jj.hdg, World, jj.y - World.height(jj.x, jj.z), jj.V, jj.thr, 0.0); inp.throttle = s.thr; inp.gear = gear_up
+		if not P.fixedGear: s.gear = 0.0
+		flock.placed()
 	elif where is String and where == "high":      # at cruising height and speed, the autopilot flying: [metres, Mach]
 		var hm: Array = {"sr71": [24000.0, 3.18], "conc": [17000.0, 2.0], "c172": [2400.0, 0.17], "b2": [12000.0, 0.78], "a225": [10000.0, 0.72]}.get(P.id, [11300.0, 0.84] if kind == "airliner" else [11000.0, 0.88])
 		var A := Phys.air(hm[0]); var V: float = hm[1] * A[2]; var x: float = E.x - E.dx * 6000; var z: float = E.z - E.dz * 6000; var hot := 0.97 if P.id == "sr71" else (0.88 if P.id == "conc" else 0.7)
@@ -267,7 +282,7 @@ func _process(dt: float) -> void:
 	if (screen == "fly" or (screen == "sheet" and not paused)) and not going and not test_hold:      # the flight waits while the map of a new place loads
 		_controls(dt)
 		if tug != null: _towing(dt)
-		_autopilot(dt)
+		_autopilot(dt); arms.step(dt, owed); flock.step(dt, owed)
 		sys.tick(dt, P, s, inp)
 		if sys.say != null: say(sys.say, 4); sys.say = null
 		var fm = sys.fuel_step(dt, P, s)
@@ -305,7 +320,8 @@ func _process(dt: float) -> void:
 	if rig != null: rig.pose({"noz": 1.0, "thr": s.thr, "burner": s.burner, "vapour": fx.R.vap, "cone": fx.R.con, "rev": s.rev, "run": sys.run, "seen": view != "pilot"}, fdt, world.dark_k, fx.lit, world.sun.global_transform.basis.z)
 	_camera(dt)
 	if test_eye.size() == 6: _eye()
-	elif screen == "fly" and shock != null: shock.eye(dt, cam)
+	elif screen == "fly" and shock != null: flock.eye(cam); shock.eye(dt, cam)
+	flock.draw(fdt); arms.draw(fdt, cam)
 	fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw(); world.mirror(cam, gfx != "low" and world.mobile); Air.put("g_cam", Vector4(World.height(cam.global_position.x, cam.global_position.z), 0, 0, 0))
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
@@ -338,7 +354,7 @@ func _apart(d: Dictionary) -> void:
 	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
-	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "at": globe.at}
+	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": flock.report().merged(arms.report()), "at": globe.at}
 
 func _place(dt: float) -> void:
 	var k := owed      # the flight model is a little behind the picture: carry it forward so the picture is smooth
@@ -459,6 +475,17 @@ func _sound(dt: float) -> void:
 	if call_t <= 0: _speak_up(0.1 - call_t); call_t = 0.1
 var call_t := 0.0; var head0 = null; var shear_t := 0.0; var cross_t := 0.0; var ahead_t := 0.0; var rough_t := 0.0
 ## the voice in the cockpit: heights, speeds and warnings
+func saved(key: String, other): var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); return cfg.get_value("game", key, other)
+func _fly_menu(k: String) -> void:
+	var done := func() -> void: if screen == "sheet": _show("fly")
+	H.open_menu(k, flock.form_menu(done) if k == "bForm" else flock.fuel_menu(done))
+func _range_menu() -> void:
+	if globe.on: H.open_menu("bRange", [["Only on the island", "Choose the island on the main menu, then the range", false, func() -> void: pass]]); return
+	H.open_menu("bRange", Arms.LOAD.keys().map(func(id: String) -> Array: return [planes[id].short, "%d missiles" % Arms.LOAD[id], id == P.id, _to_range.bind(id)]))
+func _to_range(id: String) -> void:
+	_fade(func() -> void:
+		if P.id != id: set_plane(id)
+		start("range"); _show("fly"))
 func _song_menu() -> void: music.scan(); H.open_menu("bSong", music.menu(func() -> void: _song_menu.call_deferred()))
 func _speak_up(dt: float) -> void:
 	var a: Vector3 = Phys.attitude(s); var kt: float = s.ias * KT; var vs: float = s.v[1] * FT * 60; var agl: float = (s.p[1] - World.height(s.p[0], s.p[2])) * FT; var closing := false; var ground: bool = s.wheels_down > 0
@@ -487,7 +514,7 @@ func _speak_up(dt: float) -> void:
 
 # ---------------------------------------------------------------- what is on the glass (see ui/hud.gd): the browser game's screens
 const STARTS := [["stand", "Stand", "Parked, engines off. Start up, taxi out, take off"], ["runway", "Runway", "Lined up, engines running"], ["far", "Approach", "Out to one side, on the autopilot"], ["high", "Up high", "Already at cruising height and speed. The Blackbird: Mach 3.2, 79,000 ft"], ["final", "Short final", "A few kilometres out, about to land"]]
-const NOT_YET := ["bForm", "bAirFuel"]      # in the browser game, not in this one yet: shown, but dimmed
+const NOT_YET := []      # in the browser game, not in this one yet: shown, but dimmed
 
 func _save(key: String, v) -> void:
 	var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); cfg.set_value("game", key, v); cfg.save("user://flight.cfg")
@@ -764,6 +791,10 @@ func _tap(id: String) -> void:
 		"bAir": start(true); _show("fly")
 		"overB": start(began)
 		"bPlane": H.open_menu("bPlane", _plane_items(func() -> void: H.shut_menu()))
+		"bForm", "bAirFuel": _fly_menu(id)
+		"bSmoke", "bHelp", "bGoIn", "bLetGo", "bBoomV", "bBoom", "bLeave", "bFill": flock.press(id); hud_t = 0.0
+		"bFlare", "bLock", "bShoot", "bSee", "bLoad": arms.press(id); hud_t = 0.0
+		"bRange": _range_menu()
 		"bSong": _song_menu.call_deferred()
 		"bMusic":
 			music.scan()
@@ -1179,6 +1210,8 @@ func _tags() -> void:
 		for id in friends.others:
 			var o: Dictionary = friends.others[id]
 			if o.model.visible: one.call(o.model.position + Vector3(0, 6, 0), o.name, 60.0, true)
+		if arms.R != null and Arms.LOAD.has(P.id) and not globe.on and arms.T == null: one.call(Vector3(arms.R.x, arms.R.y + 40, arms.R.z), "Range", 2500.0, false)
+		for q in flock.tags(): one.call(q[0], q[1], 60.0, true)
 		for a in World.AIRPORTS: one.call(Vector3(a.x, a.elev + 30, a.z), a.name, 2500.0, false)
 	H.set_tags(out)
 
@@ -1277,6 +1310,7 @@ func _on_runway(h: float):
 	return null if b == null else {"q": b, "off": fposmod(h - b.hdg + 540, 360.0) - 180, "ai": bi}
 func _look2(a: Vector3, kt: int, vs: int, agl: float) -> void:
 	if screen != "fly" or s == null: return
+	if flock.J != null or arms.T != null: H.guide_paint({}); return      # the leader or the tanker tells you what to do
 	const dt := 0.1
 	var low: float = float(P.wheels[1].r[1]) if P.wheels.size() > 1 else 0.0; var ft := maxf(0.0, (agl + low) * FT); var ground: bool = s.wheels_down > 0; var gk := Vector2(s.v[0], s.v[2]).length() * KT; var i: int = inp.flaps
 	if not ground:
@@ -1370,7 +1404,11 @@ func _hud(dt: float) -> void:
 	H.pw.visible = not afoot and screen == "fly"; H.b.bOut.visible = crew.near() if afoot else can_out; H.txt("bOut", "Get in" if afoot else "Get out"); H.b.bSeat.visible = view == "pilot" and not afoot and cams.seats().size() > 1; H.b.bLit.visible = view == "pilot" and not afoot; H.txt("tLit", "all on" if sys.dome > 0.15 else ("panel" if sys.flood > 0.05 else "off"))
 	if afoot: H.txt("capL", "Walk / run"); H.txt("capR", "Look")
 	else: H.txt("capL", ("Reverse %d%%" % roundi(inp.rev * 100) if inp.rev > 0 else "Power %d%%" % roundi(inp.throttle * 100)) + "\u2002 Rudder " + _share(inp.yaw, "R", "L")); H.txt("capR", "Roll " + _share(inp.roll, "R", "L") + "\u2002 Pitch " + _share(inp.pitch, "up", "down"))
-	_yard_buttons(); H.b.bMusic.visible = screen == "fly" and not afoot; H.b.bMusic.on = music.on; H.txt("tMusic", ("on, slowed" if music.slowed else "on") if music.on else ("off" if music.has() else "pick a song"))
+	_yard_buttons()
+	for w in [flock, arms]: w.buttons(func(id: String, on: bool, text: String) -> void:
+		H.b[id].visible = on and (not afoot or id == "bFill" or id == "bLoad")
+		if on and text != "": H.txt(id, text))
+	H.b.bMusic.visible = screen == "fly" and not afoot; H.b.bMusic.on = music.on; H.txt("tMusic", ("on, slowed" if music.slowed else "on") if music.on else ("off" if music.has() else "pick a song"))
 	H.b.bRev.visible = P.get("reverse", 0) > 0; H.b.bRev.on = inp.rev > 0
 	H.txt("tAP", sys.ap_text()); H.b.bAP.on = sys.ap.on; H.ap_draw(sys.ap, nav)
 	H.txt("tEng", sys.text(P)); H.b.bEng.on = sys.want_run(P) < 0.99

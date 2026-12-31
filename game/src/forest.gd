@@ -78,6 +78,7 @@ func _make(key: Vector2i, e) -> Array:
 					for k in World.AIRPORTS.size():
 						var rr := World.on_runway(World.AIRPORTS[k], x, z)
 						if absf(rr.x) < clear[k] + 600 and rr.y > -260 and rr.y < 520: ok = false; break
+			if ok and e == null: for q3 in World.cleared: if Vector2(x - q3[0], z - q3[1]).length() < q3[2]: ok = false
 			if not ok: continue
 			var h := World.land(x, z)
 			if (cov(x, z, 2, e) > 0.4) if e != null else (h < 5 or h > 1050 or cov(x, z, 2) > 0.55): continue

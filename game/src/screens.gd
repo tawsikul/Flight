@@ -21,10 +21,10 @@ static func island() -> Texture2D:
 					var x: float = ((i + 0.5) / N - 0.5) * World.SIZE; var z: float = ((j + 0.5) / N - 0.5) * World.SIZE; var h: float = World.land(x, z); var s: float = clampf((h - World.land(x - 90, z - 90)) / 70.0, -1, 1) * 16 if h >= 0 else 0.0
 					var c := [6, 26, 48] if h < 0 else ([20, 58, 30] if h < 250 else ([62, 70, 26] if h < 700 else ([92, 62, 28] if h < 1300 else [120, 104, 92]))); im.set_pixel(i, j, Color8(clampi(int(c[0] + s), 0, 255), clampi(int(c[1] + s), 0, 255), clampi(int(c[2] + s), 0, 255)))
 			pic_im = im)
-	elif WorkerThreadPool.is_task_completed(pic_task): WorkerThreadPool.wait_for_task_completion(pic_task); pic = ImageTexture.create_from_image(pic_im); pic_im = null
+	elif WorkerThreadPool.is_task_completed(pic_task): WorkerThreadPool.wait_for_task_completion(pic_task); pic_task = -1; pic = ImageTexture.create_from_image(pic_im); pic_im = null
 	return pic
 static func quit() -> void:
-	if pic_task >= 0 and pic == null: WorkerThreadPool.wait_for_task_completion(pic_task)
+	if pic_task >= 0 and pic == null: WorkerThreadPool.wait_for_task_completion(pic_task); pic_task = -1
 
 class Page extends Control:
 	const L := preload("res://src/screens.gd"); static var fonts := {}
