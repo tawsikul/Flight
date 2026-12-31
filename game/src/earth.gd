@@ -273,6 +273,137 @@ static func _fit(im: Image, up: Image, z: int, x: int, y: int) -> void:
 	for i in range(0, d.size(), 3):
 		d[i] = mini(255, roundi(d[i] * k[0])); d[i + 1] = mini(255, roundi(d[i + 1] * k[1])); d[i + 2] = mini(255, roundi(d[i + 2] * k[2]))
 	im.set_data(im.get_width(), im.get_height(), false, Image.FORMAT_RGB8, d)
+# ---------------------------------------------------------------- where no air photo exists, paint one (painted() in earthwork.js)
+const Canvas = preload("res://src/canvas.gd")
+const ROAD := {"motorway": 24.0, "trunk": 18.0, "primary": 13.0, "secondary": 11.0, "tertiary": 9.0, "unclassified": 6.0, "residential": 6.0, "living_street": 5.0, "service": 4.0, "pedestrian": 5.0, "track": 3.0, "footway": 1.8, "path": 1.5, "steps": 2.0, "cycleway": 2.2, "rail": 4.0, "light_rail": 3.0, "subway": 0.0, "tram": 2.5, "busway": 7.0}
+const LAND := {"forest": "w", "wood": "w", "orchard": "w", "vineyard": "c", "farmland": "c", "grass": "g", "meadow": "g", "park": "g", "golf_course": "g", "scrub": "s", "heath": "s", "beach": "b", "sand": "b", "residential": "u", "commercial": "u", "industrial": "u", "retail": "u", "railway": "u", "quarry": "q", "cemetery": "g"}
+const ROOFS := [[150, 146, 140], [168, 160, 150], [134, 130, 126], [176, 170, 164], [140, 92, 74], [158, 108, 84], [120, 122, 126], [186, 182, 176], [112, 104, 98], [150, 128, 108]]
+static var _leaf := PackedByteArray(); static var _crop := PackedFloat32Array(); static var _pat_lock := Mutex.new()
+## the two patterns: tree tops for woods, furrows for fields. Always the same ones
+static func _patterns() -> void:
+	_pat_lock.lock()
+	if _leaf.is_empty():
+		var s := [7]; var r := func() -> float: s[0] = (s[0] * 16807) % 2147483647; return s[0] / 2147483647.0
+		var R := PackedFloat32Array(); R.resize(65536 * 4)
+		var dot := func(cx: float, cy: float, q: float, cr: float, cg: float, cb: float, ca: float) -> void:
+			for j in range(floori(cy - q), ceili(cy + q) + 1):
+				for i in range(floori(cx - q), ceili(cx + q) + 1):
+					if (i + 0.5 - cx) * (i + 0.5 - cx) + (j + 0.5 - cy) * (j + 0.5 - cy) > q * q: continue
+					var o := (posmod(j, 256) * 256 + posmod(i, 256)) * 4; var da := R[o + 3]; var oa := ca + da * (1 - ca)
+					R[o] = (cr * ca + R[o] * da * (1 - ca)) / oa; R[o + 1] = (cg * ca + R[o + 1] * da * (1 - ca)) / oa; R[o + 2] = (cb * ca + R[o + 2] * da * (1 - ca)) / oa; R[o + 3] = oa
+		for i in 1500:
+			var x: float = r.call() * 256; var y: float = r.call() * 256; var q: float = 3 + r.call() * 5; var dd: float = r.call()
+			dot.call(x + q * 0.35, y + q * 0.35, q, 6.0, 14.0, 4.0, 0.30 + dd * 0.2); dot.call(x - q * 0.2, y - q * 0.2, q * 0.72, float(70 + int(dd * 40)), float(92 + int(dd * 40)), float(40 + int(dd * 20)), 0.34)
+		var L := PackedByteArray(); L.resize(65536 * 4)
+		for i in 65536 * 4: L[i] = int(clampf(R[i] * (255.0 if i % 4 == 3 else 1.0), 0, 255))
+		var C := PackedFloat32Array(); C.resize(64)
+		for i in 64: C[i] = 0.05 + r.call() * 0.05
+		_crop = C; _leaf = L
+	_pat_lock.unlock()
+## the soft picture of one 2 km square, kept for the squares cut from it
+var _soft := {}; var _soft_n: Array = []; var _tones := {}
+func _soft_one(tx: int, ty: int, pri: float) -> Variant:
+	var k := "%d/%d" % [tx, ty]
+	if not _soft.has(k):
+		var j := Job.new(); _soft[k] = j; _soft_n.append(k)
+		while _soft_n.size() > 16: var old: String = _soft_n.pop_front(); _soft.erase(old); _tones.erase(old)
+		var im = await _picture(EOX + "14/%d/%d.jpg" % [ty, tx], pri + 1, Callable()); j.finish(im)
+		if im is bool: _soft.erase(k); _soft_n.erase(k)
+		return im
+	var w: Job = _soft[k]
+	if not w.fin: await w.done
+	return w.out
+static func _gain(im: Image, up: Image, z: int, x: int, y: int) -> Array:
+	if up == null: return [1.0, 1.0, 1.0]
+	var s := z - 12; var n := DEM >> s; var a := _tone(up, (x & ((1 << s) - 1)) * n, (y & ((1 << s) - 1)) * n, n); var b := _tone(im, 0, 0, im.get_width())
+	var s0 := clampf((a[0] + a[1] + a[2] + 18) / (b[0] + b[1] + b[2] + 18), 0.6, 1.35); var k := [1.0, 1.0, 1.0]
+	for c in 3: k[c] = clampf(s0 * pow((a[c] + 14) / (b[c] + 14) / s0, 0.45), 0.55, 1.4)
+	return k
+static func _tint(im: Image, k: Array) -> void:
+	var d := im.get_data()
+	for i in range(0, d.size(), 3):
+		d[i] = mini(255, roundi(d[i] * k[0])); d[i + 1] = mini(255, roundi(d[i + 1] * k[1])); d[i + 2] = mini(255, roundi(d[i + 2] * k[2]))
+	im.set_data(im.get_width(), im.get_height(), false, Image.FORMAT_RGB8, d)
+func _painted(z: int, x: int, y: int, pri: float, _drop: Callable) -> Variant:
+	var s := z - 14; var tx := x >> s; var ty := y >> s; var base = await _soft_one(tx, ty, pri)
+	if base is bool: return false
+	if base == null: return null
+	var V: Dictionary = await drawing(14, tx, ty, pri); var k := "%d/%d" % [tx, ty]
+	if not _tones.has(k):      # the same colour step for every square cut from one 2 km picture
+		var up = await _wide_one(tx >> 2, ty >> 2, pri)
+		_tones[k] = await _work(func() -> Array:
+			var c: Image = base.duplicate(); _calm(c); return _gain(c, up, 14, tx, ty))
+	var gain: Array = _tones[k]
+	return await _work(func() -> Image: return _paint(base, V, gain, z, x, y))
+static func _paint(base: Image, V: Dictionary, gain: Array, z: int, x: int, y: int) -> Image:
+	_patterns(); var s := z - 14; var n := 1 << s; var ox := float(x & (n - 1)) / n; var oy := float(y & (n - 1)) / n; var S := float(DEM * n); var metre := S / (ROUND * cos(lat_of((y + 0.5) / float(1 << z)) * RAD) / 16384.0)      # dots for each metre
+	var bw := base.get_width(); var reg := base.get_region(Rect2i(int(ox * bw), int(oy * bw), maxi(1, bw / n), maxi(1, bw / n))); reg.resize(DEM, DEM, Image.INTERPOLATE_CUBIC); reg.convert(Image.FORMAT_RGB8); _calm(reg); _tint(reg, gain)
+	var c := Canvas.new(reg); var k1 := maxf(0.35, metre * 0.95); var leaf := _leaf; var crop := _crop; var wets: Array = []
+	var wood := func(i: int, j: int) -> Array:
+		var o := (posmod(int((j + oy * S) / k1), 256) * 256 + posmod(int((i + ox * S) / k1), 256)) * 4; return [leaf[o], leaf[o + 1], leaf[o + 2], leaf[o + 3] / 255.0]
+	for F in V.get("land", []):
+		var kd = LAND.get(F.props.get("kind", ""), "")
+		if kd == "w": c.fill(F.rings, S, ox, oy, 34, 50, 22, 0.34); c.fill(F.rings, S, ox, oy, 0, 0, 0, 0, wood)
+		elif kd == "c":
+			var a := fposmod(F.rings[0][0] * 997 + F.rings[0][1] * 577, 3.0) * 57.0 * RAD; var ca := cos(a); var sa := sin(a)
+			var furrow := func(i: int, j: int) -> Array:
+				var py := fposmod((-(i + ox * S) * sa + (j + oy * S) * ca) / k1, 256.0); var row := int(py / 4.0)
+				if py - row * 4.0 >= 2.6: return [0, 0, 0, 0.0]
+				return [255, 245, 200, crop[row]] if row % 2 == 1 else [10, 20, 0, crop[row]]
+			c.fill(F.rings, S, ox, oy, 0, 0, 0, 0, furrow)
+		elif kd == "b": c.fill(F.rings, S, ox, oy, 214, 196, 150, 0.35)
+		elif kd == "g": c.fill(F.rings, S, ox, oy, 92, 116, 52, 0.18)
+	for F in V.get("water_lines", []):
+		if F.props.get("tunnel", false): continue
+		c.stroke(F.rings, S, ox, oy, maxf(0.8, metre * {"river": 14.0, "canal": 9.0, "stream": 2.5, "ditch": 1.6}.get(F.props.get("kind", ""), 2.5)), 38, 58, 54, 0.8)
+	for F in V.get("ocean", []) + V.get("water_polygons", []):
+		var kd := str(F.props.get("kind", ""))
+		if kd.contains("swimming") or kd.contains("glacier"): continue
+		c.fill(F.rings, S, ox, oy, 40, 62, 60, 0.42); wets.append(F)
+	for F in V.get("pier_polygons", []): c.fill(F.rings, S, ox, oy, 128, 122, 112, 1.0)
+	for F in V.get("street_polygons", []):
+		var kd := str(F.props.get("kind", ""))
+		if kd.contains("runway") or kd.contains("taxiway"): c.fill(F.rings, S, ox, oy, 92, 93, 94, 1.0)
+		else: c.fill(F.rings, S, ox, oy, 128, 124, 118, 0.8)
+	var roads: Array = []
+	for F in V.get("streets", []):
+		if F.props.get("tunnel", false): continue
+		var kd := str(F.props.get("kind", "")); var wd: float = (26.0 if kd == "runway" else 11.0) if (kd == "runway" or kd == "taxiway") else (6.0 if F.props.get("link", false) else ROAD.get(kd, 0.0))
+		if wd * metre > 0.45: roads.append([F, wd, kd])
+	roads.sort_custom(func(a, b) -> bool: return a[1] < b[1])
+	for q in roads:
+		if q[1] * metre > 1.6 and q[2] != "track" and not q[0].props.get("rail", false): c.stroke(q[0].rings, S, ox, oy, q[1] * metre + maxf(1, metre * 1.6), 50, 48, 44, 0.32)
+	for q in roads:
+		var pr: Dictionary = q[0].props; var kd: String = q[2]; var sf := str(pr.get("surface", "")); var dirt := kd == "track" or kd == "path" or kd == "footway" or sf.contains("unpaved") or sf.contains("dirt") or sf.contains("gravel") or sf.contains("ground") or sf.contains("sand") or sf.contains("earth")
+		var wd := maxf(0.8, q[1] * metre)
+		if kd == "runway": c.stroke(q[0].rings, S, ox, oy, wd, 84, 85, 87, 1.0)
+		elif kd == "taxiway": c.stroke(q[0].rings, S, ox, oy, wd, 98, 99, 100, 1.0)
+		elif pr.get("rail", false) or kd.contains("rail") or kd.contains("tram"): c.stroke(q[0].rings, S, ox, oy, wd, 94, 86, 78, 1.0)
+		elif dirt: c.stroke(q[0].rings, S, ox, oy, wd, 172, 148, 112, 0.75)
+		elif q[1] > 12: c.stroke(q[0].rings, S, ox, oy, wd, 112, 112, 114, 1.0)
+		else: c.stroke(q[0].rings, S, ox, oy, wd, 130, 128, 124, 1.0)
+	var sh := clampf(metre * 4, 1, 9); var B: Array = V.get("buildings", []).filter(func(F) -> bool: return F.type == 3)
+	if metre * 9 > 1.5:
+		for F in B: c.fill(F.rings, S, ox, oy, 10, 14, 20, 0.34, Callable(), sh * 0.7, -sh * 0.5)
+	for F in B:
+		if F.rings.is_empty() or F.rings[0].size() < 2: continue
+		var hv := sin(F.rings[0][0] * 12989.8 + F.rings[0][1] * 78233.1) * 43758.5; var q: Array = ROOFS[int((hv - floorf(hv)) * ROOFS.size()) % ROOFS.size()]; c.fill(F.rings, S, ox, oy, q[0], q[1], q[2], 1.0)
+	# where the water is, for the ripples and the sky in it
+	var wm: Mask = null
+	if not wets.is_empty():
+		wm = Mask.new(DEM, DEM)
+		for F in wets: wm.fill(F.rings, S, S, -ox * S, -oy * S, 1)
+		for q in roads:
+			if q[1] * metre > 0.8:
+				for r in q[0].rings: wm.stroke(r, q[1] * metre, S, S, -ox * S, -oy * S, 0)
+		for F in V.get("pier_polygons", []): wm.fill(F.rings, S, S, -ox * S, -oy * S, 0)
+	# fine grain, so nothing looks like a flat colour
+	var d := c.d; var out := PackedByteArray(); out.resize(DEM * DEM * 4); var qn := ((x * 73856093) ^ (y * 19349663)) & 0xFFFFFFFF
+	for i in DEM * DEM:
+		qn = (qn * 1664525 + 1013904223) & 0xFFFFFFFF; var e := ((qn >> 24) - 128) * 0.055; var o := i * 3; var p := i * 4
+		out[p] = clampi(int(d[o] + e), 0, 255); out[p + 1] = clampi(int(d[o + 1] + e), 0, 255); out[p + 2] = clampi(int(d[o + 2] + e), 0, 255); out[p + 3] = 204 if (wm != null and wm.d[i] != 0) else 255
+	return Image.create_from_data(DEM, DEM, false, Image.FORMAT_RGBA8, out)
+
 ## four smaller pictures side by side as one
 func _quads(urls: Array, pri: float, drop: Callable) -> Variant:
 	var res := [null, null, null, null]; var left := [4]; var j := Job.new()
@@ -315,7 +446,9 @@ func _image(z: int, x: int, y: int, pri: float, drop: Callable) -> Variant:
 		if im is bool: return false
 		if im == null: return null
 		var up2 = await _wide_one(x, y, pri); await _work(func() -> bool: _calm(im); _fit(im, up2, z, x, y); return true); return [im, true]
-	return null      # levels 14 to 16 without an air photo: the painted ground is not here yet, the square keeps the picture above it
+	var pm = await _painted(z, x, y, pri, drop)      # no air photo here: paint the ground from the soft picture and the map drawing
+	if pm is bool: return false
+	return [pm, z < 16] if pm != null else null
 
 # ---------------------------------------------------------------- squares of ground
 static func _key(z: int, x: int, y: int) -> int: return z * 1000000000000 + x * 1000000 + y

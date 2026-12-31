@@ -21,10 +21,10 @@ void vertex() {
 void fragment() {
 	vec3 rel = wp - CAMERA_POSITION_WORLD; float dist = length(rel); vec3 gn = normalize(nw.xyz);
 	vec2 pu = uve * u_pic.x + u_pic.yz, q = pu * 512.0; vec2 dx = dFdx(q), dy = dFdy(q);
-	vec3 img = texture(map, pu).rgb; img = img * 1.12 / (1.0 + img * 0.75);      // tame the blown-out sand and roofs
+	vec4 pic = texture(map, pu); vec3 img = pic.rgb; img = img * 1.12 / (1.0 + img * 0.75);      // tame the blown-out sand and roofs
 	float lum = dot(img, vec3(0.3, 0.59, 0.11)), soft = smoothstep(0.75, 0.18, sqrt(max(dot(dx, dx), dot(dy, dy))));      // soft: how far one dot of the picture is stretched
 	float flat_k = smoothstep(0.9965, 0.9997, gn.y), bl = (img.b - img.r) / (img.r + img.b + 0.004);
-	float water = clamp(nw.w + smoothstep(0.16, 0.42, bl) * smoothstep(0.105, 0.055, lum) * flat_k, 0.0, 1.0);
+	float water = clamp(nw.w + smoothstep(0.16, 0.42, bl) * smoothstep(0.105, 0.055, lum) * flat_k + smoothstep(0.97, 0.82, pic.a), 0.0, 1.0);
 	vec3 big = texture(u_detail, wp.xz / 610.0).rgb, mid = vec3(0.5), fine = vec3(0.5);
 	if (dist < 5000.0) mid = texture(u_detail, wp.xz / 47.0).rgb;
 	if (dist < 260.0) fine = texture(u_detail, wp.xz / 3.7).rgb;
