@@ -151,7 +151,7 @@ func make_rig(plane: Node3D, PL: Dictionary) -> Rig: return Rig.new(plane, PL.id
 func _ready() -> void:
 	if OS.has_feature("mobile"): MAX = 320
 	var q := QuadMesh.new(); q.size = Vector2(2, 2); mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = q; mm.instance_count = MAX; mm.visible_instance_count = 0
-	pmat = ShaderMaterial.new(); pmat.shader = load("res://shaders/puff.gdshader"); pmat.set_shader_parameter("tC", load("res://tex/cloud.webp")); pmat.render_priority = 10
+	pmat = ShaderMaterial.new(); pmat.shader = load("res://shaders/puff.gdshader"); pmat.set_shader_parameter("tC", load("res://tex/cloud.webp")); pmat.set_shader_parameter("u_noise", load("res://tex/puffn.png")); pmat.render_priority = 10
 	mmi = MultiMeshInstance3D.new(); mmi.multimesh = mm; mmi.material_override = pmat; mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mmi.custom_aabb = AABB(Vector3.ONE * -1e7, Vector3.ONE * 2e7); add_child(mmi); buf.resize(MAX * 20)
 	tips = [Ribbon.new(self, 1.4, 0.022, 0.24, 0.55, true), Ribbon.new(self, 1.4, 0.022, 0.24, 0.55, true)]; strakes = [Ribbon.new(self, 0.15, 0.03, 0.34, 0.26, true), Ribbon.new(self, 0.15, 0.03, 0.34, 0.26, true)]; trails = [Ribbon.new(self, 16, 0.6, 5, 0.6), Ribbon.new(self, 16, 0.6, 5, 0.6)]
 
@@ -268,6 +268,6 @@ func draw(dt: float, cam: Camera3D) -> void:
 		for i in n:
 			var p: Dictionary = L[i]; var u: float = p.age / p.life; var a: float = p.a * (1 - u) * (1 - u * 0.4) * smooth(0, 0.06, u) * smooth(p.s * 0.4, p.s * 1.6, sqrt(p.d)); var o := i * 20
 			buf[o] = 1; buf[o + 1] = 0; buf[o + 2] = 0; buf[o + 3] = p.x; buf[o + 4] = 0; buf[o + 5] = 1; buf[o + 6] = 0; buf[o + 7] = p.y; buf[o + 8] = 0; buf[o + 9] = 0; buf[o + 10] = 1; buf[o + 11] = p.z
-			buf[o + 12] = p.c[0]; buf[o + 13] = p.c[1]; buf[o + 14] = p.c[2]; buf[o + 15] = a; buf[o + 16] = p.rot; buf[o + 17] = p.k + (16 if p.hot > 0 else 0); buf[o + 18] = p.s; buf[o + 19] = p.gh
+			buf[o + 12] = p.c[0]; buf[o + 13] = p.c[1]; buf[o + 14] = p.c[2]; buf[o + 15] = a; buf[o + 16] = p.rot; buf[o + 17] = p.k + (16 if p.hot > 0 else 0) + minf(u, 0.98); buf[o + 18] = p.s; buf[o + 19] = p.gh
 		mm.buffer = buf; mm.visible_instance_count = n
 	for r in tips + strakes + trails: (r as Ribbon).draw(c, dt)

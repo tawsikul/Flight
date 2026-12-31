@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+#include "air.gdshaderinc"
 // A ribbon of vapour or smoke behind a wing tip or an engine (the "ribbon" shaders in fx.js).
 // kind 0: a plain soft band (the trails high up). 1: two threads wound round each other that melt into a loose tube (wing tips). 2: coloured smoke.
 uniform sampler2D u_detail : repeat_enable;
@@ -21,5 +22,6 @@ void fragment() {
 		soft = smoothstep(0.0, 0.75, ee) * mix(0.95, smoothstep(0.12 + 0.45 * u, 0.62 + 0.35 * u, n + 0.24), smoothstep(0.0, 0.16, u)); lump = 0.62 + 0.62 * n - 0.16 * yy;
 	}
 	float a = vl.x * soft; if (a < 0.003) discard;
-	ALBEDO = lit * (kind == 2 ? mix(u_tint, vec3(1.0), 0.12) * lump : vec3(1.0)); ALPHA = clamp(a, 0.0, 1.0);
+	vec3 thr, add; air((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz, CAMERA_POSITION_WORLD.y, thr, add);
+	ALBEDO = lit * (kind == 2 ? mix(u_tint, vec3(1.0), 0.12) * lump : vec3(1.0)) * thr + add; ALPHA = clamp(a, 0.0, 1.0);
 }
