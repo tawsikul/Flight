@@ -50,6 +50,7 @@ func peek(d: int) -> String:
 	var a := all(); return name_of(a[(a.find(id) + d + a.size()) % a.size()])
 func step(d: int) -> void:
 	var a := all(); pick(a[(a.find(id) + d + a.size()) % a.size()])
+const SEAT_CAMS := ["captain", "first", "third", "fourth"]
 func inside() -> bool: return CAMS[cur].has("seat")
 
 func use(k: String) -> void:

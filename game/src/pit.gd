@@ -43,7 +43,7 @@ static func place(an: Array, v: Dictionary) -> Transform3D:
 const Person := preload("res://src/person.gd")
 const DRESS := {"prop": "ga", "fighter": "jet", "airliner": "cap"}
 const LAP := [10, -6, 8, 10, 14, 20, 10, 17, 24, 12, 20, 28, 14, 23, 32, 16, 0, 0, 0, 0]
-static var grips := {}; var me: Person; var mem := {}
+static var grips := {}; var leaf: Node3D = null; var bend := Vector2.ZERO; var me: Person; var mem := {}
 func _dress(kind: String) -> void:
 	if grips.is_empty(): grips = JSON.parse_string(FileAccess.get_file_as_string("res://data/seats.json"))
 	me = Person.new(); add_child(me); me.setup(DRESS.get(kind, "ga")); me.recorded = false
@@ -84,7 +84,7 @@ func sit(kind: String, seat: int, at: Vector3, flies: bool, look: Vector2, pedal
 			for j in 20: g2.append(lerpf(m.from[3][j], g[j], minf(1, k * 1.4)))
 			g = g2
 		m.last = [w, fd, n, g]; S.hands[f] = {"w": _a(w), "f": _a(fd), "n": _a(n), "g": g, "c": q.c}
-	me.pose({"mode": "sit", "speed": 0.0, "seat": S, "bend": [0.0, 0.0, 0.0], "tuck": 0.2 * smoothstep(0.25, 1.0, -look.y), "look": [clampf(-look.x * 0.3, -0.25, 0.25), 0.0]}, dt); me.position = at - me.sit_eye
+	me.pose({"mode": "sit", "speed": 0.0, "seat": S, "bend": [bend.x, bend.y, 0.0], "tuck": 0.2 * smoothstep(0.25, 1.0, -look.y), "look": [clampf(-look.x * 0.3, -0.25, 0.25), 0.0]}, dt); me.position = at - me.sit_eye
 
 # ---------------------------------------------------------------- fingers on switches and levers
 const LEVERS := {"thr": 0.0, "spoil": 0.0, "flaps": 0.0, "brake": 0.0, "trim": -1.0, "gear": 0.0}      # what a lever drives, and its lowest value
@@ -174,6 +174,7 @@ func setup(plane: String) -> void:
 		for r in p.get("an", []):
 			if near > 0 and r.ch == "rud" and r.k == "t": r.o += near * signf(r.a[2])
 		var g := Node3D.new(); g.name = p.name; add_child(g); node[p.name] = g; parts.append({"g": g, "an": p.get("an", []), "key": "", "name": p.name})
+	if H.has("leaf"): leaf = Node3D.new(); leaf.position = _v(H.leaf); add_child(leaf); node["leaf"] = leaf
 	movers = H.movers; sw = H.switches; tab = PackedFloat32Array(); tab.resize((movers.size() + 1) * 16)
 	for r in movers.size() + 1:
 		for d in 4: tab[r * 16 + d * 5] = 1.0
@@ -186,7 +187,13 @@ func setup(plane: String) -> void:
 		for s2 in [false, true]: M[k + str(s2)] = _mat(k, H.mats[k], s2)
 	for m in H.meshes:
 		var mi := S.find_child(m.node, true, false) as MeshInstance3D; S.remove_child(mi); mi.owner = null; (node.get(m.part, self) as Node3D).add_child(mi); mi.material_override = M[m.mat + str(m.sw)]; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.custom_aabb = AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6))
-	S.free(); _screens(); ok = true
+		if m.part == "leaf": mi.position = -leaf.position
+	S.free()
+	if file == "conc" or file == "a225":      # the droop-nose planes' door: a plain plate with a kick plate and two handles
+		leaf = Node3D.new(); leaf.position = Vector3(0.177, 0, 3.30); add_child(leaf)
+		for q in [[Vector3(0.626, 1.52, 0.035), Vector3(0.313, -0.42, 0), Color("9aa09a"), 0.7, 0.0], [Vector3(0.40, 0.50, 0.006), Vector3(0.313, -0.88, -0.019), Color("8a9092"), 0.35, 0.9], [Vector3(0.12, 0.018, 0.018), Vector3(0.53, -0.42, -0.045), Color("8a9092"), 0.35, 0.9], [Vector3(0.12, 0.018, 0.018), Vector3(0.53, -0.42, 0.045), Color("8a9092"), 0.35, 0.9]]:
+			var b := BoxMesh.new(); b.size = q[0]; var mi := MeshInstance3D.new(); mi.mesh = b; mi.position = q[1]; var s := ShaderMaterial.new(); s.shader = load("res://shaders/pit.gdshader"); var c2: Color = (q[2] as Color).srgb_to_linear(); s.set_shader_parameter("u_col", Vector4(c2.r, c2.g, c2.b, 1)); s.set_shader_parameter("u_rough", q[3]); s.set_shader_parameter("u_metal", q[4]); mi.material_override = s; mats.append(s); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.custom_aabb = AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6)); leaf.add_child(mi)
+	_screens(); ok = true
 const EVERY := {"hud": 0.032, "pfd": 0.055, "ded": 0.2, "nd": 0.19, "eng": 0.24, "map": 0.4, "wideL": 0.09, "wideR": 0.16, "tdi": 0.11, "teb": 0.5, "num0": 0.3, "num1": 0.3, "num2": 0.3, "num3": 0.3, "num4": 0.3, "com1": 2.0, "com2": 2.0}
 ## one picture for each kind of page; two screens that show the same page share it
 func _screens() -> void:

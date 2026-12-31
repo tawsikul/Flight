@@ -3,7 +3,7 @@ render_mode blend_mix, depth_draw_never, cull_disabled, fog_disabled, ambient_li
 #include "air.gdshaderinc"
 // The inside of the cockpit. It is stored around the pilot's eyes and never leaves that small space: g_pit says how the eyes look at it, so nothing trembles
 // however far from the middle of the world the plane is. The sun and its shadows come from the real place.
-global uniform mat4 g_pit;           // cockpit -> eyes
+global uniform mat4 g_pit; global uniform float g_pit_z;           // cockpit -> eyes
 uniform sampler2D u_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_hide : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D t_hide_n : filter_linear_mipmap, repeat_enable;      // a scan of real leather
 uniform bool has_map = false; uniform bool letters = false; uniform bool glow = false; uniform bool one_side = false;      // one_side: clothes, seen only from outside
@@ -22,7 +22,7 @@ void vertex() {
 	k_o = VERTEX; k_n = NORMAL; w_n = mat3(MODEL_MATRIX) * NORMAL;
 	if (letters) VERTEX += NORMAL * 0.0004;
 	MODELVIEW_MATRIX = g_pit * MODEL_MATRIX; MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
-	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)); POSITION.z = (POSITION.z + POSITION.w) * 0.5;      // always in front of the world, the plane's own outside included
+	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)); POSITION.z = mix(POSITION.z, (POSITION.z + POSITION.w) * 0.5, g_pit_z);      // always in front of the world, the plane's own outside included
 }
 vec3 lamp(vec3 at, vec3 c, float reach, vec3 p, vec3 n) { vec3 d = at - p; float r2 = dot(d, d), r = sqrt(r2); float f = clamp(1.0 - pow(r / reach, 4.0), 0.0, 1.0); return c * f * f / max(r2, 0.01) * max(dot(n, d / max(r, 0.001)), 0.0); }
 void fragment() {

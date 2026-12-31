@@ -9,7 +9,7 @@ const TIMES := {"morning": {"el": 24.0, "az": 118.0, "dust": 6e-6, "haze": 3.3e-
 	"sunset": {"el": 5.5, "az": 262.0, "dust": 8e-6, "haze": 4e-5, "exp": 1.7, "fill": 1.5, "mist": 6e-4}, "dusk": {"el": -1.5, "az": 268.0, "dust": 6e-6, "haze": 3.8e-5, "exp": 5.5, "fill": 1.1, "mist": 9e-4},
 	"night": {"el": 40.0, "az": 148.0, "dust": 3e-6, "haze": 2.6e-5, "exp": 7.0, "fill": 1.5, "mist": 0.0, "moon": true}}
 const STEPS := [[-7.0, 6e-6, 3.6e-5, 15.0, 1.1, 3e-4], [-4.0, 6e-6, 3.8e-5, 10.0, 1.1, 6e-4], [-1.5, 6e-6, 3.8e-5, 5.5, 1.1, 9e-4], [2.0, 7e-6, 4e-5, 2.7, 1.3, 7e-4], [5.5, 8e-6, 4e-5, 1.7, 1.5, 6e-4], [12.0, 7e-6, 3.7e-5, 1.2, 1.9, 7e-4], [24.0, 6e-6, 3.3e-5, 0.95, 2.1, 5e-4], [56.0, 4e-6, 2.3e-5, 0.8, 2.1, 1.2e-4]]
-const NAMES := {"g_pit": RenderingServer.GLOBAL_VAR_TYPE_MAT4, "g_sky": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_cloud": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_sun_h": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_sky_turn": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_ex": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_fill": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_night": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_sun_k": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_mist": RenderingServer.GLOBAL_VAR_TYPE_FLOAT,
+const NAMES := {"g_pit": RenderingServer.GLOBAL_VAR_TYPE_MAT4, "g_cab": RenderingServer.GLOBAL_VAR_TYPE_MAT4, "g_pit_z": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_sky": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_cloud": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_sun_h": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_sky_turn": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_ex": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_fill": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_night": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_sun_k": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_mist": RenderingServer.GLOBAL_VAR_TYPE_FLOAT,
 	"g_sun_dir": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_e": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_col": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_fog_c": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_amb_up": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_amb_dn": RenderingServer.GLOBAL_VAR_TYPE_VEC3,
 	"g_haze": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_fog": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_cloud_p": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_cam": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_sun_hp": RenderingServer.GLOBAL_VAR_TYPE_VEC4}
 static var ready := false; static var blank: ImageTexture
@@ -26,7 +26,7 @@ static func declare() -> void:
 		elif t == RenderingServer.GLOBAL_VAR_TYPE_VEC3: v = Vector3.ZERO
 		elif t == RenderingServer.GLOBAL_VAR_TYPE_VEC4: v = Vector4.ZERO
 		RenderingServer.global_shader_parameter_add(n, t, v)
-	put("g_haze", Vector4(7e-5, 1500, 0, 0)); put("g_fog", Vector4(0, 2400, 0, 0)); put("g_ex", 1.0); put("g_sun_dir", Vector3(0, 1, 0)); put("g_sun_hp", Vector4(0, 0, 0, 0)); put("g_cloud_p", Vector4(0, 0, 1.0 / 14000.0, 0))
+	put("g_pit_z", 1.0); put("g_haze", Vector4(7e-5, 1500, 0, 0)); put("g_fog", Vector4(0, 2400, 0, 0)); put("g_ex", 1.0); put("g_sun_dir", Vector3(0, 1, 0)); put("g_sun_hp", Vector4(0, 0, 0, 0)); put("g_cloud_p", Vector4(0, 0, 1.0 / 14000.0, 0))
 static func put(n: String, v: Variant) -> void: RenderingServer.global_shader_parameter_set(n, v.get_rid() if v is Texture2D else v)
 
 func _init() -> void:

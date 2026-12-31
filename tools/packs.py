@@ -20,12 +20,13 @@ def groups(G):
         elif f.startswith('models/'): k = 'models'
         elif f.startswith('people/'): k = 'people'
         elif f.startswith('pits/'): k = 'pits'
+        elif f.startswith('cabins/'): k = 'cabins'
         elif f.startswith('planes/'):
             b = os.path.basename(f); own = [p for p in planes if b.startswith(p + '.') or b.startswith(p + '-')]
             k = 'plane-' + max(own, key=len) if own else 'planes-common'
         else: k = 'code'
         g.setdefault(k, []).append(f)
-    order = [k for k in ('tex', 'snd', 'models', 'people', 'pits', 'data', 'planes-common') if k in g] + sorted(k for k in g if k.startswith('plane-')) + ['code']
+    order = [k for k in ('tex', 'snd', 'models', 'people', 'pits', 'cabins', 'data', 'planes-common') if k in g] + sorted(k for k in g if k.startswith('plane-')) + ['code']
     seed = ENGINE + open(os.path.join(G, 'project.godot')).read().split('[importer_defaults]')[-1]
     H = {}
     for k in order:

@@ -178,8 +178,16 @@ func lights(tt: float, night: float, L: Dictionary, on := true) -> void:
 	lamp_mat.set_shader_parameter("night", night)
 
 ## seen from inside: the outer shape stays (nose, wings, propeller, its shadow in the cockpit); only its window glass goes
-func _exit_tree() -> void: from_inside(false)
+func _exit_tree() -> void: from_inside(false); from_cabin(false)
 var inside := false; var was_cast := {}
+## from the cabin the hull is not in the way: only its outer side is drawn
+var cabin := false
+func from_cabin(on: bool) -> void:
+	if on == cabin: return
+	cabin = on
+	for k in sheet.mats:
+		var mt := make_material(P.id, sheet.mats[k])
+		if mt is StandardMaterial3D and not sheet.mats[k].get("glass", 0): mt.cull_mode = BaseMaterial3D.CULL_BACK if on else BaseMaterial3D.CULL_DISABLED
 func from_inside(on: bool) -> void:
 	if on == inside: return
 	inside = on

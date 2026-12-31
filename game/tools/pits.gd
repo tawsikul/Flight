@@ -1,9 +1,9 @@
 extends SceneTree
 ## packs the cockpits taken out of the browser game (check/bake_in.py) into one scene file each: pits/<id>.scn. Run once: godot --headless --path . -s tools/pits.gd
 func _init() -> void:
-	for f in DirAccess.get_files_at("/home/claude/fg/pits"):
+	for f in DirAccess.get_files_at("/home/claude/fg/pits_cut"):
 		if not f.ends_with(".json"): continue
-		var id := f.get_basename(); var H: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("/home/claude/fg/pits/" + f)); var B := FileAccess.get_file_as_bytes("/home/claude/fg/pits/%s.bin" % id); var root := Node3D.new(); root.name = "pit"; var i := 0
+		var id := f.get_basename(); var H: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("/home/claude/fg/pits_cut/" + f)); var B := FileAccess.get_file_as_bytes("/home/claude/fg/pits_cut/%s.bin" % id); var root := Node3D.new(); root.name = "pit"; var i := 0
 		for m in H.meshes:
 			var g: Array = []
 			for q in m.at: g.append(B.slice(q[0], q[0] + q[1]))
