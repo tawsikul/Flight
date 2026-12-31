@@ -248,7 +248,10 @@ func _process(dt: float) -> void:
 	spray.feed(s.wet > 0 and s.crashed == "", Vector3(s.wet_at[0], s.wet_at[1], s.wet_at[2]), s.wet_v, Vector3(s.v[0], 0, s.v[2]).normalized()); wet_say -= dt
 	if s.wet > 0 and wet_say <= 0 and screen == "fly": wet_say = 5.0; say("%s wing is cutting through the water" % ("Left" if s.wet == 1 else "Right"), 3)
 	globe.step(dt if screen != "sheet" or not paused else 0.0); _place(dt); _camera(dt); globe.draw()
-	if globe.on: globe.E.set_weather(weather.wet_now, weather.snow_now)
+	if globe.on:
+		globe.E.set_weather(weather.wet_now, weather.snow_now)
+		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)
+			var dk = globe.deck(s.p[0], s.p[2]); World.deck_k += ((dk.k if dk != null else 1.0) - World.deck_k) * minf(1.0, dt * 3)
 	else: forest.update(cam.global_position)
 	H.mini_hide = globe.on; H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:

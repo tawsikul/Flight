@@ -72,7 +72,7 @@ func m_y(z: float) -> float: return A.Y + z / A.k
 
 # ---------------------------------------------------------------- fetching
 ## gives the bytes, null when there is nothing there (the sea, or past the sharpest level), or false when it could not be had
-func _fetch_url(url: String, pri: float, drop := Callable()) -> Variant:
+func _fetch_url(url: String, pri := 0.0, drop := Callable()) -> Variant:
 	var j := Job.new(); _queue.append({"url": url, "pri": pri, "drop": drop, "job": j, "tries": 0}); _pump()
 	if not j.fin: await j.done
 	return j.out
@@ -163,7 +163,58 @@ func raw_at(X: float, Y: float) -> float:
 	return 0.0
 func ground_at(x: float, z: float) -> float:
 	var h := maxf(0.0, raw_at(m_x(x), m_y(z))); return shape.call(x, z, h) if shape.is_valid() else h
-func is_water(x: float, z: float) -> bool: return raw_at(m_x(x), m_y(z)) <= 0.0
+# ---------------------------------------------------------------- map drawings (OpenStreetMap, packed as vector tiles)
+const Mvt = preload("res://src/mvt.gd")
+const Mask = preload("res://src/mask.gd")
+const LAYERS := ["ocean", "water_polygons", "water_lines", "land", "sites", "streets", "street_polygons", "buildings", "bridges", "pier_polygons"]
+var _draw := {}; var _draw_n: Array = []; var _wet := {}; var _wet_n: Array = []
+## the drawing of one 2 km square: {layer: [{type, props, rings}]}, empty when there is none
+func drawing(z: int, x: int, y: int, pri := 50.0) -> Dictionary:
+	var k := "%d/%d/%d" % [z, x, y]
+	if not _draw.has(k):
+		var j := Job.new(); _draw[k] = j; _draw_n.append(k)
+		while _draw_n.size() > 90: _draw.erase(_draw_n.pop_front())
+		var b = await _fetch_url(VT + "osm-vector/" + k, pri)
+		if b is PackedByteArray: j.finish(await _work(func() -> Dictionary: return Mvt.parse(b, LAYERS)))
+		else:
+			j.finish({})
+			if b is bool: _draw.erase(k); _draw_n.erase(k)      # could not be had: ask again another time
+		return j.out
+	var w: Job = _draw[k]
+	if not w.fin: await w.done
+	return w.out
+## runways, taxiways and aprons in a square
+func strips(x: int, y: int) -> Dictionary:
+	var V: Dictionary = await drawing(14, x, y, 300); var o := {"runway": [], "taxiway": [], "area": [], "house": []}
+	for F in V.get("streets", []):
+		var kd = F.props.get("kind", "")
+		if o.has(kd) and kd != "area" and kd != "house" and F.type == 2:
+			for r in F.rings: o[kd].append(r)
+	for F in V.get("street_polygons", []):
+		var kd := str(F.props.get("kind", ""))
+		if kd.contains("runway") or kd.contains("taxiway") or kd.contains("apron"):
+			for r in F.rings: o.area.append(r)
+	if not (o.runway.is_empty() and o.taxiway.is_empty() and o.area.is_empty()):
+		for F in V.get("buildings", []):
+			if not F.rings.is_empty() and F.rings[0].size() > 6: o.house.append(F.rings[0])
+	return o
+## which spots are water, on a grid of 256 by 256 for one 2 km square
+func _wet_load(t: Dictionary, x: int, y: int) -> void:
+	var V: Dictionary = await drawing(14, x, y, 50)
+	t.m = await _work(func() -> PackedByteArray:
+		var mk := Mask.new(256, 256)
+		for F in V.get("ocean", []) + V.get("water_polygons", []):
+			var kd := str(F.props.get("kind", ""))
+			if kd.contains("swimming") or kd.contains("glacier"): continue
+			mk.fill(F.rings, 256, 256, 0, 0)
+		return mk.d)
+func is_water(x: float, z: float) -> bool:
+	var X := m_x(x) * 16384.0; var Y := m_y(z) * 16384.0; var i := floori(X); var j := floori(Y); var k := i * 1000000 + j; var t = _wet.get(k)
+	if t == null:
+		t = {"m": null}; _wet[k] = t; _wet_n.append(k)
+		while _wet_n.size() > 40: _wet.erase(_wet_n.pop_front())
+		_wet_load(t, i, j)
+	return t.m[floori((Y - j) * 256) * 256 + floori((X - i) * 256)] != 0 if t.m != null else raw_at(X / 16384.0, Y / 16384.0) <= 0.0
 
 # ---------------------------------------------------------------- pictures of the ground
 static func _usa(la: float, lo: float) -> bool: return (la > 24.4 and la < 49.4 and lo > -125 and lo < -66.8) or (la > 18.8 and la < 22.4 and lo > -160.6 and lo < -154.6) or (la > 17.8 and la < 18.6 and lo > -67.4 and lo < -65.1)

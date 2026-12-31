@@ -5,6 +5,7 @@ extends Node3D
 const Earth = preload("res://src/earth.gd")
 const World = preload("res://src/world.gd")
 const Rng = preload("res://src/rng.gd")
+const Mask = preload("res://src/mask.gd")
 const ROUND := 40075016.7
 const DEG := PI / 180.0
 
@@ -140,12 +141,40 @@ func _build(p: Dictionary) -> Variant:
 		if not t.done: await (t.wait as Earth.Job).done
 		if not t.bad: got += 1
 	if port.dead or (got == 0 and not waits.is_empty()): return null      # no heights at all: the internet is away
+	var lines := {"runway": [], "taxiway": []}; var areas: Array = []; var houses: Array = []; var left := [(tj1 - tj0 + 1) * (ti1 - ti0 + 1)]; var all := Earth.Job.new()
+	for j in range(tj0, tj1 + 1):
+		for i in range(ti0, ti1 + 1): _strips_one(i, j, X0, Y0, k, lines, areas, houses, left, all)
+	if not all.fin: await all.done
+	if port.dead: return null
+	# the map drawing knows better than the list where each runway lies: slide it onto the drawn line
 	for r in rw:
+		var d0: Vector2 = r.b - r.a; var L0 := maxf(d0.length(), 1.0); var dx: float = d0.x / L0; var dz: float = d0.y / L0; var lo := 1e9; var hi := -1e9; var sx := 0.0; var sy := 0.0; var sxx := 0.0; var sxy := 0.0; var n := 0.0
+		for t in lines.runway:
+			for i in range(2, t.size(), 2):
+				var ex: float = t[i] - t[i - 2]; var ez: float = t[i + 1] - t[i - 1]; var l := Vector2(ex, ez).length()
+				if l < 20 or absf(ex * dz - ez * dx) / l > 0.07: continue
+				for j in [i - 2, i]:
+					var px: float = t[j] - r.a.x; var pz: float = t[j + 1] - r.a.y; var al := px * dx + pz * dz; var ac := pz * dx - px * dz
+					if absf(ac) > 90 or al < -700 or al > L0 + 700: continue
+					lo = minf(lo, al); hi = maxf(hi, al); sx += al * l; sy += ac * l; sxx += al * al * l; sxy += al * ac * l; n += l
+		if n > 0 and hi - lo > L0 * 0.72 and hi - lo < L0 * 1.45:
+			var dd := n * sxx - sx * sx; var mm := (n * sxy - sx * sy) / dd if absf(dd) > 1 else 0.0; var c := (sy - mm * sx) / n
+			var pt := func(al: float) -> Vector2: return Vector2(r.a.x + dx * al - dz * (mm * al + c), r.a.y + dz * al + dx * (mm * al + c))
+			var na: Vector2 = pt.call(lo); var nb: Vector2 = pt.call(hi); r.a = na; r.b = nb
 		var d: Vector2 = r.b - r.a; var L := maxf(d.length(), 1.0); r["len"] = L; r["dx"] = d.x / L; r["dz"] = d.y / L; r["x"] = (r.a.x + r.b.x) / 2; r["z"] = (r.a.y + r.b.y) / 2; r["hdg"] = fposmod(atan2(r.dx, -r.dz) / DEG + 360, 360); r["big"] = L > 2000
 	rw.sort_custom(func(a, b) -> bool:
 		if a.soft != b.soft: return not a.soft
 		return a.len * (1.0 if a.wid > 25 else 0.7) > b.len * (1.0 if b.wid > 25 else 0.7))
 	var main: Dictionary = rw[0]
+	var reach := func(x: float, z: float) -> float:
+		var d := 1e9
+		for r in rw:
+			var px: float = x - r.x; var pz: float = z - r.z; var al: float = absf(px * r.dx + pz * r.dz) - r.len / 2; var ac: float = absf(pz * r.dx - px * r.dz); d = minf(d, Vector2(maxf(0, al), ac).length())
+		return d
+	var tw := 23.0 if p.size == 2 else (17.0 if p.size == 1 else 10.0)
+	var taxi: Array = lines.taxiway.filter(func(t) -> bool: return t.size() >= 4 and reach.call(t[0], t[1]) < 2300 and reach.call(t[t.size() - 2], t[t.size() - 1]) < 2300)
+	for t in taxi:
+		for i in range(0, t.size(), 2): x0 = minf(x0, t[i] - 300); x1 = maxf(x1, t[i] + 300); z0 = minf(z0, t[i + 1] - 300); z1 = maxf(z1, t[i + 1] + 300)
 	# ---- level the ground: the free height map has every hangar and tree in it, so smooth it out under the airport ----
 	var C := 40.0; var gw := ceili((x1 - x0) / C) + 1; var gh := ceili((z1 - z0) / C) + 1; var raw := PackedFloat32Array(); raw.resize(gw * gh)
 	for j in gh:
@@ -167,6 +196,10 @@ func _build(p: Dictionary) -> Variant:
 		for r in rw:
 			var al: float = -r.len / 2 - 90
 			while al <= r.len / 2 + 90: stamp.call(r.x + r.dx * al, r.z + r.dz * al, 190.0); al += 40
+		for t in taxi:
+			for i in range(2, t.size(), 2):
+				var l := Vector2(t[i] - t[i - 2], t[i + 1] - t[i - 1]).length(); var n := maxi(1, ceili(l / 40.0))
+				for e in n + 1: stamp.call(t[i - 2] + (t[i] - t[i - 2]) * e / n, t[i - 1] + (t[i + 1] - t[i - 1]) * e / n, 130.0)
 		return [H, _blur(K, gw, gh, 1, 2)])
 	if port.dead: return null
 	var g := {"x0": x0, "z0": z0, "x1": x1, "z1": z1, "gw": gw, "gh": gh, "H": lev[0], "K": lev[1]}; port["g"] = g
@@ -185,8 +218,29 @@ func _build(p: Dictionary) -> Variant:
 		for c in (str(p.icao) if str(p.icao) != "" else str(p.name)) + str(r.ids[0]): h = (h * 31 + c.unicode_at(0)) % 9973
 		var age := 0.7 + 0.75 * h / 9973.0; var base := maxf(maxf(0.15 if p.size == 2 else (0.3 if p.size == 1 else 0.7), 0.55 if r.len < 1500 else 0.0), 0.8 if r.wid < 25 else 0.0)
 		r["deck"] = {"k": 1.0, "joint": 0.0} if r.soft else {"k": base * age * (1.15 if r.hard else 1.0), "joint": minf(1, 0.25 + base * age) if r.hard else 0.0}
+	# ---- a small map of what is paved ----
+	var cell := maxf(3.0, maxf((x1 - x0) / 1500.0, (z1 - z0) / 1500.0)); var cw := ceili((x1 - x0) / cell); var ch := ceili((z1 - z0) / cell)
+	var pm: Mask = await E._work(func() -> Mask:
+		var mk := Mask.new(cw, ch)
+		for t in taxi: mk.stroke(t, tw / cell, 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
+		for t in areas: mk.fill([t], 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
+		return mk)
+	if port.dead: return null
+	port["pm"] = pm; port["cell"] = cell; port["way"] = {"k": 0.35 if p.size == 2 else (0.5 if p.size > 0 else 0.9), "joint": 0.45}; port["plan"] = {"taxi": taxi, "tw": tw, "houses": houses, "areas": areas}
 	# ---- draw it ----
 	var pin := PackedFloat32Array(); var ri := 0
+	var up := func(x: float, z: float) -> float: return port_shape(port, x, z, maxf(0, E.raw_at(X0 + x / k, Y0 + z / k)))
+	var o1 := {"p": PackedVector3Array(), "i": PackedInt32Array()}; var o2 := {"p": PackedVector3Array(), "i": PackedInt32Array()}
+	for t in taxi:
+		_ribbon(o1, t, tw, up, 0.03, 15.0)
+		if p.size > 0: _ribbon(o2, t, 0.32, up, 0.06, 15.0)
+	for v in o1.p: pin.append_array(PackedFloat32Array([v.x, v.z, v.y]))
+	for q in range(0, o1.i.size(), 3):
+		var c3: Vector3 = (o1.p[o1.i[q]] + o1.p[o1.i[q + 1]] + o1.p[o1.i[q + 2]]) / 3.0; pin.append_array(PackedFloat32Array([c3.x, c3.z, c3.y]))
+	if not o1.p.is_empty():
+		var am := _mesh_of(o1); var ta: ShaderMaterial = m.world.tar(Vector3(0.100, 0.102, 0.106), false, null); ta.set_shader_parameter("curve", Earth.CURVE); am.material_override = ta; (port.group as Node3D).add_child(am)
+	if not o2.p.is_empty():
+		var ym := _mesh_of(o2); var yl := StandardMaterial3D.new(); yl.albedo_color = Color("c98a08"); yl.roughness = 0.65; ym.material_override = yl; ym.visibility_range_end = 2500.0; (port.group as Node3D).add_child(ym)
 	for r in rw:
 		if r.soft: continue
 		var n := ceili(r.len / 30.0); var Wd := 4; var pos := PackedVector3Array(); var uv := PackedVector2Array(); var nrm := PackedVector3Array(); var idx := PackedInt32Array()
@@ -207,6 +261,53 @@ func _build(p: Dictionary) -> Variant:
 	var cd: String = p.iata if str(p.iata) != "" else p.icao
 	port["entry"] = {"real": port, "code": cd, "name": name_of(p) + ((" (" + cd + ")") if cd != "" else ""), "wid": main.wid, "x": 0.0, "z": 0.0, "hdg": main.hdg, "len": main.len, "dx": main.dx, "dz": main.dz, "elev": port.elev, "plain": 0.0}
 	return port
+
+func _strips_one(i: int, j: int, X0: float, Y0: float, k: float, lines: Dictionary, areas: Array, houses: Array, left: Array, all: Earth.Job) -> void:
+	var o: Dictionary = await E.strips(i, j); var Z := 16384.0
+	var loc := func(r) -> PackedFloat32Array:
+		var t := PackedFloat32Array(); t.resize(r.size())
+		for n in range(0, r.size(), 2): t[n] = ((i + r[n]) / Z - X0) * k; t[n + 1] = ((j + r[n + 1]) / Z - Y0) * k
+		return t
+	for nm in ["runway", "taxiway"]:
+		for r in o[nm]: lines[nm].append(loc.call(r))
+	for r in o.area: areas.append(loc.call(r))
+	for r in o.house: houses.append(loc.call(r))
+	left[0] -= 1
+	if left[0] == 0: all.finish()
+## a strip laid over the ground: middle line, width, height above the ground
+static func _ribbon(out: Dictionary, pts, w: float, up: Callable, high: float, step := 30.0, square := false) -> void:
+	var P: Array = []
+	for i in range(0, pts.size(), 2):
+		var q := Vector2(pts[i], pts[i + 1]); var n := P.size()
+		if n > 0 and (P[n - 1] as Vector2).distance_to(q) < 0.4: continue
+		if n > 0:
+			var a: Vector2 = P[n - 1]; var l := a.distance_to(q); var mm := floori(l / step)
+			for kk in range(1, mm + 1):
+				if l - kk * step > step * 0.3: P.append(a + (q - a) * kk * step / l)
+		P.append(q)
+	if P.size() < 2: return
+	var p: PackedVector3Array = out.p; var I: PackedInt32Array = out.i
+	for kk in P.size():
+		var a: Vector2 = P[maxi(0, kk - 1)]; var b: Vector2 = P[mini(P.size() - 1, kk + 1)]; var c: Vector2 = P[kk]; var d := (b - a); var l := maxf(d.length(), 1e-6); d /= l; var f := 1.0
+		if kk > 0 and kk < P.size() - 1: var e := c - a; var m2 := maxf(e.length(), 1e-6); f = minf(1.5, 1.0 / maxf(0.4, e.dot(d) / m2))
+		var n := p.size()
+		for s in [-1, 1]:
+			var x: float = c.x - d.y * s * w / 2 * f; var z: float = c.y + d.x * s * w / 2 * f; p.append(Vector3(x, up.call(x, z) + high, z))
+		if kk > 0: I.append_array(PackedInt32Array([n - 2, n, n - 1, n - 1, n, n + 1]))
+	if w > 5 and not square:
+		for c in [P[0], P[P.size() - 1]]:
+			var n := p.size(); p.append(Vector3(c.x, up.call(c.x, c.y) + high, c.y))
+			for a in 13:
+				var x: float = c.x + cos(a / 6.0 * PI) * w / 2; var z: float = c.y + sin(a / 6.0 * PI) * w / 2; p.append(Vector3(x, up.call(x, z) + high, z))
+				if a > 0: I.append_array(PackedInt32Array([n, n + a, n + a + 1]))
+	out.p = p; out.i = I
+static func _mesh_of(o: Dictionary) -> MeshInstance3D:
+	var nrm := PackedVector3Array(); nrm.resize(o.p.size()); nrm.fill(Vector3.UP); var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = o.p; arr[Mesh.ARRAY_NORMAL] = nrm; arr[Mesh.ARRAY_INDEX] = o.i
+	var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); var mi := MeshInstance3D.new(); mi.mesh = am; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; return mi
+static func port_paved(port: Dictionary, x: float, z: float) -> bool:
+	var g: Dictionary = port.g
+	if not (x > g.x0 and x < g.x1 and z > g.z0 and z < g.z1): return false
+	var pm: Mask = port.pm; return pm.at(mini(pm.w - 1, int((x - g.x0) / port.cell)), mini(pm.h - 1, int((z - g.z0) / port.cell))) != 0
 
 ## the paint on a runway (runwayPicture in scenery.js): red is paint, green is black tyre marks
 class Paint extends Control:
@@ -309,12 +410,14 @@ func _pins(x0: float, z0: float, x1: float, z1: float, tell: Callable) -> void:
 			if P[i] >= u0 and P[i] <= u1 and P[i + 1] >= v0 and P[i + 1] <= v1: tell.call(X + P[i] * c, Zz + P[i + 1] * c, P[i + 2])
 func paved(x: float, z: float) -> bool:
 	for b in built.values():
-		if port_strip(b, (x - b.ox) / b.sc, (z - b.oz) / b.sc) > 0: return true
+		var u: float = (x - b.ox) / b.sc; var v: float = (z - b.oz) / b.sc
+		if port_strip(b, u, v) > 0 or port_paved(b, u, v): return true
 	return false
 func lift(x: float, z: float) -> float:
 	for b in built.values():
-		var d := port_strip(b, (x - b.ox) / b.sc, (z - b.oz) / b.sc)
+		var u: float = (x - b.ox) / b.sc; var v: float = (z - b.oz) / b.sc; var d := port_strip(b, u, v)
 		if d > -1.4: return 0.05 * clampf(1 + d / 1.4, 0, 1)
+		if port_paved(b, u, v): return 0.03
 	return 0.0
 func deck(x: float, z: float):
 	for b in built.values():
@@ -322,6 +425,7 @@ func deck(x: float, z: float):
 		for r in b.rw:
 			var px: float = u - r.x; var pz: float = v - r.z
 			if absf(px * r.dx + pz * r.dz) < r.len / 2 + 20 and absf(pz * r.dx - px * r.dz) < r.wid / 2 + 3: return r.deck
+		if port_paved(b, u, v): return b.way
 	return null
 func _ground(x: float, z: float) -> float:
 	var h := maxf(0.0, E.raw_at(E.m_x(x), E.m_y(z)))
