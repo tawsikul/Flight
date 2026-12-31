@@ -51,3 +51,4 @@ Scans from Poly Haven (https://polyhaven.com), CC0, made smaller and packed toge
 Paint, panels, metal seams and roofing felt: made for this game. The terminals, hangars, the tower and the town walls are our own designs, grown by rules in arch.js and globe.js.
 
 - Letters: Barlow Semi Condensed, © 2017 The Barlow Project Authors, SIL Open Font License 1.1 (ui/font/OFL.txt).
+- People's movements (standing, walking, jogging, sprinting): "Universal Animation Library" by Quaternius, CC0 (https://quaternius.com/packs/universalanimationlibrary.html), fitted to our own skeleton with tools/bake_moves.py.

@@ -7,6 +7,49 @@ var R := {}; var Q := {}; var P := {}; var F := {}; var idx := {}; var parent :=
 var phase := 0.0; var amt := 0.0; var clock := randf() * 20.0; var look_y := 0.0; var look_p := 0.0; var SHORT := {"chest": 1.0, "neck": 1.0, "clavL": 1.0, "clavR": 1.0}; var short := 0.0
 var sit_eye := Vector3.ZERO; var lean_now = null
 static var cache := {}
+## Recorded movement (data/moves.*, baked by tools/bake_moves.py from Quaternius' Universal Animation Library, CC0): standing, walking, jogging, sprinting.
+## Sitting in the cockpit, bending and crouching are still worked out from where hands and feet must be.
+static var moves := {}; const NAT := {"walk": 1.12, "formal": 1.12, "jog": 3.3, "sprint": 6.2}
+var mv_t := 0.0; var idle_t := randf(); var recorded := true
+static func _moves() -> Dictionary:
+	if moves.is_empty():
+		moves = {"ok": false}
+		if FileAccess.file_exists("res://data/moves.json") and FileAccess.file_exists("res://data/moves.bin"):
+			var h: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/moves.json")); h["data"] = FileAccess.get_file_as_bytes("res://data/moves.bin").to_float32_array(); h["ok"] = true; moves = h
+	return moves
+## one movement at a point of its loop (0..1): [hips shift, turns of the bones]
+func _clip(key: String, tau: float) -> Array:
+	var M := moves; var c: Dictionary = M.clips[key]; var n: int = c.n; var B: int = (M.bones as Array).size(); var w := 3 + B * 4; var x := fposmod(tau, 1.0) * n; var i0 := int(x) % n; var i1 := (i0 + 1) % n; var k := x - int(x); var D: PackedFloat32Array = M.data
+	var a: int = int(c.at) + i0 * w; var b: int = int(c.at) + i1 * w; var out: Array = [Vector3(D[a], D[a + 1], D[a + 2]).lerp(Vector3(D[b], D[b + 1], D[b + 2]), k)]
+	for j in B:
+		var o := 3 + j * 4; out.append(Quaternion(D[a + o], D[a + o + 1], D[a + o + 2], D[a + o + 3]).slerp(Quaternion(D[b + o], D[b + o + 1], D[b + o + 2], D[b + o + 3]), k))
+	return out
+static func _mix(a: Array, b: Array, k: float) -> Array:
+	if k <= 0.001: return a
+	if k >= 0.999: return b
+	var out: Array = [(a[0] as Vector3).lerp(b[0], k)]
+	for j in range(1, a.size()): out.append((a[j] as Quaternion).slerp(b[j], k))
+	return out
+func _recorded(v: float, back: bool, dt: float) -> void:
+	var M := moves; var wk := "formal" if outfit == "cap" else "walk"; var k1 := _smooth(1.5, 2.9, v); var k2 := _smooth(4.2, 5.6, v); var go := _smooth(0.05, 0.45, v)
+	var nat := lerpf(lerpf(NAT.walk, NAT.jog, k1), NAT.sprint, k2); var dur := lerpf(lerpf(M.clips[wk].dur, M.clips.jog.dur, k1), M.clips.sprint.dur, k2)
+	mv_t = fposmod(mv_t + (-1.0 if back else 1.0) * dt * clampf(v / nat, 0.45, 1.7) / dur * (1.0 if v > 0.02 else 0.0), 1.0); idle_t = fposmod(idle_t + dt / float(M.clips.idle.dur), 1.0)
+	var pose_m: Array = _clip(wk, mv_t + float(M.clips[wk].front_l)); var low: float = M.clips[wk].low
+	if k1 > 0.001: pose_m = _mix(pose_m, _clip("jog", mv_t + float(M.clips.jog.front_l)), k1); low = lerpf(low, M.clips.jog.low, k1)
+	if k2 > 0.001: pose_m = _mix(pose_m, _clip("sprint", mv_t + float(M.clips.sprint.front_l)), k2); low = lerpf(low, M.clips.sprint.low, k2)
+	if go < 0.999: pose_m = _mix(_clip("idle", idle_t), pose_m, go); low = lerpf(M.clips.idle.low, low, go)
+	var bones: Array = M.bones
+	for j in bones.size(): Q[bones[j]] = pose_m[j + 1]
+	P.hips = R.hips + (pose_m[0] as Vector3) + Vector3(0, (R.footL as Vector3).y - low, 0)
+	Q.neck = _eul(look_p * 0.35, look_y * 0.45, 0) * (Q.neck as Quaternion); Q.head = _eul(look_p * 0.6, look_y * 0.55, 0) * (Q.head as Quaternion)
+	for f in ["L", "R"]:
+		Q["sho" + f] = (Q["clav" + f] as Quaternion).slerp(Q["arm" + f], 0.5); Q["twi" + f] = (Q["fore" + f] as Quaternion).slerp(Q["hand" + f], 0.5)
+	for n in names:
+		var p: String = parent[n]
+		if p != "": P[n] = P[p] + (Q[p] as Quaternion) * (R[n] - R[p])
+	for f in ["L", "R"]: _fingers(f, _loose(0.42 + k1 * 0.5))
+	phase = mv_t
+
 
 static func _mat(sheet: Dictionary, k: String, skin: String) -> StandardMaterial3D:
 	var key := k + "|" + JSON.stringify(sheet.mats[k]) + "|" + (skin if k == "skin" else "")
@@ -139,6 +182,7 @@ func pose(s: Dictionary, dt: float) -> void:
 		for c in ["fore" + f, "hand" + f, "twi" + f]: scale_of[c] = k
 		var q0 := _aim(F[f].arm, F[f].palm, P["hand" + f] - P["fore" + f], hn); Q["twi" + f] = (Q["fore" + f] as Quaternion).slerp(q0, 0.6)
 		_fingers(f, H.g if (H != null and H.has("g")) else _loose(curl))
+	if recorded and not sit and (S == null or not S.has("hands")) and absf(b[0]) + absf(b[1]) + absf(b[2]) < 0.01 and low < 0.01 and _moves().ok: _recorded(absf(v), v < 0, dt); scale_of = {}
 	for n in names:
 		var p: String = parent[n]; var i: int = idx[n]
 		if p != "": sk.set_bone_pose_rotation(i, ((Q[p] as Quaternion).inverse() * Q[n]).normalized()); sk.set_bone_pose_position(i, (R[n] - R[p]) * float(scale_of.get(n, SHORT.get(n, 1.0))))
