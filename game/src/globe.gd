@@ -7,6 +7,7 @@ const World = preload("res://src/world.gd")
 const Rng = preload("res://src/rng.gd")
 const Mask = preload("res://src/mask.gd")
 const Ways = preload("res://src/ways.gd")
+const Lamps = preload("res://src/lamps.gd")
 const ROUND := 40075016.7
 const DEG := PI / 180.0
 
@@ -411,6 +412,43 @@ func _build(p: Dictionary) -> Variant:
 		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); var mi := MeshInstance3D.new(); mi.mesh = am; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		r["sign"] = {"len": r.len, "wid": r.wid, "hdg": r.hdg, "ids": _signs(r)}; var skin: ShaderMaterial = m.world.tar(Vector3(0.088, 0.089, 0.093), false, null); skin.set_shader_parameter("curve", Earth.CURVE); skin.render_priority = ri; r["skin"] = skin; r["fine"] = null
 		mi.material_override = skin; mi.sorting_offset = 0.01 * ri; (port.group as Node3D).add_child(mi); ri += 1
+	# lights: [place, colour, strength, slope that turns it red (0 = never), shines towards]
+	var pts: Array = []; var Wh := Color(1, 0.86, 0.62); var Gn := Color(0.15, 1, 0.35); var Rd := Color(1, 0.08, 0.04); var Bl := Color(0.12, 0.28, 1); var Ap := Color(1, 0.95, 0.85)
+	for r in rw:
+		if not r.lit or r.soft: continue
+		var half: float = r.len / 2
+		var L := func(al: float, ac: float, y: float, c: Color, st: float, papi := 0.0, dir := 0.0) -> void:
+			var x: float = r.x + r.dx * al - r.dz * ac; var z: float = r.z + r.dz * al + r.dx * ac; pts.append([Vector3(x, (_high(r, al) if absf(al) <= half else up.call(x, z)) + y, z), c, st, papi, dir * r.dx, dir * r.dz])
+		var al := -half
+		while al <= half:
+			for s in [-1, 1]: L.call(al, s * (r.wid / 2 + 1), 0.35, Wh, 1.0)
+			al += 60
+		for i in range(-8, 9):
+			for e in [-1, 1]: L.call(e * half, i * r.wid / 17.0, 0.3, Gn, 1.2, 0.0, e); L.call(e * (half - 1), i * r.wid / 17.0, 0.3, Rd, 1.0, 0.0, -e)
+		if p.size == 2 and r.big:
+			for e in [-1, 1]:
+				for d in range(60, 841, 60):
+					for i in range(-2, 3): L.call(e * (half + d), i * 1.2, 0.6, Ap, 1.8, 0.0, e)
+				for i in range(-6, 7):
+					if absi(i) > 2: L.call(e * (half + 300), i * 2.6, 0.6, Ap, 1.8, 0.0, e)
+		if r.len > 900:
+			for e in [-1, 1]:
+				for i in 4: L.call(e * (half - (330 if r.big else 120)), -e * (r.wid / 2 + 15 + i * 9), 0.8, Color(1, 1, 1), 3.0, (3.5 - i / 3.0) * DEG, e)
+	if p.size == 2:
+		var n := 0
+		for t in taxi:
+			for i in range(2, t.size(), 2):
+				if n >= 1400: break
+				var ex: float = t[i] - t[i - 2]; var ez: float = t[i + 1] - t[i - 1]; var l := Vector2(ex, ez).length()
+				if l < 8: continue
+				var e := 20.0
+				while e < l:
+					for s in [-1, 1]:
+						var x: float = t[i - 2] + ex * e / l - ez / l * s * (tw / 2 + 1.5); var z: float = t[i - 1] + ez * e / l + ex / l * s * (tw / 2 + 1.5)
+						if port_paved(port, x, z) or port_strip(port, x, z) > 0: continue
+						pts.append([Vector3(x, up.call(x, z) + 0.35, z), Bl, 0.5, 0.0, 0.0, 0.0]); n += 1
+					e += 45
+	if not pts.is_empty(): var lm := Lamps.new(); lm.own = pts; (port.group as Node3D).add_child(lm); port["lamps"] = lm
 	port["pins"] = pin; port["main"] = main; port["elev"] = _high(main, 0)
 	var cd: String = p.iata if str(p.iata) != "" else p.icao
 	port["entry"] = {"real": port, "code": cd, "name": name_of(p) + ((" (" + cd + ")") if cd != "" else ""), "wid": main.wid, "x": 0.0, "z": 0.0, "hdg": main.hdg, "len": main.len, "dx": main.dx, "dz": main.dz, "elev": port.elev, "plain": 0.0}
@@ -631,6 +669,9 @@ func to_here(o: Array, x: float, z: float) -> Vector2:
 	var la: float = o[0]; var k0 := ROUND * cos(la * DEG); return Vector2(E.to_x(Earth.X_(o[1]) + x / k0), E.to_z(Earth.Y_(la) + z / k0))
 func draw() -> void:
 	if on: E.update(m.cam)
+func set_dark(k: float) -> void:
+	for b in built.values():
+		if b.has("lamps") and (b.lamps as Lamps).mat != null: (b.lamps as Lamps).set_dark(k)
 func step(dt: float) -> void:
 	if not on: return
 	var was := clock; clock += dt; var p = m.s.p

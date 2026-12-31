@@ -4,7 +4,9 @@ extends MultiMeshInstance3D
 const World = preload("res://src/world.gd")
 var mat: ShaderMaterial
 
+var own: Array = []            # a real airport's lamps: given, not worked out from the island
 func _ready() -> void:
+	if not own.is_empty(): fill(own); mat.set_shader_parameter("curve", 1.0 / 12742000.0); return
 	var pts: Array = []
 	for ai in World.AIRPORTS.size():
 		var a: Dictionary = World.AIRPORTS[ai]; var half: float = a.len / 2
@@ -31,6 +33,10 @@ func _ready() -> void:
 			for i in 8: L.call(-90 + i * 112, 416, 29, Color(1, 0.8, 0.5), 9.0)
 		for e in [-1, 1]:
 			for i in 4: L.call(e * (half - (120 if ai else 330)), -e * (a.wid / 2 + 15 + i * 9), 0.8, Color(1, 1, 1), 3.0, deg_to_rad(3.5 - i / 3.0), e)
+	fill(pts)
+
+## pts: [[place, colour, strength, slope that turns it red, shines towards x, z], ...]
+func fill(pts: Array) -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; var q := QuadMesh.new(); q.size = Vector2(1, 1); mm.mesh = q; mm.instance_count = pts.size()
 	for i in pts.size():
 		var p: Array = pts[i]; var c: Color = p[1]; mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(maxf(c.r, 0.001), maxf(c.g, 0.001), maxf(c.b, 0.001))), p[0])); mm.set_instance_custom_data(i, Color(p[3], p[4], p[5], p[2]))

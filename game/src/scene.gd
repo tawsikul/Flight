@@ -11,7 +11,7 @@ const LOOK := {      # sky top, sky at the horizon, sunlight colour and strength
 	"sunset": [Color(0.42, 0.55, 0.74), Color(0.80, 0.76, 0.70), Color(1.0, 0.80, 0.62), 0.78, 1.0, 1.0, Color(0.78, 0.74, 0.72), 0.15],
 	"dusk": [Color(0.30, 0.30, 0.48), Color(0.72, 0.56, 0.62), Color(0.80, 0.60, 0.70), 0.14, 0.70, 1.0, Color(0.45, 0.38, 0.48), 0.75],
 	"night": [Color(0.015, 0.03, 0.09), Color(0.05, 0.08, 0.16), Color(0.55, 0.66, 1.0), 0.30, 0.40, 1.15, Color(0.04, 0.06, 0.11), 1.0]}
-var ground_mats: Array = []; var wx := {"cover": 0.0, "light": 1.0, "murk": 0.0, "flash": 0.0}
+var dark_k := 0.0; var ground_mats: Array = []; var wx := {"cover": 0.0, "light": 1.0, "murk": 0.0, "flash": 0.0}
 var time_id := "morning"; var lamps: Lamps; var sky_mat: ProceduralSkyMaterial
 ## Everything you see of the island: ground, sea, runways, sky and sun.
 
@@ -46,7 +46,8 @@ func set_time(id: String) -> void:
 	sky_mat.sky_top_color = (k[0] as Color).lerp(grey * 0.82, cover); sky_mat.sky_horizon_color = (k[1] as Color).lerp(grey, cover); sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.lerp(sky_mat.sky_top_color, 0.15)
 	sun.light_energy = k[3] * (1 - 0.88 * cover) * lerpf(1.0, light, 0.5); env.ambient_light_energy = k[4] * lerpf(1.0, 0.55 + 0.6 * light, cover) + 2.5 * wx.flash; sun.shadow_enabled = shadows and cover < 0.9
 	env.fog_density = 0.000035 + wx.murk * 0.55; env.fog_light_color = (k[6] as Color).lerp(grey, maxf(cover, clampf(wx.murk * 400.0, 0, 1))); env.fog_sky_affect = clampf(wx.murk * 900.0, 0, 1)
-	if lamps: lamps.set_dark(maxf(k[7], cover * (1 - light) * 0.9))
+	dark_k = maxf(k[7], cover * (1 - light) * 0.9)
+	if lamps: lamps.set_dark(dark_k)
 	sky_mat.sky_cover = _stars() if id == "night" else null; sky_mat.sky_cover_modulate = Color(1, 1, 1, 1)
 
 static var star_tex: ImageTexture
