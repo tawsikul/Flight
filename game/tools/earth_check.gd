@@ -17,6 +17,12 @@ func _init() -> void:
 		worst = maxf(worst, absf(hc - hs)); if i > 0: worst = maxf(worst, absf(hc - prev) - 1.5)
 		prev = hc
 	print("  runway: side to side and step to step, worst ", snappedf(worst, 0.001), " m"); if worst > 0.05: bad += 1
+	# stands and the way from one to the runway
+	var R: Dictionary = a.real; print("  stands: ", R.stands.size(), " (", R.stands.filter(func(q): return q.real).size(), " written down), web points ", R.web.P.size(), ", first few: ", R.stands.slice(0, 4).map(func(q): return q.name))
+	m.start("stand"); await create_timer(0.5).timeout
+	var way: Array = m.ways.path; print("  start at a stand: '", m.stand.get("name", ""), "', ", snappedf(Vector2(m.s.p[0] - a.x, m.s.p[2] - a.z).length(), 1), " m from the runway's middle, paved there ", m.World.paved(m.s.p[0], m.s.p[2]), ", green line of ", way.size(), " points")
+	if m.stand.is_empty() or not m.World.paved(m.s.p[0], m.s.p[2]) or way.size() < 3: bad += 1
+	m.start(false); await create_timer(0.3).timeout
 	# roll along it
 	m.parked = false; m.inp.throttle = 0.5; Engine.time_scale = 4.0; await create_timer(40.0).timeout; Engine.time_scale = 1.0
 	print("  rolled: ", snappedf(Vector2(m.s.v[0], m.s.v[2]).length(), 0.1), " m/s, crashed '", m.s.crashed, "', height over the ground ", snappedf(m.s.p[1] - m.World.height(m.s.p[0], m.s.p[2]), 0.01), ", still on the runway ", m.World.paved(m.s.p[0], m.s.p[2]) or m.s.wheels_down == 0)

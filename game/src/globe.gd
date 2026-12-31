@@ -6,6 +6,7 @@ const Earth = preload("res://src/earth.gd")
 const World = preload("res://src/world.gd")
 const Rng = preload("res://src/rng.gd")
 const Mask = preload("res://src/mask.gd")
+const Ways = preload("res://src/ways.gd")
 const ROUND := 40075016.7
 const DEG := PI / 180.0
 
@@ -72,6 +73,131 @@ static func name_of(p: Dictionary) -> String:
 	return t if t != "" else p.name
 static func town(p: Dictionary) -> String:
 	var t := RegEx.create_from_string("\\s*\\(.*$").sub(str(p.city), ""); return t if t != "" else name_of(p)
+
+# ---------------------------------------------------------------- stands at a real airport (findStands in stands.js)
+static var _stands = null
+static func stands_book() -> Dictionary:
+	if _stands == null:
+		var r = JSON.parse_string(FileAccess.get_file_as_string("res://data/stands.json")); _stands = r if r is Dictionary else {}
+	return _stands
+## size: 2 big, 1 middle, 0 small. taxi: lines [x,z,x,z..]. rw: runways. houses: outlines. Everything in metres around the airport
+static func find_stands(written, size: int, X0: float, Y0: float, k: float, taxi: Array, rw: Array, houses: Array) -> Dictionary:
+	var out: Array = []; var web := Ways.Web.new()
+	var G := {"away": 125.0, "off": 50.0, "room": 40.0, "gap": 74.0, "w": 64.0, "l": 80.0} if size == 2 else ({"away": 70.0, "off": 42.0, "room": 32.0, "gap": 58.0, "w": 48.0, "l": 62.0} if size == 1 else {"away": 42.0, "off": 24.0, "room": 13.0, "gap": 26.0, "w": 20.0, "l": 24.0})
+	for t in taxi: web.line(t)
+	web.knit(); var nT := web.P.size()
+	var from_rw := func(x: float, z: float) -> float:
+		var d := 1e9
+		for r in rw:
+			var px: float = x - r.x; var pz: float = z - r.z; d = minf(d, Vector2(maxf(0, absf(px * r.dx + pz * r.dz) - r.len / 2), absf(pz * r.dx - px * r.dz)).length())
+		return d
+	# corners of houses, to keep wings out of walls
+	var hg := {}; var HS := 40.0
+	for h in houses:
+		for i in range(0, h.size(), 2):
+			var j: int = (i + 2) % h.size(); var l := Vector2(h[j] - h[i], h[j + 1] - h[i + 1]).length(); var n := maxi(1, ceili(l / 14.0))
+			for e in n:
+				var x: float = h[i] + (h[j] - h[i]) * e / n; var z: float = h[i + 1] + (h[j + 1] - h[i + 1]) * e / n; var kk := floori(x / HS) * 100003 + floori(z / HS)
+				if not hg.has(kk): hg[kk] = PackedFloat32Array()
+				var arr: PackedFloat32Array = hg[kk]; arr.append(x); arr.append(z); hg[kk] = arr
+	var wall := func(x: float, z: float, r: float) -> float:
+		var d := 1e9; var n := ceili(r / HS); var i0 := floori(x / HS); var j0 := floori(z / HS)
+		for i in range(i0 - n, i0 + n + 1):
+			for j in range(j0 - n, j0 + n + 1):
+				var q = hg.get(i * 100003 + j)
+				if q != null:
+					for c in range(0, q.size(), 2): d = minf(d, Vector2(q[c] - x, q[c + 1] - z).length())
+		return d
+	# large buildings are most likely the terminal and the hangars
+	var big := PackedFloat32Array()
+	for h in houses:
+		var a := 0.0
+		for i in range(0, h.size(), 2): var j: int = (i + 2) % h.size(); a += h[i] * h[j + 1] - h[j] * h[i + 1]
+		a = absf(a / 2)
+		if a > (3500 if size == 2 else (900 if size > 0 else 300)):
+			for i in range(0, h.size(), 2): big.append(h[i]); big.append(h[i + 1]); big.append(minf(1, 0.45 + a / 16000.0))
+	var hall := func(x: float, z: float) -> float:
+		var v := 0.0
+		for i in range(0, big.size(), 3):
+			var d := Vector2(big[i] - x, big[i + 1] - z).length()
+			if d < 420: v = maxf(v, big[i + 2] * (1 - d / 420))
+		return v * 6
+	var add := func(x: float, z: float, hdg: float, nm: String, real: bool) -> void:
+		for o in out:
+			if Vector2(o.x - x, o.z - z).length() < (18.0 if real else G.gap): return
+		out.append({"x": x, "z": z, "hdg": fposmod(hdg + 360, 360), "dx": sin(hdg * DEG), "dz": -cos(hdg * DEG), "name": nm, "real": real, "w": G.w, "l": G.l, "near": wall.call(x, z, 90.0), "lead": null, "k": -1, "in": false})
+	# the ones people have written down
+	if written is String and written != "":
+		for q in (written as String).split(";"):
+			var f := q.split(",")
+			if f.size() < 3: continue
+			var x := (Earth.X_(float(f[1])) - X0) * k; var z := (Earth.Y_(float(f[0])) - Y0) * k
+			if from_rw.call(x, z) > (75 if size > 0 else 32): add.call(x, z, float(f[2]), f[3] if (f.size() > 3 and f[3] != "") else "Stand", true)
+	# none known: beside a taxiway, away from the runway, where nothing is in the way
+	for pass_ in 2:
+		if not (out.size() < (1 if pass_ == 1 else 4) and nT > 0): break
+		if pass_ == 1:
+			if size == 0: break
+			G.away = 46.0; G.off = 30.0; G.room = 22.0; G.gap = 40.0; G.w = 34.0; G.l = 42.0      # a small apron close to the runway: look again with less room
+		var L: Array = []
+		for kk in nT:
+			var p: Dictionary = web.P[kk]
+			if p.e.is_empty() or p.e.size() > 2 or from_rw.call(p.x, p.z) < G.away: continue
+			var q: Dictionary = web.P[p.e[0][0]]; var q2: Dictionary = web.P[p.e[1][0]] if p.e.size() > 1 else p; var u := Vector2(q2.x - q.x, q2.z - q.z); u = u / maxf(u.length(), 1e-6)
+			if p.e.size() == 1:
+				var on_it := false
+				for i in nT:
+					var t: Dictionary = web.P[i]; var e := Vector2(t.x - p.x, t.z - p.z)
+					if e.length() < G.off * 1.6 and e.dot(u) > 6: on_it = true; break
+				if not on_it and wall.call(p.x, p.z, G.room) > G.room * 0.8: L.append([1.5 + hall.call(p.x, p.z), p.x, p.z, atan2(u.x, -u.y) / DEG])
+				continue
+			for s in [-1, 1]:
+				var nx: float = -u.y * s; var nz: float = u.x * s; var x: float = p.x + nx * G.off; var z: float = p.z + nz * G.off
+				if from_rw.call(x, z) < G.away + G.off * 0.5: continue
+				var busy := false
+				for i in nT:
+					var t: Dictionary = web.P[i]
+					if Vector2(t.x - x, t.z - z).length() < G.off * 0.86: busy = true; break
+				if busy: continue
+				if wall.call(x, z, 130.0) < G.room: continue
+				var front: float = wall.call(x + nx * G.l * 0.75, z + nz * G.l * 0.75, 90.0)
+				L.append([(0.6 if front < 60 else 0.0) + hall.call(x + nx * G.l * 0.6, z + nz * G.l * 0.6) - from_rw.call(x, z) / 4000.0, x, z, atan2(nx, -nz) / DEG])
+		L.sort_custom(func(a, b) -> bool: return a[0] > b[0])
+		for q in L:
+			if out.size() >= 14: break
+			add.call(q[1], q[2], q[3], "Stand %d" % (out.size() + 1), false)
+	# no taxiways at all: on the grass beside the runway, facing it
+	if out.is_empty():
+		var r: Dictionary = rw[0]
+		for es in [[-0.36, 1], [-0.36, -1], [0.36, 1]]:
+			var e: float = es[0]; var s: float = es[1]; var o: float = r.wid / 2 + G.off + 8; var x: float = r.x + r.dx * r.len * e - r.dz * s * o; var z: float = r.z + r.dz * r.len * e + r.dx * s * o
+			if wall.call(x, z, G.room) > G.room * 0.7:
+				var before := out.size(); add.call(x, z, atan2(r.dz * s, r.dx * s) / DEG, "Beside the runway", false)
+				if out.size() > before: out[out.size() - 1].lead = [x, z, x + r.dz * s * o, z - r.dx * s * o]
+	# runways belong to the web too, but rolling along one costs more
+	for r in rw: web.line([r.x - r.dx * r.len / 2, r.z - r.dz * r.len / 2, r.x + r.dx * r.len / 2, r.z + r.dz * r.len / 2], 1.8)
+	for kk in nT:
+		var p: Dictionary = web.P[kk]
+		if p.e.size() > 1: continue
+		for r in rw:
+			var px: float = p.x - r.x; var pz: float = p.z - r.z; var al: float = px * r.dx + pz * r.dz; var ac: float = pz * r.dx - px * r.dz
+			if absf(ac) > r.wid / 2 + 45 or absf(al) > r.len / 2 + 40: continue
+			var c := clampf(al, -r.len / 2, r.len / 2); var n := web.nearest(r.x + r.dx * c, r.z + r.dz * c, 60.0, func(q) -> bool: return not is_same(q, p) and absf((q.z - r.z) * r.dx - (q.x - r.x) * r.dz) < 1)
+			if n >= 0: web.join(kk, n, 1.0)
+	# the way in to each stand
+	var off_rw := func(q) -> bool: return from_rw.call(q.x, q.z) > 30
+	for q in out:
+		if q.lead == null:
+			var bx: float = q.x - q.dx * G.l * 0.5; var bz: float = q.z - q.dz * G.l * 0.5; var n := web.nearest(bx, bz, 320.0, off_rw); var n2 := web.nearest(q.x, q.z, 60.0, off_rw)
+			if n2 >= 0 and Vector2(web.P[n2].x - q.x, web.P[n2].z - q.z).length() < 4:
+				q.k = n2; q["in"] = true
+				if not web.P[n2].e.is_empty(): var b: Dictionary = web.P[web.P[n2].e[0][0]]; q["in"] = (b.x - q.x) * q.dx + (b.z - q.z) * q.dz < 0
+				continue
+			if n < 0: q.lead = null; q.k = -1; continue
+			var p: Dictionary = web.P[n]; q["in"] = (p.x - q.x) * q.dx + (p.z - q.z) * q.dz < 0; var mm := -0.32 if q["in"] else 0.32; q.lead = [q.x, q.z, q.x + q.dx * G.l * mm, q.z + q.dz * G.l * mm, p.x, p.z]
+		else: q["in"] = false
+		web.line(q.lead); q.k = web.nearest(q.x, q.z, 6.0)
+	web.knit(30.0); return {"stands": out.filter(func(q) -> bool: return q.k >= 0), "web": web}
 
 # ---------------------------------------------------------------- one real airport
 static func _high(r: Dictionary, al: float) -> float:
@@ -175,6 +301,11 @@ func _build(p: Dictionary) -> Variant:
 	var taxi: Array = lines.taxiway.filter(func(t) -> bool: return t.size() >= 4 and reach.call(t[0], t[1]) < 2300 and reach.call(t[t.size() - 2], t[t.size() - 1]) < 2300)
 	for t in taxi:
 		for i in range(0, t.size(), 2): x0 = minf(x0, t[i] - 300); x1 = maxf(x1, t[i] + 300); z0 = minf(z0, t[i + 1] - 300); z1 = maxf(z1, t[i + 1] + 300)
+	# ---- where planes park ----
+	var written = stands_book().get(p.icao); var fs: Dictionary = await E._work(func() -> Dictionary: return find_stands(written, p.size, X0, Y0, k, taxi, rw, houses))
+	if port.dead: return null
+	port["stands"] = fs.stands; port["web"] = fs.web; var stands: Array = fs.stands
+	for q in stands: x0 = minf(x0, q.x - 200); x1 = maxf(x1, q.x + 200); z0 = minf(z0, q.z - 200); z1 = maxf(z1, q.z + 200)
 	# ---- level the ground: the free height map has every hangar and tree in it, so smooth it out under the airport ----
 	var C := 40.0; var gw := ceili((x1 - x0) / C) + 1; var gh := ceili((z1 - z0) / C) + 1; var raw := PackedFloat32Array(); raw.resize(gw * gh)
 	for j in gh:
@@ -200,6 +331,13 @@ func _build(p: Dictionary) -> Variant:
 			for i in range(2, t.size(), 2):
 				var l := Vector2(t[i] - t[i - 2], t[i + 1] - t[i - 1]).length(); var n := maxi(1, ceili(l / 40.0))
 				for e in n + 1: stamp.call(t[i - 2] + (t[i] - t[i - 2]) * e / n, t[i - 1] + (t[i + 1] - t[i - 1]) * e / n, 130.0)
+		for q in stands:
+			stamp.call(q.x, q.z, q.l * 0.5 + 70)
+			if q.lead != null:
+				var t: Array = q.lead
+				for i in range(2, t.size(), 2):
+					var l := Vector2(t[i] - t[i - 2], t[i + 1] - t[i - 1]).length(); var n := maxi(1, ceili(l / 40.0))
+					for e in n + 1: stamp.call(t[i - 2] + (t[i] - t[i - 2]) * e / n, t[i - 1] + (t[i + 1] - t[i - 1]) * e / n, 110.0)
 		return [H, _blur(K, gw, gh, 1, 2)])
 	if port.dead: return null
 	var g := {"x0": x0, "z0": z0, "x1": x1, "z1": z1, "gw": gw, "gh": gh, "H": lev[0], "K": lev[1]}; port["g"] = g
@@ -222,6 +360,11 @@ func _build(p: Dictionary) -> Variant:
 	var cell := maxf(3.0, maxf((x1 - x0) / 1500.0, (z1 - z0) / 1500.0)); var cw := ceili((x1 - x0) / cell); var ch := ceili((z1 - z0) / cell)
 	var pm: Mask = await E._work(func() -> Mask:
 		var mk := Mask.new(cw, ch)
+		for q in stands:
+			var u: float = q.l / 2; var w: float = q.w / 2; var c := PackedFloat32Array()
+			for ab in [[u, -w], [u, w], [-u, w], [-u, -w]]: c.append(q.x + q.dx * ab[0] - q.dz * ab[1]); c.append(q.z + q.dz * ab[0] + q.dx * ab[1])
+			mk.fill([c], 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
+			if q.lead != null: mk.stroke(q.lead, tw / cell, 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
 		for t in taxi: mk.stroke(t, tw / cell, 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
 		for t in areas: mk.fill([t], 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
 		return mk)
@@ -231,6 +374,17 @@ func _build(p: Dictionary) -> Variant:
 	var pin := PackedFloat32Array(); var ri := 0
 	var up := func(x: float, z: float) -> float: return port_shape(port, x, z, maxf(0, E.raw_at(X0 + x / k, Y0 + z / k)))
 	var o1 := {"p": PackedVector3Array(), "i": PackedInt32Array()}; var o2 := {"p": PackedVector3Array(), "i": PackedInt32Array()}
+	var o0 := {"p": PackedVector3Array(), "i": PackedInt32Array()}
+	for q in stands:
+		_ribbon(o0, [q.x - q.dx * q.l / 2, q.z - q.dz * q.l / 2, q.x + q.dx * q.l / 2, q.z + q.dz * q.l / 2], q.w, up, 0.03, 12.0, true)
+		if q.lead == null: continue
+		_ribbon(o0, q.lead, tw, up, 0.03, 15.0)
+		if p.size > 0:
+			_ribbon(o2, q.lead, 0.3, up, 0.06, 15.0); var f := 0.32 if q["in"] else -0.32; var X: float = q.x + q.dx * q.l * f; var Zz: float = q.z + q.dz * q.l * f
+			_ribbon(o2, [q.x, q.z, X, Zz], 0.3, up, 0.06, 15.0); _ribbon(o2, [X + q.dz * 3, Zz - q.dx * 3, X - q.dz * 3, Zz + q.dx * 3], 0.45, up, 0.06, 15.0)
+	for v in o0.p: pin.append_array(PackedFloat32Array([v.x, v.z, v.y]))
+	if not o0.p.is_empty():
+		var sm := _mesh_of(o0); var sl: ShaderMaterial = m.world.tar(Vector3(0.245, 0.24, 0.228), true, null); sl.set_shader_parameter("curve", Earth.CURVE); sl.set_shader_parameter("gain", 2.0); sm.material_override = sl; (port.group as Node3D).add_child(sm)
 	for t in taxi:
 		_ribbon(o1, t, tw, up, 0.03, 15.0)
 		if p.size > 0: _ribbon(o2, t, 0.32, up, 0.06, 15.0)

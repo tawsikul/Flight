@@ -8,20 +8,31 @@ var mesh: MeshInstance3D; var mat: ShaderMaterial
 # ---------------------------------------------------------------- the web
 class Web:
 	var P: Array = []             # every point: {x, z, e: [[other point, length], ...]}
+	var grid := {}                # squares of 24 m -> the points in them, so a big airport's web is quick to search
+	const S := 24.0
+	func _around(x: float, z: float, r: float) -> Array:      # [[point, distance], ...] within r
+		var out: Array = []; var n := ceili(r / S); var i0 := floori(x / S); var j0 := floori(z / S)
+		for i in range(i0 - n, i0 + n + 1):
+			for j in range(j0 - n, j0 + n + 1):
+				for k in grid.get(i * 1000003 + j, []):
+					var d := Vector2(P[k].x - x, P[k].z - z).length()
+					if d <= r: out.append([k, d])
+		return out
 	func point(x: float, z: float, snap := 2.5) -> int:
 		var b := -1; var bd := snap
-		for k in P.size():
-			var d := Vector2(P[k].x - x, P[k].z - z).length()
-			if d <= snap and d < bd: bd = d; b = k
+		for q in _around(x, z, snap):
+			if q[1] < bd: bd = q[1]; b = q[0]
 		if b >= 0: return b
-		P.append({"x": x, "z": z, "e": []}); return P.size() - 1
+		P.append({"x": x, "z": z, "e": []}); var c := floori(x / S) * 1000003 + floori(z / S)
+		if not grid.has(c): grid[c] = []
+		grid[c].append(P.size() - 1); return P.size() - 1
 	func join(a: int, b: int, w := 1.0) -> void:
 		if a == b: return
 		for e in P[a].e:
 			if e[0] == b: return
 		var l := Vector2(P[a].x - P[b].x, P[a].z - P[b].z).length() * w; P[a].e.append([b, l]); P[b].e.append([a, l])
 	## a line through these points [x, z, x, z ...], cut into pieces of about 40 m
-	func line(t: Array, w := 1.0) -> int:
+	func line(t, w := 1.0) -> int:
 		var was := -1; var i := 0
 		while i < t.size():
 			if was < 0: was = point(t[i], t[i + 1]); i += 2; continue
@@ -30,11 +41,13 @@ class Web:
 				var j := point(ax + (t[i] - ax) * k / n, az + (t[i + 1] - az) * k / n); join(was, j, w); was = j
 			i += 2
 		return was
-	func nearest(x: float, z: float, r := 400.0) -> int:
-		var b := -1; var bd := 1e9
-		for k in P.size():
-			var d := Vector2(P[k].x - x, P[k].z - z).length()
-			if d <= r and d < bd: bd = d; b = k
+	func nearest(x: float, z: float, r := 400.0, ok := Callable()) -> int:
+		var b := -1; var bd := 1e9; var q := 40.0
+		while b < 0:
+			for e in _around(x, z, minf(q, r)):
+				if e[1] < bd and (not ok.is_valid() or ok.call(P[e[0]])): bd = e[1]; b = e[0]
+			if q >= r: break
+			q *= 2
 		return b
 	## a line that stops just beside another one belongs to it
 	func knit(r := 30.0) -> void:
@@ -45,22 +58,32 @@ class Web:
 				mine[e[0]] = true
 				for f in P[e[0]].e: mine[f[0]] = true
 			var b := -1; var bd := r
-			for j in P.size():
-				if mine.has(j): continue
-				var d := Vector2(P[j].x - P[k].x, P[j].z - P[k].z).length()
-				if d <= r and d < bd: bd = d; b = j
+			for e in _around(P[k].x, P[k].z, r):
+				if not mine.has(e[0]) and e[1] < bd: bd = e[1]; b = e[0]
 			if b >= 0: join(k, b, 1.0)
 	## the shortest way from one point to another: [Vector2 ...], or empty
 	func way(from: int, to: int) -> Array:
-		var n := P.size(); var D := PackedFloat64Array(); D.resize(n); D.fill(1e18); var W := PackedInt32Array(); W.resize(n); W.fill(-1); var done := PackedByteArray(); done.resize(n); D[from] = 0.0
-		while true:
-			var a := -1; var bd := 1e17
-			for k in n:
-				if done[k] == 0 and D[k] < bd: bd = D[k]; a = k
-			if a < 0 or a == to: break
-			done[a] = 1
+		var n := P.size(); var D := PackedFloat64Array(); D.resize(n); D.fill(1e18); var W := PackedInt32Array(); W.resize(n); W.fill(-1); var H: Array = [[0.0, from]]; D[from] = 0.0
+		while not H.is_empty():
+			var top: Array = H[0]; var last: Array = H.pop_back()
+			if not H.is_empty():
+				H[0] = last; var i := 0
+				while true:
+					var c := i * 2 + 1
+					if c >= H.size(): break
+					if c + 1 < H.size() and H[c + 1][0] < H[c][0]: c += 1
+					if H[i][0] <= H[c][0]: break
+					var sw = H[c]; H[c] = H[i]; H[i] = sw; i = c
+			var d: float = top[0]; var a: int = top[1]
+			if a == to: break
+			if d > D[a]: continue
 			for e in P[a].e:
-				if bd + e[1] < D[e[0]]: D[e[0]] = bd + e[1]; W[e[0]] = a
+				if d + e[1] < D[e[0]]:
+					D[e[0]] = d + e[1]; W[e[0]] = a; H.append([d + e[1], e[0]]); var i := H.size() - 1
+					while i > 0:
+						var pr := (i - 1) >> 1
+						if H[pr][0] <= H[i][0]: break
+						var sw = H[pr]; H[pr] = H[i]; H[i] = sw; i = pr
 		if D[to] > 1e17: return []
 		var out := []; var k := to
 		while k >= 0: out.append(Vector2(P[k].x, P[k].z)); k = W[k]
@@ -88,6 +111,15 @@ func web_of(i: int) -> Web:
 
 ## the way from here to the start of a runway end, or to a stand: [Vector2 ...], or empty
 func way(i: int, x: float, z: float, to: Vector2) -> Array:
+	var a: Dictionary = World.AIRPORTS[i]
+	if a.has("real"):      # a real airport: its web is in its own metres
+		var R: Dictionary = a.real
+		if not R.has("web") or R.web == null: return []
+		var wr: Web = R.web; var x0: float = (x - R.ox) / R.sc; var z0: float = (z - R.oz) / R.sc; var x1: float = (to.x - R.ox) / R.sc; var z1: float = (to.y - R.oz) / R.sc; var f0 := wr.nearest(x0, z0, 700.0); var t0 := wr.nearest(x1, z1, 900.0)
+		if f0 < 0 or t0 < 0: return []
+		var L0 := wr.way(f0, t0)
+		if L0.is_empty(): return []
+		L0.append(Vector2(x1, z1)); return L0.map(func(q) -> Vector2: return Vector2(R.ox + q.x * R.sc, R.oz + q.y * R.sc))
 	var w := web_of(i); var f := w.nearest(x, z, 700.0); var t := w.nearest(to.x, to.y, 900.0)
 	if f < 0 or t < 0: return []
 	var L := w.way(f, t)

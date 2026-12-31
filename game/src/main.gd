@@ -141,7 +141,7 @@ func visit(p, air) -> void:
 	going = false; H.trip_hide()
 
 func start(where = false) -> void:
-	if globe.on and where is String and where == "stand": where = false      # real airports have no stands in this game yet
+	if globe.on and where is String and where == "stand" and (World.AIRPORTS[home_i].get("real", {}).get("stands", []) as Array).is_empty(): where = false      # nowhere to park here
 	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false)
 	for e in L:
 		if e.name == want_rw: E = e      # the runway end you chose on the home screen
@@ -257,7 +257,7 @@ func _process(dt: float) -> void:
 	if shot_at >= 0:
 		if shot_n == 2 and "atlas" in OS.get_cmdline_user_args(): atlas.show_map(); atlas.choose(Globe.code("VGHS"), true)      # for a test picture of the world map
 		if earth_at != "":
-			if shot_n == 0 and not going: var eq := earth_at.split(","); visit(Globe.code(eq[0]), true if (eq.size() > 1 and eq[1] == "air") else false)
+			if shot_n == 0 and not going: var eq := earth_at.split(","); visit(Globe.code(eq[0]), (true if eq[1] == "air" else eq[1]) if eq.size() > 1 else false)
 			if going and shot_n > 0: return
 		shot_n += 1
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
