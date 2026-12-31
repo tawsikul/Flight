@@ -73,6 +73,68 @@ class Ribbon:
 	static func Fx_smooth(a: float, b: float, x: float) -> float:
 		var t := clampf((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
+# ---------- what rides on a plane: afterburner flames, the glow in the tailpipes, mist on the wing, the shock cloud (rig() in fx.js) ----------
+# the real outline of each wing: [out from the middle, front edge, back edge, height of the top skin]
+const WINGS := {
+	"f16": [[1.05, -2.2, 2.0, 0.42], [1.42, -1.75, 2.02, 0.42], [1.88, -1.34, 2.05, 0.41], [2.81, -0.62, 2.02, 0.35], [3.73, 0.04, 2.03, 0.29], [4.4, 0.45, 2.0, 0.26]],
+	"f22": [[1.9, -2.6, 4.7, 0.24], [2.54, -2.1, 4.7, 0.23], [3.16, -1.6, 4.45, 0.22], [4.41, -0.45, 3.86, 0.14], [5.65, 0.7, 3.44, 0.07], [6.2, 1.2, 3.12, 0.02]],
+	"conc": [[1.5, -14.3, 12.6, 0.22], [2.5, -12.0, 12.6, 0.16], [4, -6.5, 12.4, 0.08], [6.5, -0.3, 12.1, -0.02], [9, 3.1, 12.0, -0.14], [12, 8.2, 11.6, -0.42]],
+	"sr71": [[1.2, -12.0, 8.0, 0.10], [2.2, -3.0, 8.0, 0.06], [5.6, 2.6, 8.0, 0.0], [6.6, 4.9, 8.4, -0.04], [8.1, 7.5, 8.4, -0.06]],
+	"su35": [[1.3, -6.0, 2.6, 0.66], [2.2, -2.4, 2.6, 0.62], [3.4, -1.5, 2.98, 0.60], [4.5, -0.5, 3.2, 0.58], [5.6, 0.44, 3.5, 0.57], [7.1, 1.8, 3.9, 0.56]],
+	"mig29": [[1.0, -4.6, 2.4, 0.46], [1.75, -1.9, 2.45, 0.41], [2.8, -0.86, 2.59, 0.37], [3.9, 0.1, 2.79, 0.32], [5.0, 1.08, 3.0, 0.27], [5.6, 1.71, 3.08, 0.23]],
+	"f35": [[1.75, -2.1, 3.0, 0.4], [2.11, -1.75, 2.9, 0.39], [2.63, -1.4, 2.75, 0.37], [3.66, -0.7, 2.63, 0.37], [4.7, 0.0, 2.2, 0.36], [5.15, 0.3, 2.05, 0.35]]}
+const THIN := {"conc": 0.42, "sr71": 0.5}
+class Rig:
+	static var tubes := {}
+	## a tube of radius 1 from z = 0 to z = 1, closed at both ends
+	static func _tube(n: int) -> ArrayMesh:
+		if tubes.has(n): return tubes[n]
+		var c := CylinderMesh.new(); c.top_radius = 1; c.bottom_radius = 1; c.height = 1; c.radial_segments = n; c.rings = 1; var A := c.get_mesh_arrays(); var V: PackedVector3Array = A[Mesh.ARRAY_VERTEX]; var Nn: PackedVector3Array = A[Mesh.ARRAY_NORMAL]
+		for i in V.size(): var v := V[i]; V[i] = Vector3(v.x, -v.z, v.y + 0.5); var q := Nn[i]; Nn[i] = Vector3(q.x, -q.z, q.y)
+		var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_INDEX] = A[Mesh.ARRAY_INDEX]; var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); tubes[n] = m; return m
+	static func _wing_sheet(T: Array, hi: float) -> ArrayMesh:
+		var NX := 16; var NZ := 9; var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var o := 0
+		for sd in [-1.0, 1.0]:
+			for layer in 3:
+				for i in NX + 1:
+					var u := float(i) / NX; var k := u * (T.size() - 1); var ii := mini(T.size() - 2, int(k)); var f := k - ii; var x: float = lerpf(T[ii][0], T[ii + 1][0], f); var a: float = lerpf(T[ii][1], T[ii + 1][1], f); var b: float = lerpf(T[ii][2], T[ii + 1][2], f); var y: float = lerpf(T[ii][3], T[ii + 1][3], f); var c := b - a
+					for j in NZ + 1:
+						var w := float(j) / NZ; st.set_uv(Vector2(u, w)); st.add_vertex(Vector3(sd * x, y + 0.02 + (0.025 + 0.05 * layer) * hi * c * pow(sin(PI * minf(1, pow(w * 0.8, 0.6))), 1.2), a + c * (0.05 + w * 1.25)))
+				for i in NX:
+					for j in NZ: var a := o + i * (NZ + 1) + j; var b := a + NZ + 1; st.add_index(a); st.add_index(b); st.add_index(a + 1); st.add_index(a + 1); st.add_index(b); st.add_index(b + 1)
+				o += (NX + 1) * (NZ + 1)
+		st.generate_normals(); return st.commit()
+	var grp := Node3D.new(); var fl: Array = []; var wing: MeshInstance3D; var cone: Array = []; var t := 0.0
+	func _init(plane: Node3D, id: String, span: float, length: float) -> void:
+		plane.add_child(grp); var fighter := id.begins_with("f") or id == "mig29" or id == "su35"; var fire := fighter or id == "sr71" or id == "conc"
+		if not fire: return
+		for j in JETS.get(id, []):
+			var f := MeshInstance3D.new(); f.mesh = _tube(20); var fm := ShaderMaterial.new(); fm.shader = load("res://shaders/flame.gdshader"); fm.render_priority = 11; f.material_override = fm; f.position = Vector3(j[0], j[1], j[2] - 0.35); f.scale = Vector3(j[3], j[3], 6); f.visible = false; f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; f.extra_cull_margin = 40.0; grp.add_child(f)
+			var glow := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2.ONE * j[3] * 0.92 * 2; glow.mesh = qm; var gm := ShaderMaterial.new(); gm.shader = load("res://shaders/glow.gdshader"); gm.render_priority = 10; glow.material_override = gm; glow.position = Vector3(j[0], j[1], j[2] - 0.75); glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; grp.add_child(glow)
+			fl.append({"f": f, "glow": glow, "j": j})
+		wing = MeshInstance3D.new(); wing.mesh = _wing_sheet(WINGS.get(id, WINGS.f16), THIN.get(id, 1.0)); var wm := ShaderMaterial.new(); wm.shader = load("res://shaders/vapour.gdshader"); wm.set_shader_parameter("u_detail", load("res://tex/detail.webp")); wm.render_priority = 7; wing.material_override = wm; wing.visible = false; wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; grp.add_child(wing)
+		for back in [true, false]:
+			var o := MeshInstance3D.new(); o.mesh = _tube(28); var cm := ShaderMaterial.new(); cm.shader = load("res://shaders/cone.gdshader"); cm.set_shader_parameter("back", back); cm.render_priority = 6 if back else 12; o.material_override = cm; o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if fighter: o.scale = Vector3(span * 0.60, span * 0.52, length * 0.44); o.position = Vector3(0, 0.1, -length * 0.17)
+			else: o.scale = Vector3(span * 0.62, span * 0.50, length * 0.30); o.position = Vector3(0, 0.1, -8.0 if id == "conc" else -3.0)
+			o.visible = false; grp.add_child(o); cone.append(o)
+	## c: {burner, noz, thr, vapour, cone}. dark: 0 by day, 1 at night. lit: the colour white mist has in this light. sun: where the sun is
+	func pose(c: Dictionary, dt: float, dark: float, lit: Color, sun: Vector3) -> void:
+		t += dt; var b: float = c.get("burner", 0.0); var bright := lerpf(1.0, 2.2, dark)
+		for e in fl:
+			var f: MeshInstance3D = e.f; var j: Array = e.j; f.visible = b > 0.02; var wide: float = j[3] * (0.82 + 0.18 * c.get("noz", 1.0)); var ln := 6 + 11 * b; f.scale = Vector3(wide, wide, ln * wide)
+			var fm: ShaderMaterial = f.material_override; fm.set_shader_parameter("len", ln); fm.set_shader_parameter("on", Ribbon.Fx_smooth(0, 0.25, b)); fm.set_shader_parameter("t", fmod(t, 50.0)); fm.set_shader_parameter("bright", bright)
+			var h: float = (Ribbon.Fx_smooth(0.4, 1, c.get("thr", 0.0)) * 0.25 + b * 2.2) * bright; (e.glow.material_override as ShaderMaterial).set_shader_parameter("col", Vector3(h, h * 0.36, h * 0.1))
+		if wing == null: return
+		var v: float = c.get("vapour", 0.0); var k: float = c.get("cone", 0.0); var day := lerpf(0.22, 0.03, dark); var lv := Vector3(lit.r, lit.g, lit.b); wing.visible = v > 0.02
+		if wing.visible: var wm: ShaderMaterial = wing.material_override; wm.set_shader_parameter("a", v); wm.set_shader_parameter("t", fmod(t, 100.0)); wm.set_shader_parameter("lit", lv * 0.85); wm.set_shader_parameter("amb", Vector3(day * 0.8, day * 0.95, day * 1.2))
+		for o in cone:
+			o.visible = k > 0.015
+			if not o.visible: continue
+			var cm: ShaderMaterial = o.material_override; cm.set_shader_parameter("a", k); cm.set_shader_parameter("t", fmod(t, 50.0)); cm.set_shader_parameter("lit", lv * 0.85); cm.set_shader_parameter("amb", Vector3(day * 1.25, day * 1.5, day * 1.9)); cm.set_shader_parameter("sun_w", sun)
+## flames and mist for one plane's model
+func make_rig(plane: Node3D, PL: Dictionary) -> Rig: return Rig.new(plane, PL.id, PL.span, PL.length)
+
 func _ready() -> void:
 	if OS.has_feature("mobile"): MAX = 320
 	var q := QuadMesh.new(); q.size = Vector2(2, 2); mm = MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = q; mm.instance_count = MAX; mm.visible_instance_count = 0

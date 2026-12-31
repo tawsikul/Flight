@@ -31,7 +31,7 @@ var planes: Dictionary
 var P: Dictionary
 var s: Phys.State
 var model: PlaneModel
-var fx: Fx
+var fx: Fx; var rig = null
 var world: IslandScene
 var forest: Forest
 var clouds: Clouds
@@ -122,7 +122,7 @@ func set_plane(id: String, in_air = false) -> void:
 	P = planes[id]
 	if model: model.queue_free()
 	model = PlaneModel.new(); add_child(model); model.setup(P)
-	if fx: fx.rig(id); fx.clear()
+	if fx: fx.rig(id); fx.clear(); rig = fx.make_rig(model, P)
 	_save("plane", id); start(in_air)
 
 ## Where a flight begins (start() in game.js): "stand" = parked, engines off; false = on the runway; true = short final;
@@ -276,6 +276,9 @@ func _process(dt: float) -> void:
 		if world.time_id == "live" and Time.get_ticks_msec() / 1000.0 - sun_t > 240: _sun_now()
 	globe.step(dt if screen != "sheet" or not paused else 0.0); _place(dt); var fdt := 0.0 if (going or (screen == "sheet" and paused)) else dt
 	if fdt > 0 and model: fx.update(fdt, s, P, model.global_transform, sys.E, sys.run, cam, weather.wet_now, view != "pilot")
+	if rig == null and model and fx: rig = fx.make_rig(model, P)
+	if shot_at >= 0 and "mist" in OS.get_cmdline_user_args(): fx.R.vap = 0.8; fx.R.con = 0.8      # for a test picture of the mist on the wing and the shock cloud
+	if rig != null: rig.pose({"noz": 1.0, "thr": s.thr, "burner": s.burner, "vapour": fx.R.vap, "cone": fx.R.con}, fdt, world.dark_k, fx.lit, world.sun.global_transform.basis.z)
 	_camera(dt); fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw()
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
