@@ -91,6 +91,7 @@ func _mat(k: String, m: Dictionary, is_sw: bool) -> ShaderMaterial:
 	if m.map >= 0: s.set_shader_parameter("u_map", load("res://pits/%s_%d.webp" % [file, m.map])); s.set_shader_parameter("has_map", true)
 	if k == "decal": s.set_shader_parameter("letters", true); s.render_priority = 2
 	s.set_shader_parameter("u_col", Vector4(m.color[0], m.color[1], m.color[2], m.op)); s.set_shader_parameter("u_rough", m.rough); s.set_shader_parameter("u_metal", m.metal); s.set_shader_parameter("glow", k == "glow" and m.map < 0)
+	s.set_shader_parameter("t_hide", load("res://tex/s_hide_c.webp")); s.set_shader_parameter("t_hide_n", load("res://tex/s_hide_n.webp"))
 	if is_sw: s.set_shader_parameter("has_sw", true); s.set_shader_parameter("t_sw", table)
 	s.set_shader_parameter("u_dome_at", Vector3(n[0][0], n[0][1], n[0][2])); s.set_shader_parameter("u_flood_a", Vector3(n[1][0], n[1][1], n[1][2])); s.set_shader_parameter("u_flood_b", Vector3(n[2][0], n[2][1], n[2][2])); mats.append(s)
 	if k in ["sheet", "decal", "glow"]: inks.append(s)

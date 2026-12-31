@@ -52,3 +52,4 @@ Paint, panels, metal seams and roofing felt: made for this game. The terminals, 
 
 - Letters: Barlow Semi Condensed, © 2017 The Barlow Project Authors, SIL Open Font License 1.1 (ui/font/OFL.txt).
 - People's movements (standing, walking, jogging, sprinting): "Universal Animation Library" by Quaternius, CC0 (https://quaternius.com/packs/universalanimationlibrary.html), fitted to our own skeleton with tools/bake_moves.py.
+- Ground, runways, aprons, rock and seat leather in the apps (Godot): scans from Poly Haven (https://polyhaven.com), CC0: asphalt_pit_lane, aerial_asphalt_01, asphalt_04, leafy_grass, rock_face_03, fabric_leather_02 (tex/s_*), evened out and made smaller here.

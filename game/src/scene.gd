@@ -139,7 +139,7 @@ func _land() -> void:
 	var img := Image.create_from_data(V1, V1, false, Image.FORMAT_RF, World.heights.to_byte_array())
 	var hgt := ImageTexture.create_from_image(img)
 	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/land.gdshader"); ground_mats.append(mat)
-	mat.set_shader_parameter("u_hgt", hgt); mat.set_shader_parameter("u_slope", load("res://tex/slope.webp")); mat.set_shader_parameter("u_cover", load("res://tex/cover.webp")); mat.set_shader_parameter("u_detail", detail)
+	scan(mat, "t_gr", "s_grass"); scan(mat, "t_rk", "s_rock"); mat.set_shader_parameter("u_hgt", hgt); mat.set_shader_parameter("u_slope", load("res://tex/slope.webp")); mat.set_shader_parameter("u_cover", load("res://tex/cover.webp")); mat.set_shader_parameter("u_detail", detail)
 	mat.set_shader_parameter("t_field", load("res://tex/field.webp")); mat.set_shader_parameter("t_wood", load("res://tex/wood.webp")); mat.set_shader_parameter("t_rock", load("res://tex/rock.webp"))
 	mat.set_shader_parameter("u_size", World.SIZE); mat.set_shader_parameter("u_n", float(N))
 	var meshes := []
@@ -256,8 +256,11 @@ func show_island(v: bool) -> void:
 	for c in get_children():
 		if c is Node3D and not (c is DirectionalLight3D): (c as Node3D).visible = v
 func tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial: return _tar(tint, slabs, map)
+## a scan of a real surface: its colour, and its bumps with the roughness
+static func scan(m: ShaderMaterial, slot: String, name: String) -> void: m.set_shader_parameter(slot, load("res://tex/%s_c.webp" % name)); m.set_shader_parameter(slot + "_n", load("res://tex/%s_n.webp" % name))
 func _tar(tint: Vector3, slabs: bool, map: Texture2D = null) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tarmac.gdshader"); ground_mats.append(m); m.set_shader_parameter("u_detail", detail); m.set_shader_parameter("tint", tint); m.set_shader_parameter("slabs", slabs)
+	var sc := "s_conc" if slabs else "s_tar"; scan(m, "t_scan", sc); scan(m, "t_aer", "s_aer")
 	if map: m.set_shader_parameter("u_map", map); m.set_shader_parameter("has_map", true)
 	return m
 

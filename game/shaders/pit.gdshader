@@ -5,6 +5,7 @@ render_mode cull_disabled, fog_disabled, ambient_light_disabled;
 // however far from the middle of the world the plane is. The sun and its shadows come from the real place.
 global uniform mat4 g_pit;           // cockpit -> eyes
 uniform sampler2D u_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_hide : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D t_hide_n : filter_linear_mipmap, repeat_enable;      // a scan of real leather
 uniform bool has_map = false; uniform bool letters = false; uniform bool glow = false;
 uniform vec4 u_col = vec4(1.0); uniform float u_rough = 0.6; uniform float u_metal = 0.0;
 uniform bool has_sw = false; uniform sampler2D t_sw : filter_nearest;      // where every small switch is now: four columns a row
@@ -39,10 +40,7 @@ void fragment() {
 	// close up nothing is flat: leather has pores, cloth has threads, sheepskin has wool, plastic a moulded grain
 	vec3 an = abs(k_n); vec2 q = an.y > 0.6 ? k_o.xz : (an.x > an.z ? k_o.zy : k_o.xy); float px = max(fwidth(q.x), fwidth(q.y)); vec2 kg = vec2(0.0); float kd = 1.0, kr = 0.0; float s = floor(k_s + 0.5);
 	if (s == 1.0) {
-		float k = 1.0 - smoothstep(0.0004, 0.0016, px);
-		if (k > 0.0) { vec2 p = q * 430.0, i = floor(p), f = fract(p), b = vec2(0.0); float d1 = 9.0, d2 = 9.0; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = vec2(float(x), float(y)), r = o + k22(i + o) * 0.8 + 0.1 - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; b = r; } else if (d < d2) d2 = d; }
-			float e = 1.0 - smoothstep(0.0, 0.32, sqrt(d2) - sqrt(d1)); kg += -normalize(b + 1e-4) * e * 0.50 * k; kd *= 1.0 - e * 0.30 * k; kr += e * 0.15 * k; }
-		float w = kn(q * 38.0 + kgr(q * 9.0) * 1.6), cr = 1.0 - smoothstep(0.0, 0.05, abs(w - 0.5)); kg += kgr(q * 38.0) * 0.09; kd *= 1.0 - cr * 0.10; kr += (kn(q * 21.0) - 0.5) * 0.16 - 0.10;
+		vec2 u = q / 0.30; float h = dot(texture(t_hide, u).rgb, vec3(0.333)) * 5.0; vec3 n3 = texture(t_hide_n, u).xyz; kd *= mix(1.0, h, 0.8); kg += (n3.xy * 2.0 - 1.0) * -1.1; kr += (n3.z - 0.5) * 0.5 - 0.05;
 	} else if (s == 2.0) {
 		float k = 1.0 - smoothstep(0.0003, 0.0011, px);
 		if (k > 0.0) { vec2 p = q * 820.0, i = floor(p), f = fract(p) - 0.5; float up = mod(i.x + i.y, 2.0); vec2 t = up > 0.5 ? vec2(f.x * 2.2, f.y * 0.8) : vec2(f.x * 0.8, f.y * 2.2); kg += t * 0.62 * k; float e = smoothstep(0.30, 0.5, up > 0.5 ? abs(f.x) : abs(f.y)); kd *= (1.0 - e * 0.42 * k) * (0.94 + 0.12 * k22(i).x); }
