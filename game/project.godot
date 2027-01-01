@@ -10,6 +10,7 @@ config/features=PackedStringArray("4.8", "Mobile")
 
 [audio]
 
+driver/enable_input=true
 general/text_to_speech=true
 
 [display]

@@ -39,6 +39,10 @@ const Cdu := preload("res://src/cdu.gd")
 const CduBox := preload("res://ui/cdubox.gd")
 var cdu: Cdu
 var cdubox: CduBox
+const Talk := preload("res://src/talk.gd"); const Lines := preload("res://src/lines.gd")
+var talk := Talk.new(); var lines := Lines.new()
+const Meet := preload("res://src/meet.gd")
+var meet := Meet.new()
 const Ride := preload("res://src/ride.gd")
 var ride := Ride.new()
 const Port := preload("res://src/port.gd")
@@ -123,7 +127,7 @@ func _ready() -> void:
 	var film_layer := CanvasLayer.new(); film_layer.layer = -1; add_child(film_layer); var film := ColorRect.new(); film.set_anchors_preset(Control.PRESET_FULL_RECT); film.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var film_mat := ShaderMaterial.new(); film_mat.shader = load("res://shaders/corners.gdshader" if world.compat else "res://shaders/film.gdshader"); film.material = film_mat; film_layer.add_child(film)
 	facts = JSON.parse_string(FileAccess.get_file_as_string("res://data/facts.json"))
-	net = Net.new(); net.globe = globe; net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
+	net = Net.new(); net.voice.connect(talk.on_sound); net.globe = globe; net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
 	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
 	pilot = cfg.get_value("game", "name", ""); var sky: String = Net.tidy(cfg.get_value("game", "sky", ""))
 	for a in OS.get_cmdline_user_args():
@@ -247,7 +251,9 @@ func start(where = false) -> void:
 	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false)
 	for e in L:
 		if e.name == want_rw: E = e      # the runway end you chose on the home screen
-	stand = {}; pushed = false; tug = null; yard_for = null; yard_t = 0.0; yard.drive = null; rolling = false; ap_h = null; crew.reset(); flock.reset(where is String and where == "join"); arms.reset(); shock.clear(); calls.reset(); bump.rest(); head0 = null
+	stand = {}; pushed = false; tug = null; yard_for = null; yard_t = 0.0; yard.drive = null; rolling = false; ap_h = null; crew.reset(); flock.reset(where is String and where == "join"); arms.reset()
+	if not (where is String and where == "meet"): meet.stop(true)
+	shock.clear(); calls.reset(); bump.rest(); head0 = null
 	if where is String and where == "stand" and net != null:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
@@ -261,8 +267,8 @@ func start(where = false) -> void:
 	if not stand.is_empty():
 		s = Phys.spawn(P, stand.x, stand.z, stand.hdg, World); s.up = 0.0; s.fire = 0.0; inp.throttle = 0.0; up = false
 		_taxi_to(E)
-	elif where is String and where == "range":      # on the way to the practice range
-		var jr: Dictionary = arms.where(); s = Phys.spawn(P, jr.x, jr.z, jr.hdg, World, jr.y - World.height(jr.x, jr.z), jr.V, jr.thr, 0.0); inp.throttle = s.thr; inp.gear = 0; s.gear = 0.0; parked = false
+	elif where is String and (where == "range" or where == "meet"):      # on the way to the practice range
+		var jr: Dictionary = meet.where() if where == "meet" else arms.where(); s = Phys.spawn(P, jr.x, jr.z, jr.hdg, World, jr.y - World.height(jr.x, jr.z), jr.V, jr.thr, 0.0); inp.throttle = s.thr; inp.gear = 0; s.gear = 0.0; parked = false
 	elif where is String and where == "join":      # up in the air beside a leader, or behind a tanker
 		var jj: Dictionary = flock.where({"x": a.x, "z": a.z, "hdg": E.hdg}); s = Phys.spawn(P, jj.x, jj.z, jj.hdg, World, jj.y - World.height(jj.x, jj.z), jj.V, jj.thr, 0.0); inp.throttle = s.thr; inp.gear = gear_up
 		if not P.fixedGear: s.gear = 0.0
@@ -332,8 +338,8 @@ func _process(dt: float) -> void:
 		_controls(dt)
 		if gave_away(): ride.hand_over(dt)
 		if tug != null: _towing(dt)
-		if ride.on: ride.step(dt)
-		else: _autopilot(dt); arms.step(dt, owed); flock.step(dt, owed); sys.tick(dt, P, s, inp)
+		if ride.on: ride.step(dt); meet.step(0.0, 0.0)
+		else: _autopilot(dt); arms.step(dt, owed); meet.step(dt, owed); flock.step(dt, owed); sys.tick(dt, P, s, inp)
 		if sys.say != null: say(sys.say, 4); sys.say = null
 		var fm = sys.fuel_step(dt, P, s) if not ride.on else null
 		if fm != null: say(fm[0], fm[1])
@@ -386,6 +392,7 @@ func _process(dt: float) -> void:
 	H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
 		if shot_n == 2 and "atlas" in OS.get_cmdline_user_args(): atlas.show_map(); atlas.choose(Globe.code("VGHS"), true)      # for a test picture of the world map
+		if earth_at != "" and globe.E.jobs and shot_n % 120 == 119: print("JOBS ", globe.E.took)
 		if earth_at != "":
 			if shot_n == 0 and not going: var eq := earth_at.split(","); visit(Globe.code(eq[0]), (true if eq[1] == "air" else eq[1]) if eq.size() > 1 else false)
 			if going and shot_n > 0: return
@@ -393,6 +400,7 @@ func _process(dt: float) -> void:
 		if shot_n == shot_at - 40 and "out" in OS.get_cmdline_user_args(): _tap("bOut")      # for a test picture of the pilot standing beside the plane
 		if shot_n == shot_at - (110 if "late" in OS.get_cmdline_user_args() else 12) and "boom" in OS.get_cmdline_user_args(): s.crashed = "A test crash"      # for a test picture of fire and smoke
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
+		if "towerwork" in OS.get_cmdline_user_args() and shot_n == 30: port.set_work(true)      # for a picture: working in the tower
 		if test_cdu != "" and shot_n == 45 and screen == "fly": var q9 := test_cdu.split(","); nav.go({"i": 1}); cdu.go(q9[0]); cdu.pad = "KLAX"; test_cdu = ""; cdubox.toggle(q9.size() > 1); print("cdu ", cdubox.position, cdubox.size, H.size, airliner())
 		if test_at.size() == 5 and shot_n >= 30 and shot_n < shot_at:      # for a test picture: on foot, measured from the tower: right, in, up, then degrees left and up
 			if shot_n == 30: port.tick(); crew.out()
@@ -408,6 +416,12 @@ func _process(dt: float) -> void:
 		if shot_n == shot_at:
 			get_viewport().get_texture().get_image().save_png("/tmp/g_shot.png"); print("saved picture; fps ", Engine.get_frames_per_second(), " ", RenderingServer.get_video_adapter_name()); get_tree().quit()
 
+## is this spot a stand for planes
+func at_stand(x: float, z: float) -> bool:
+	var a: Dictionary = World.AIRPORTS[home_i]
+	if a.get("real") != null: return (a.real.get("stands", []) as Array).any(func(q) -> bool: return Vector2(a.real.ox + q.x * a.real.sc - x, a.real.oz + q.z * a.real.sc - z).length() < 22)
+	for q in Stands.isle(home_i): var al: float = q.al; var ac: float = q.get("ac", float(q.get("nose", 0)) - 32); if Vector2(a.x + a.dx * al - a.dz * ac - x, a.z + a.dz * al + a.dx * ac - z).length() < 22: return true
+	return false
 func _taken(x: float, z: float, room: float) -> bool:
 	for d in net.peers.values():
 		if not d.far and d.rd == 0 and Vector2(d.f[0] - x, d.f[2] - z).length() < room: return true
@@ -419,7 +433,7 @@ func _apart(d: Dictionary) -> void:
 	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
-	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": ({"tw": 1} if port.work else {}).merged(flock.report()).merged(arms.report()).merged(ride.report()).merged(bump.report()), "at": globe.at}
+	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": ({"tw": 1} if port.work else {}).merged(flock.report()).merged(arms.report()).merged(meet.report()).merged(talk.report()).merged(ride.report()).merged(bump.report()), "at": globe.at}
 
 func _place(dt: float) -> void:
 	var k := owed      # the flight model is a little behind the picture: carry it forward so the picture is smooth
@@ -546,7 +560,7 @@ func _camera(dt: float) -> void:
 func _play(name: String, vol: float, pitch := 1.0) -> void:
 	if sound != null: sound.shot(name, vol, pitch)
 func _sound(dt: float) -> void:
-	var live := 0.0 if (screen == "home" or paused or going) else 1.0; sound.muted = muted; sound.ducked = radio.now() < radio.end_at
+	var live := 0.0 if (screen == "home" or paused or going) else 1.0; sound.muted = muted; sound.ducked = radio.now() < radio.end_at or talk.quiet()
 	if live == 0: sound.hush_all(dt); return
 	var d := cam.global_position - model.position; var dist := d.length(); var side := d.dot(model.global_transform.basis.z) / dist if dist > 0.1 else 0.0; var inside: bool = view == "pilot" or crew.cab; var hall: bool = crew.on and rooms.inside(crew.x, crew.z); var dk = globe.deck(s.p[0], s.p[2]) if globe.on and s.wheels_down > 0 else null
 	music.update(dt); shock.step(dt); sound.rain(weather.fall_now, inside or hall)
@@ -619,7 +633,7 @@ func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
 	atlas = Atlas.new(); H.add_child(atlas); atlas.setup(H, globe); H.move_child(atlas, H.veil.get_index()); atlas.on_earth = func() -> bool: return globe.on
-	cdu = Cdu.new(); cdu.m = self; cdubox = CduBox.new(); H.add_child(cdubox); cdubox.setup(self, cdu); H.move_child(cdubox, H.veil.get_index())
+	meet.setup(self); add_child(talk); talk.setup(self); H.add_child(lines); lines.setup(self); H.move_child(lines, H.veil.get_index()); cdu = Cdu.new(); cdu.m = self; cdubox = CduBox.new(); H.add_child(cdubox); cdubox.setup(self, cdu); H.move_child(cdubox, H.veil.get_index())
 	atlas.pals = func() -> Array:
 		var L := []
 		for d in net.peers.values(): if (d.o[0] != 0 or d.o[1] != 0) and not d.rd: L.append({"name": d.n if d.n != "" else planes.get(d.plane, planes.c172).short, "at": Globe.place_of(d.o, d.w0)})
@@ -1534,7 +1548,7 @@ func _hud(dt: float) -> void:
 	if cdubox.visible and (screen != "fly" or not airliner()): cdubox.toggle(false)
 	H.b.bCtl.visible = screen == "fly" and not afoot and (ride.on or not L3.is_empty())
 	if H.b.bCtl.visible: H.txt("bCtl", ("Hand the controls back" if ride.have else "Ask for the controls") if ride.on else ("Take the controls" if ride.gave else "Give " + ride.called(L3[0]) + " the controls"))
-	H.b.bText.visible = net.peers.size() > 0 and screen == "fly"
+	H.b.bText.visible = net.peers.size() > 0 and screen == "fly"; H.b.bTalk.visible = H.b.bText.visible; lines.tick()
 	inside.buttons(func(id: String, on: bool, text: String) -> void:
 		H.b[id].visible = on and screen == "fly"
 		if on and text != "": H.txt(id, text))

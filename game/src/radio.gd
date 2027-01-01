@@ -123,6 +123,18 @@ static func _biquad(high: bool, hz: float, q_db: float) -> Array:
 	var w := TAU * hz / SR; var c := cos(w); var al := sin(w) / (2.0 * pow(10.0, q_db / 20.0)); var a0 := 1.0 + al
 	return [(1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0] if high else [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, -2 * c / a0, (1 - al) / a0]
 
+## a voice through a radio: typed messages and the live voice of friends go through here
+func say_bus() -> void:
+	var i := AudioServer.get_bus_index("Say")
+	if i < 0:
+		i = AudioServer.bus_count; AudioServer.add_bus(i); AudioServer.set_bus_name(i, "Say"); AudioServer.set_bus_send(i, "Master"); var c := AudioEffectCompressor.new(); c.threshold = -22; c.ratio = 8; c.gain = 10; var hp := AudioEffectHighPassFilter.new(); hp.cutoff_hz = 420; var lp := AudioEffectLowPassFilter.new(); lp.cutoff_hz = 2900; var ds := AudioEffectDistortion.new(); ds.mode = AudioEffectDistortion.MODE_ATAN; ds.drive = 0.25; ds.post_gain = -4
+		for e in [hp, c, ds, lp]: AudioServer.add_bus_effect(i, e)
+## the click of the button when somebody starts or stops talking
+func squelch(len: float, vol: float) -> void:
+	say_bus(); var f := PackedFloat32Array(); f.resize(int((len + 0.02) * SR)); _burst(f, 0.0, len, vol); var d := PackedByteArray(); d.resize(f.size() * 2)
+	for k in f.size(): d.encode_s16(k * 2, int(clampf(f[k], -1, 1) * 32767))
+	var w := AudioStreamWAV.new(); w.format = AudioStreamWAV.FORMAT_16_BITS; w.mix_rate = SR; w.data = d; var p := AudioStreamPlayer.new(); p.stream = w; p.bus = "Say"; add_child(p); p.finished.connect(p.queue_free); p.play()
+
 ## a typed message, read out loud. The words go to our relay, which gives them back spoken; every device then puts the radio on top.
 ## Without that voice, or for words in another alphabet, the device's own voice reads.
 func speak(text: String, v: int, who: String, m) -> void:
@@ -138,10 +150,7 @@ func speak(text: String, v: int, who: String, m) -> void:
 			if r[0] == HTTPRequest.RESULT_SUCCESS and r[1] == 200: for q in r[2]: if q.to_lower().begins_with("content-type: audio"): b = r[3]
 		h.queue_free()
 	if b.is_empty(): _own(text, v, plain); return
-	var i := AudioServer.get_bus_index("Say")
-	if i < 0:
-		i = AudioServer.bus_count; AudioServer.add_bus(i); AudioServer.set_bus_name(i, "Say"); AudioServer.set_bus_send(i, "Master"); var c := AudioEffectCompressor.new(); c.threshold = -22; c.ratio = 8; c.gain = 10; var hp := AudioEffectHighPassFilter.new(); hp.cutoff_hz = 420; var lp := AudioEffectLowPassFilter.new(); lp.cutoff_hz = 2900; var ds := AudioEffectDistortion.new(); ds.mode = AudioEffectDistortion.MODE_ATAN; ds.drive = 0.25; ds.post_gain = -4
-		for e in [hp, c, ds, lp]: AudioServer.add_bus_effect(i, e)
+	say_bus()
 	var st := AudioStreamMP3.new(); st.data = b; var len := st.get_length()
 	if len <= 0.05: _own(text, v, plain); return
 	var t0 := maxf(now() + 0.05, end_at + 0.35); end_at = t0 + len + 0.28; var f := PackedFloat32Array(); f.resize(int((len + 0.3) * SR)); _burst(f, 0.0, 0.05, 0.12); _burst(f, 0.05, len + 0.12, 0.022); _burst(f, len + 0.17, 0.1, 0.18); var d := PackedByteArray(); d.resize(f.size() * 2)

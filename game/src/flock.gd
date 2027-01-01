@@ -377,11 +377,13 @@ func _arm() -> void:
 	if m.sys.ap.on: m.sys.engage(false, m.s, m._heading())
 	if not m.P.fixedGear: inp.gear = 0
 	inp.flaps = 0; inp.spoilers = 0; inp.brake = 0; m.parked = false
-func join(kind: String, id: String, slot := "right", via := false) -> void:
+func join(kind: String, id: String, slot := "right", via := false, soon := false) -> void:
 	var d = m.net.peers.get(id)
 	if d == null: return
 	if m.s.wheels_down > 0 or m.s.crashed != "": m.say("Take off first, then join " + _named(d)); return
-	m.radio.load_voices(["bom", "lea"]); J = _fresh(kind); J.id = id; J.via = via; J.name = _named(d); J.slot = slot; J.lead = m.planes.b77w if kind == "fuel" else m.planes.get(d.plane, m.P); J.go = J.help; _arm(); m.say("Behind " + J.name + ("'s tanker" if via else "") if kind == "fuel" else "On " + J.name + "'s wing")
+	m.radio.load_voices(["bom", "lea"]); J = _fresh(kind); J.id = id; J.via = via; J.name = _named(d); J.slot = slot; J.lead = m.planes.b77w if kind == "fuel" else m.planes.get(d.plane, m.P); J.go = J.help; _arm()
+	if soon: J.go = true; J.help = true; J.auto = true; return      # the meeting (meet.gd) brought you here: straight in, with help
+	m.say("Behind " + J.name + ("'s tanker" if via else "") if kind == "fuel" else "On " + J.name + "'s wing")
 func stop(text = null) -> void:
 	if J == null: return
 	var j: Job = J; J = null; view = false; mark.visible = false; panel.visible = false
@@ -418,7 +420,7 @@ func report() -> Dictionary:
 func _flying() -> Array: return m.net.peers.keys().filter(func(id) -> bool: var d = m.net.peers[id]; return not d.far and d.rd == 0 and not d.down and d.f[1] - World.height(d.f[0], d.f[2]) > 40)
 func form_menu(done: Callable) -> Array:
 	var go := func(f: Callable) -> Callable: return func() -> void: done.call(); f.call()
-	var L: Array = []
+	var L: Array = m.meet.menu(go)
 	for k in NAMES: L.append([NAMES[k], "One behind the other" if k == "trail" else "A computer pilot leads", J != null and J.kind == "form" and J.L != null and J.slot == k, go.call(begin.bind("form", k))])
 	L.append(["Send my wingmen away" if wings != null else "I lead: two wingmen", "They fly off" if wings != null else "They follow you once you are flying", wings != null, go.call(_wingmen)])
 	for id in _flying(): for k in ["right", "left"]: L.append([_named(m.net.peers[id]) + ": " + str(NAMES[k]).to_lower(), "Fly beside your friend", J != null and J.id == id and J.slot == k, go.call(join.bind("form", id, k))])

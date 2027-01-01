@@ -51,7 +51,7 @@ func _ready() -> void:
 	for n in ["detail", "wood", "waves"]: _tex[n] = load("res://tex/%s.webp" % n)
 	_tex["gr"] = load("res://tex/s_grass_c.webp"); _tex["grn"] = load("res://tex/s_grass_n.webp")
 	for i in 6:
-		var h := HTTPRequest.new(); h.use_threads = OS.has_feature("threads"); h.timeout = 30.0; add_child(h); _http.append([h, null]); h.request_completed.connect(_arrived.bind(i))
+		var h := HTTPRequest.new(); h.use_threads = not OS.has_feature("web"); h.timeout = 30.0; add_child(h); _http.append([h, null]); h.request_completed.connect(_arrived.bind(i))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("tiles="): VT = a.substr(6) + "/vt/"; EOX = a.substr(6) + "/eox/"; USGS = a.substr(6) + "/usgs/"
 	if OS.has_feature("mobile"): cap = 84
@@ -102,9 +102,20 @@ func _busy_http() -> int:
 	for h in _http:
 		if h[1] != null: n += 1
 	return n
+static var BESIDE := OS.has_feature("threads") and not "alone" in OS.get_cmdline_user_args(); var _line: Array = []; static var took := {}      # took: test "jobs", how long each kind of job took
+func _process(_dt: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	while not _line.is_empty() and Time.get_ticks_usec() - t0 < 5000:
+		var q: Array = _line.pop_front(); var t1 := Time.get_ticks_usec(); var fn: Callable = q[0]; var r = fn.call() if fn.is_valid() else null
+		if jobs: var k: String = q[2]; var e: Array = took.get(k, [0, 0, 0]); var d := Time.get_ticks_usec() - t1; took[k] = [e[0] + 1, e[1] + d, maxi(e[2], d)]
+		(q[1] as Job).finish(r)
+static var jobs := "jobs" in OS.get_cmdline_user_args()
 ## work that is done beside the game, so it never holds up a picture
 func _work(fn: Callable) -> Variant:
 	var j := Job.new(); _flying += 1
+	if not BESIDE:      # the web page has no helpers: the jobs wait in line, and every picture does a few milliseconds of them
+		_line.append([fn, j, str(get_stack()[1].line) + get_stack()[1].function if jobs and not get_stack().is_empty() else ""])
+		await j.done; _flying -= 1; return j.out
 	var id := WorkerThreadPool.add_task(func() -> void:
 		var r = fn.call() if fn.is_valid() else null; j.finish.call_deferred(r))
 	if not j.fin: await j.done

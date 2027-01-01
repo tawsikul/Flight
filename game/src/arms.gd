@@ -214,13 +214,14 @@ func _fly(dt: float) -> void:
 	later = later.filter(func(x) -> bool: return x[0] > 0)
 
 # ---------------------------------------------------------------- the plane turns to the target by itself: a steady hand that only cares about direction, height and speed
-func _steer(dt: float, lag: float, hdg: float, alt: float, kias: float) -> void:
+func take() -> void: hands.reset(m.s.thr); pw = m.s.thr; way = 0.0
+func _steer(dt: float, lag: float, hdg: float, alt: float, kias: float, rush := false) -> void:
 	var s = m.s; var P: Dictionary = m.P; var inp: Dictionary = m.inp; var V := kias / KT * sqrt(1.225 / (1.225 * exp(-s.p[1] / 9300))); var here := atan2(s.v[0], -s.v[2]); var d0 := _wrap(hdg - here); var d := absf(d0) * way if absf(d0) > 2.4 and way != 0 else d0; var go := here + clampf(d, -0.9, 0.9); var gd := -99.0
 	for t in [2.0, 4.0, 7.0, 10.0, 14.0, 19.0, 25.0]: gd = maxf(gd, (maxf(World.height(s.p[0] + s.v[0] * t, s.p[2] + s.v[2] * t), World.height(s.p[0] + sin(go) * V * t, s.p[2] - cos(go) * V * t)) + 280 - s.p[1]) / maxf(1, t - 1))
-	var vy := clampf(maxf((alt - s.p[1]) * 0.12, gd), -30, 95); spot.p = _pos() + _vel() * lag; spot.v = Vector3(sin(go) * V, vy, -cos(go) * V); spot.a = Vector3.ZERO; var w: PackedFloat64Array = m.weather.wind(s.p, s.t); hands.fly(s, P, spot, dt, Vector3(w[0], w[1], w[2]), inp.trim, lag, 1.0, "attack"); way = signf(d); inp.pitch = hands.pitch; inp.roll = clampf(hands.roll, -0.8, 0.8); inp.yaw = 0.0
-	var e := V - _vel().length(); var raw := pw + e * 0.05
-	if (raw < 0.85 or e < 0) and (raw > 0 or e > 0): pw = clampf(pw + clampf(e, -8, 8) * 0.012 * dt, 0, 0.85)
-	inp.throttle = clampf(raw, 0, 0.85)
+	var slow: bool = P.kind != "fighter"; var vy := clampf(maxf((alt - s.p[1]) * (0.2 if rush else 0.12), gd), -(18.0 if rush else 12.0) if slow else (-75.0 if rush else -30.0), 14.0 if slow else 95.0); spot.p = _pos() + _vel() * lag; spot.v = Vector3(sin(go) * V, vy, -cos(go) * V); spot.a = Vector3.ZERO; var w: PackedFloat64Array = m.weather.wind(s.p, s.t); hands.fly(s, P, spot, dt, Vector3(w[0], w[1], w[2]), inp.trim, lag, 1.0, {"fighter": "attack", "airliner": "bomber"}.get(P.kind, "prop")); way = signf(d); inp.pitch = hands.pitch; inp.roll = clampf(hands.roll, -0.8, 0.8); inp.yaw = 0.0
+	var e := V - _vel().length(); var raw := pw + e * 0.05; var top := 0.85 if not slow and not (rush and e > 25) else 1.0
+	if (raw < top or e < 0) and (raw > 0 or e > 0): pw = clampf(pw + clampf(e, -8, 8) * 0.012 * dt, 0, top)
+	inp.throttle = clampf(raw, 0, top)
 func lock(q: Target) -> void:
 	if not LOAD.has(m.P.id): return
 	if m.s.wheels_down > 0: m.say("Take off first. Then lock a target"); return
