@@ -86,7 +86,7 @@ func set_time(id: String) -> void:
 	sun.light_energy = k[3] * (1 - 0.88 * cover) * lerpf(1.0, light, 0.5); env.ambient_light_energy = k[4] * lerpf(1.0, 0.55 + 0.6 * light, cover) + 2.5 * wx.flash; sun.shadow_enabled = shadows and cover < 0.9
 	env.fog_density = 0.000035 * (k[9] if mobile else 1.0) + wx.murk * 0.55; env.fog_light_color = (k[6] as Color).lerp(grey, maxf(cover, clampf(wx.murk * 400.0, 0, 1))); env.fog_sky_affect = clampf(wx.murk * 900.0, 0, 1)
 	dark_k = maxf(k[7], cover * (1 - light) * 0.9)
-	if lamps: lamps.set_dark(dark_k)
+	if lamps: lamps.set_dark(dark_k); Airport.isle_dark(dark_k)
 	# the sky, the haze and the light on land, sea, trees and clouds: the browser game's own sums (air.gd)
 	var T: Dictionary = Air.daylight(sun0.el, sun0.az) if live else Air.TIMES[id]
 	var lit_n: int = lit.get("n", 0) + 1; lit = air.apply(T, wx.cover * (1.0 if wx.cover >= 1.0 else 0.86), light, wx.murk > 0.002, wx.flash); Air.put("g_fog", Vector4(wx.murk if wx.murk > 2e-6 else 0.0, fog_low, 0, 0)); lit["n"] = lit_n; env.fog_sky_affect = 0.0      # the sky's own shader lays the fog over it

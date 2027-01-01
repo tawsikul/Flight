@@ -532,6 +532,7 @@ func _dials(a: Vector3, run: float) -> Dictionary:
 		var e: Dictionary = sys.E[q[0]] if q[0] < sys.E.size() else sys.E[0]; var w: float = e.r * (0.996 if q[0] == 1 else 1.0); o["n1" + q[1]] = eng.n1 * w; o["egt" + q[1]] = eng.egt * (0.3 + 0.7 * w); o["noz" + q[1]] = clampf(45 + 50 * s.burner if s.burner > 0.02 else 88 - 80 * s.thr, 4, 96); o["ff" + q[1]] = flow; o["fk" + q[1]] = flow / 2.2046
 	o.spike = sp; o.spike2 = sp * 0.985; o.byp = clampf(60 - 42 * (M - 1.4), 4, 60) if M > 1.4 else 100.0; o.byp2 = o.byp * 0.97; return o
 func _eye() -> void:
+	if not globe.on: var T := Airport.isle_at; cam.global_position = T * Vector3(test_eye[0], test_eye[2], test_eye[1]); cam.look_at(T * Vector3(test_eye[3], test_eye[5], test_eye[4])); cam.fov = 62; return
 	for b in globe.built.values():
 		if b.get("term") == null or globe.here == null or b.p.i != globe.here.i: continue
 		var P2: Array = []
@@ -1369,7 +1370,7 @@ static func _thousands(n: int) -> String:
 
 # ---- how much the picture costs (LEVELS in gfx.js). Low and Medium are kept light for phones. Every level starts at its own
 # sharpness and gives some of it up when the device cannot keep its frames, then takes it back when it can.
-const GFX := {"high": {"name": "High", "note": "Best picture, for iPad and PC", "top": 1.0, "min": 0.7, "msaa": Viewport.MSAA_2X, "shadow": 4, "trees": 1.0},
+const GFX := {"high": {"name": "High", "note": "Best picture, for iPad and PC", "top": 1.0, "min": 0.7, "msaa": Viewport.MSAA_4X, "shadow": 4, "trees": 1.0},
 	"medium": {"name": "Medium", "note": "Lighter, for phones", "top": 0.85, "min": 0.6, "msaa": Viewport.MSAA_2X, "shadow": 2, "trees": 0.6},
 	"low": {"name": "Low", "note": "Lightest, for older phones", "top": 0.66, "min": 0.5, "msaa": Viewport.MSAA_DISABLED, "shadow": 0, "trees": 0.3}}
 var gfx := "high"; var gfx_scale := 1.0; var gfx_t := 0.0; var gfx_n := 0; var gfx_ok := 0

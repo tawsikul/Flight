@@ -43,3 +43,9 @@ vec3 sky_light(vec3 alb, float metal, float ro, vec3 nw, vec3 v) {
 	vec3 rad = mix(sky_at(r), mix(g_amb_dn, g_amb_up, clamp(r.y * 0.5 + 0.5, 0.0, 1.0)) * 0.3183, smoothstep(0.05, 0.45, ro));
 	return alb * (1.0 - metal) * soft_light(nw) + rad * (mix(vec3(0.04), alb, metal) * ab.x + ab.y);
 }
+// the same, with the shade baked into the corners: 1 open to the sky, 0 deep in a crease
+vec3 sky_light_ao(vec3 alb, float metal, float ro, vec3 nw, vec3 v, float ao) {
+	if (ao > 0.995) return sky_light(alb, metal, ro, nw, v);
+	float nv = clamp(dot(nw, v), 0.0, 1.0); vec3 full = sky_light(alb, metal, ro, nw, v), dif = alb * (1.0 - metal) * soft_light(nw);
+	return dif * ao + (full - dif) * clamp(pow(nv + ao, exp2(-16.0 * ro - 1.0)) - 1.0 + ao, 0.0, 1.0);
+}

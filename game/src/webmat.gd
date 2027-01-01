@@ -25,7 +25,7 @@ static func _fill(s: StandardMaterial3D, t: ShaderMaterial) -> void:
 	if not codes.has(key):
 		var sh := Shader.new(); sh.code = "shader_type spatial;\nrender_mode %s, fog_disabled, ambient_light_disabled%s;\n%s#include \"res://shaders/web.gdshaderinc\"\n#include \"res://shaders/air.gdshaderinc\"\n#include \"res://shaders/std.gdshaderinc\"\n" % [["cull_back", "cull_front", "cull_disabled"][s.cull_mode], ", blend_mix, depth_draw_opaque" if glass else "", "#define GLASS\n" if glass else ""]; codes[key] = sh
 	t.shader = codes[key]; t.render_priority = s.render_priority; var c := s.albedo_color.srgb_to_linear(); t.set_shader_parameter("u_col", Vector4(c.r, c.g, c.b, s.albedo_color.a))
-	t.set_shader_parameter("has_map", s.albedo_texture != null); t.set_shader_parameter("u_map", s.albedo_texture); t.set_shader_parameter("u_vc", 1.0 if s.vertex_color_use_as_albedo else 0.0)
+	t.set_shader_parameter("has_map", s.albedo_texture != null); t.set_shader_parameter("u_map", s.albedo_texture); t.set_shader_parameter("u_vc", 1.0 if s.vertex_color_use_as_albedo else 0.0); t.set_shader_parameter("u_ao", 1.0 if s.vertex_color_use_as_albedo and not s.backlight_enabled else 0.0)
 	if s.normal_enabled and s.normal_texture != null: t.set_shader_parameter("u_nrm", s.normal_texture); t.set_shader_parameter("u_ns", s.normal_scale)
 	t.set_shader_parameter("u_ro", s.roughness); t.set_shader_parameter("u_me", s.metallic); t.set_shader_parameter("u_sp", s.metallic_specular)
 	if s.emission_enabled: var e := s.emission.srgb_to_linear() * s.emission_energy_multiplier; t.set_shader_parameter("u_em", Vector3(e.r, e.g, e.b))

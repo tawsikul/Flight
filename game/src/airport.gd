@@ -69,7 +69,18 @@ static func _surf(m: ShaderMaterial, N := 256) -> void:
 	m.set_shader_parameter("u_sz", sz); m.set_shader_parameter("u_plain", ok == 0)
 
 static var isle_glass: Array = []; static var isle_at := Transform3D.IDENTITY      # the island's terminal: its windows, and where it stands
-static var _solid: ShaderMaterial
+static var _solid: ShaderMaterial; static var isle_skin: ShaderMaterial; static var isle_pool: ShaderMaterial
+static func isle_to() -> Transform3D:
+	var a: Dictionary = World.AIRPORTS[0]; var x: float = a.x + a.dx * 300 - a.dz * 441; var z: float = a.z + a.dz * 300 + a.dx * 441
+	return Transform3D(Basis(Vector3.UP, -atan2(-a.dz, -a.dx)), Vector3(x, World.height(x, z) + 4.45, z)).affine_inverse()
+static func isle_dark(k: float) -> void:      # the lamps on the island terminal's walls and the light on the paving before it
+	if isle_skin != null: isle_skin.set_shader_parameter("u_wash", Vector3(2.5, 1.95, 1.25) * k)
+	if isle_pool != null: isle_pool.set_shader_parameter("tint", Vector3(0.15, 0.125, 0.085) * k)
+static func _isle_pools(parent: Node3D) -> void:
+	isle_pool = ShaderMaterial.new(); isle_pool.shader = load("res://shaders/pool.gdshader")
+	for q in [[30.0, 64.0, 0.0], [-56.0, 36.0, PI]]:
+		var pm := PlaneMesh.new(); pm.size = Vector2(630, q[1]); var mi := MeshInstance3D.new(); mi.mesh = pm; mi.material_override = isle_pool; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 3000.0
+		parent.add_child(mi); mi.global_transform = isle_to().affine_inverse() * Transform3D(Basis(Vector3.UP, q[2]), Vector3(0, -4.45 + 0.06, q[0]))
 static func surface() -> ShaderMaterial:      # one set of surface pictures for everything built out of solids
 	if _solid == null: _solid = ShaderMaterial.new(); _solid.shader = load("res://shaders/solid.gdshader"); _surf(_solid)
 	return _solid
@@ -77,17 +88,21 @@ static func surface() -> ShaderMaterial:      # one set of surface pictures for 
 ## (check/bake.py, tools/bake2glb.py): hangars, towers, radars, tanks, fire trucks, masts. Places are world places already.
 static func build_all(parent: Node3D) -> void:
 	var side: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://models/port.json")); var g := (load("res://models/port.glb") as PackedScene).instantiate() as Node3D; parent.add_child(g)
-	var solid := surface(); var made := {}; var rooms: ShaderMaterial = null
+	var solid := surface(); var made := {}; var rooms: ShaderMaterial = null; _isle_pools(parent)
 	for q in side.pieces:
 		var mi := g.find_child(q.node, true, false) as MeshInstance3D
 		if mi == null: continue
 		mi.visibility_range_end = q.far if q.far > 0 else 16000.0; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q.cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var glass: bool = q.solid and q.color[0] < 0.2      # the dark window glass of the terminal
-		if q.solid and not glass: mi.material_override = solid; continue
+		if q.solid and not glass:      # the terminal's own walls take the light of its lamps after dark
+			var c := isle_to() * mi.global_transform * mi.mesh.get_aabb(); mi.material_override = solid
+			if absf(c.get_center().x) < 300 and c.size.x < 700 and absf(c.get_center().z + 20) < 40:
+				if isle_skin == null: isle_skin = solid.duplicate(); isle_skin.set_shader_parameter("u_to", isle_to()); isle_skin.set_shader_parameter("u_isle", true)
+				mi.material_override = isle_skin
+			continue
 		if glass:      # rooms behind the glass, worked out from the terminal's own place (isleTerm in game.js)
 			if rooms == null:
-				var a: Dictionary = World.AIRPORTS[0]; var x: float = a.x + a.dx * 300 - a.dz * 441; var z: float = a.z + a.dz * 300 + a.dx * 441
-				rooms = ShaderMaterial.new(); rooms.shader = load("res://shaders/glass_room.gdshader"); rooms.set_shader_parameter("u_to", Transform3D(Basis(Vector3.UP, -atan2(-a.dz, -a.dx)), Vector3(x, World.height(x, z) + 4.45, z)).affine_inverse())
+				rooms = ShaderMaterial.new(); rooms.shader = load("res://shaders/glass_room.gdshader"); rooms.set_shader_parameter("u_to", isle_to())
 			mi.material_override = rooms; isle_glass.append(mi); isle_at = Transform3D(rooms.get_shader_parameter("u_to")).affine_inverse(); continue
 		var key := JSON.stringify([q.map, q.color, q.rough, q.metal, q.tr, q.op, q.cut, q.vc, q.two, q.basic, q.kd, glass])
 		if not made.has(key):

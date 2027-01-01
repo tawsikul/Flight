@@ -14,6 +14,7 @@ uniform vec2 u_sz[22];           // metres across, its own roughness
 uniform bool u_plain = false;    // until the pictures are in
 uniform float curve = 0.0;       // 1: stands on the round Earth
 uniform vec3 u_wash = vec3(0.0); // the wall lamps of a terminal after dark
+uniform mat4 u_to = mat4(1.0); uniform bool u_isle = false;      // the island's terminal is baked in world places: this leads to its own
 varying vec3 v_so; varying vec3 v_sn;
 void vertex() { v_so = VERTEX; v_sn = NORMAL; if (curve > 0.0) { vec2 d = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz - CAMERA_POSITION_WORLD.xz; VERTEX.y -= dot(d, d) / 12742000.0; } }
 void fragment() {
@@ -34,9 +35,10 @@ void fragment() {
 	}
 	EMISSION = sky_light(ALBEDO, METALLIC, ROUGHNESS, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz));
 	if (u_wash.r > 0.0001) {
-		float o = v_so.z > -1.0 ? v_so.z : max(0.0, -v_so.z - (v_so.z < -63.0 ? 64.0 : 40.0)), w = 0.0;
-		if (v_so.y < 0.4) { float dx = abs(fract((v_so.x + 0.42) / 14.0 + 0.5) - 0.5) * 14.0, dy = v_so.y + 1.1, d2 = dx * dx + dy * dy + 0.30 + o * o * 0.8; w = 0.55 / (d2 + 0.55) + 0.035; if (v_sn.y > 0.6 && o < 9.0) w += 0.16 * exp(-o * 0.16); }
-		else if (v_sn.y < -0.25) w = 0.42 * exp(-o * 0.13); else if (v_so.y < 8.5) w = 0.10; else w = 0.012;
+		vec3 ws = v_so, wsn = v_sn; if (u_isle) { ws = (u_to * vec4(v_so, 1.0)).xyz; wsn = mat3(u_to) * v_sn; }
+		float o = ws.z > -1.0 ? ws.z : max(0.0, -ws.z - (ws.z < -63.0 ? 64.0 : 40.0)), w = 0.0;
+		if (ws.y < 0.4) { float dx = abs(fract((ws.x + 0.42) / 14.0 + 0.5) - 0.5) * 14.0, dy = ws.y + 1.1, d2 = dx * dx + dy * dy + 0.30 + o * o * 0.8; w = 0.55 / (d2 + 0.55) + 0.035; if (wsn.y > 0.6 && o < 9.0) w += 0.16 * exp(-o * 0.16); }
+		else if (wsn.y < -0.25) w = 0.42 * exp(-o * 0.13); else if (ws.y < 8.5) w = 0.10; else w = 0.012;
 		EMISSION += ALBEDO * u_wash * w;
 	}
 	AIR_ONLY
