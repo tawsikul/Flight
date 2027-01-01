@@ -51,6 +51,33 @@ window.parts = (() => {
       o.st = 1; if (c) try { const M = JSON.parse(this.manifest), good = new Set(Object.entries(M.groups).map(([k, g]) => new URL(BASE + k + '-' + plat + '-' + g.hash + '.pck.gz', location.href).href)); for (const q of await c.keys()) if (q.url.endsWith('.gz') && !good.has(q.url)) c.delete(q); } catch {}
     } };
 })();
+// The engine makes its shaders one by one at the moment it first needs them, which stood still for many seconds. Here they are made ahead, a few at a time, while the game is
+// being fetched: the same drawing surface the engine will use gets them from a recorded list (shaders.gz), and when the engine asks for one that is there, it is handed over.
+// A shader that is not in the list is made the old way, so an old list does no harm.
+window.shade = (() => {
+  const st = { all: 0, done: 0, hit: 0, miss: 0, first: 0, ms: 0, left: () => st.all && st.done < st.first ? st.done / st.first : 1 }; if (Q.includes('norec')) return st;
+  const A = { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: 'default', failIfMajorPerformanceCaveat: false };
+  const gl = document.getElementById('canvas').getContext('webgl2', A); if (!gl) return st; const par = gl.getExtension('KHR_parallel_shader_compile'); st.par = !!par;
+  const o = {}, vs = new Map(), fs = new Map(), by = new Map(), fly = []; let list = [], at = 0, T = null, line = null;
+  const text = i => T[i].map(k => line[k]).join('\n'), real = p => p && p.q || p;
+  const make = e => { const t0 = performance.now(), p = o.createProgram(); for (const [k, s] of [[gl.VERTEX_SHADER, e.v], [gl.FRAGMENT_SHADER, e.f]]) { const h = o.createShader(k); o.shaderSource(h, s); o.compileShader(h); o.attachShader(p, h); o.deleteShader(h); } if (e.t) o.transformFeedbackVaryings(p, e.t[0], e.t[1]); o.linkProgram(p); e.p = p; if (Q.includes('shadelog') && !o.getProgramParameter(p, gl.LINK_STATUS)) console.warn('shaders', o.getAttachedShaders(p).map(h => o.getShaderInfoLog(h)).join('|').slice(0, 260)); st.ms += performance.now() - t0; };
+  for (const n of ['getAttachedShaders', 'createProgram', 'createShader', 'shaderSource', 'compileShader', 'attachShader', 'deleteShader', 'transformFeedbackVaryings', 'linkProgram', 'getShaderParameter', 'getShaderInfoLog', 'getProgramParameter']) o[n] = gl[n].bind(gl);
+  gl.createShader = k => { const s = o.createShader(k); if (s) s.k = k; return s; }; gl.shaderSource = (s, t) => { s.t = t; }; gl.compileShader = s => { if (!vs.has(s.t) && !fs.has(s.t)) { o.shaderSource(s, s.t); o.compileShader(s); s.r = 1; } };
+  gl.getShaderParameter = (s, k) => k === gl.COMPILE_STATUS && !s.r ? true : o.getShaderParameter(s, k); gl.getShaderInfoLog = s => s.r ? o.getShaderInfoLog(s) : '';
+  gl.attachShader = (p, s) => { (p.s = p.s || []).push(s); }; gl.transformFeedbackVaryings = (p, v, m) => { p.t = [v, m]; }; gl.deleteShader = s => { if (s) { if (s.r) o.deleteShader(s); else s.gone = 1; } };
+  gl.linkProgram = p => {
+    const S = p.s || [], a = S.find(s => s.k === gl.VERTEX_SHADER), b = S.find(s => s.k === gl.FRAGMENT_SHADER), e = a && b && a.t && b.t && by.get(vs.get(a.t) + ',' + fs.get(b.t) + ',' + (p.t ? JSON.stringify(p.t) : ''));
+    if (e && !e.u) { e.u = 1; if (!e.p) { make(e); st.done++; } p.q = e.p; p.s = null; st.hit++; return; }
+    st.miss++; for (const s of S) { if (!s.r) { o.shaderSource(s, s.t); o.compileShader(s); s.r = 1; } o.attachShader(p, s); } if (p.t) o.transformFeedbackVaryings(p, p.t[0], p.t[1]); o.linkProgram(p); for (const s of S) if (s.gone) o.deleteShader(s); p.s = null;
+  };
+  for (const n of ['useProgram', 'getProgramParameter', 'getProgramInfoLog', 'getUniformLocation', 'getUniformBlockIndex', 'uniformBlockBinding', 'getActiveUniform', 'getActiveUniforms', 'getActiveUniformBlockParameter', 'getActiveUniformBlockName', 'getActiveAttrib', 'getAttribLocation', 'getUniformIndices', 'getUniform', 'validateProgram', 'deleteProgram', 'getFragDataLocation']) { const f = gl[n].bind(gl); gl[n] = (p, ...a) => f(real(p), ...a); }
+  const pump = () => { for (let i = fly.length - 1; i >= 0; i--) if (o.getProgramParameter(fly[i].p, par ? 0x91B1 : gl.LINK_STATUS) || !par) { fly.splice(i, 1); st.done++; }
+    const most = at < st.first && par ? 8 : 1, t0 = performance.now(); while (fly.length < most && at < list.length && performance.now() - t0 < 12) { const e = list[at++]; if (!e.p) { make(e); fly.push(e); } } if (at < list.length || fly.length) setTimeout(pump, at < st.first ? 8 : 60); };
+  (async () => { try { const r = await fetch('shaders.gz'); if (!r.ok) return; const j = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json(); T = j.texts; line = j.lines;
+    for (const [v, f, t] of j.progs) { const V = text(v), F = text(f); if (!vs.has(V)) vs.set(V, v); if (!fs.has(F)) fs.set(F, f); const e = { v: V, f: F, t: t || null }, k = v + ',' + f + ',' + (t ? JSON.stringify(t) : ''); if (!by.has(k)) { by.set(k, e); list.push(e); } }
+    T = line = null; st.first = Math.min(j.first, list.length); st.all = list.length; pump(); } catch (e) { console.warn('shaders', String(e)); } })();
+  return st;
+})();
 let engine; const fail = e => { console.error(e); word.textContent = 'This browser could not start the game. ' + (e && e.message || e || ''); };
 (async () => {
   await hold; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = eng + '.js'; s.onload = ok; s.onerror = () => no('The engine could not be fetched'); document.head.append(s); });

@@ -162,5 +162,7 @@ func _web() -> bool:
 	var box := [0]; (func() -> void: box[0] = 1 if await bring(L) else 2).call()
 	while box[0] == 0: say.text = "Loading, %d%%" % roundi(step(L) * 100); await get_tree().process_frame
 	if box[0] == 2: say.text = "A part of the game could not be fetched. Check the internet and open the page again"; return false
+	var sh := float(_js("window.shade ? window.shade.left() : 1"))      # the page makes the shaders meanwhile (shell.html)
+	while sh < 1.0: say.text = "Getting the picture ready, %d%%" % roundi(sh * 100); await get_tree().create_timer(0.1).timeout; sh = float(_js("window.shade.left()"))
 	say.text = "Starting"; await get_tree().process_frame; await get_tree().process_frame
 	return true
