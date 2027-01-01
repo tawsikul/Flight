@@ -1,6 +1,7 @@
 extends Node3D
 ## People (person.js): a real human shape with a skeleton. Nothing here is recorded; walking, running, standing and sitting are
 ## worked out from where the feet and hands should be, so feet never slide and hands stay on the controls.
+const WebMat := preload("res://src/webmat.gd")
 const RAD := PI / 180.0
 var sk: Skeleton3D; var ok := false; var tall := 1.8; var steps := 1; var outfit := "ga"
 var R := {}; var Q := {}; var P := {}; var F := {}; var idx := {}; var parent := {}; var names: Array = []; var body: Array = []
@@ -117,7 +118,7 @@ func setup(outfit_ := "ga", skin := "a") -> void:
 	for c in sk.get_children():
 		if c is MeshInstance3D:
 			var mi: MeshInstance3D = c; var k := str(mi.name).get_slice("__", 1)
-			mi.set_surface_override_material(0, _mat(M, k, skin)); mi.extra_cull_margin = 3.0; body.append(mi)
+			mi.set_surface_override_material(0, WebMat.of(_mat(M, k, skin))); mi.extra_cull_margin = 3.0; body.append(mi)
 	for b in M.bones:
 		var n: String = b.name; names.append(n); idx[n] = sk.find_bone(n); R[n] = Vector3(b.p[0], b.p[1], b.p[2]); Q[n] = Quaternion.IDENTITY; P[n] = R[n]; parent[n] = b.get("parent", "") if b.get("parent") != null else ""
 	for f2 in ["L", "R"]:
@@ -141,11 +142,11 @@ func first(on: bool) -> void:
 		var tag := str(mi.name).get_slice("__", 0)
 		if not tag in ["suit", "shoe", "hand"]: (mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		elif tag == "suit":
-			var m: StandardMaterial3D = (mi as MeshInstance3D).get_surface_override_material(0)
+			var m: StandardMaterial3D = WebMat.plain((mi as MeshInstance3D).get_surface_override_material(0))
 			if on:
 				if not mi.has_meta("thin"): var t2: StandardMaterial3D = m.duplicate(); t2.cull_mode = BaseMaterial3D.CULL_BACK; mi.set_meta("thin", t2); mi.set_meta("mat", m)
-				(mi as MeshInstance3D).set_surface_override_material(0, mi.get_meta("thin"))
-			elif mi.has_meta("mat"): (mi as MeshInstance3D).set_surface_override_material(0, mi.get_meta("mat"))
+				(mi as MeshInstance3D).set_surface_override_material(0, WebMat.of(mi.get_meta("thin")))
+			elif mi.has_meta("mat"): (mi as MeshInstance3D).set_surface_override_material(0, WebMat.of(mi.get_meta("mat")))
 
 static func _smooth(a: float, b: float, x: float) -> float:
 	var t := clampf((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)

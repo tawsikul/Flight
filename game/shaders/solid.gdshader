@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, fog_disabled, ambient_light_disabled;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // The things the game builds itself (hangars, the terminal, walls, roofs). Every corner carries its colour, how rough it is, how much
 // metal, and which surface lies on it: concrete, brick, sheet metal, panels, roofing ... (surf.js in the browser game). Each surface is a
@@ -24,8 +25,8 @@ void fragment() {
 		else if (a.x > a.z) { u = v_so.zy; sx = vec3(0.0, 0.0, 1.0); sy = vec3(0.0, 1.0, 0.0); }
 		else { u = v_so.xy; sx = vec3(1.0, 0.0, 0.0); sy = vec3(0.0, 1.0, 0.0); }
 		if (tn > 0.5) { u = u.yx; vec3 t = sx; sx = sy; sy = t; }
-		vec2 s = u_sz[int(ly + 0.5)]; float k = 1.0 / s.x; vec3 at = vec3(u * k, ly); vec3 c = texture(u_sa, at).rgb; float ro = texture(u_sr, at).r; vec2 b = vec2(texture(u_nx, at).r, texture(u_ny, at).r) * 2.0 - 1.0;
-		float mc = textureLod(u_sa, vec3(v_so.xz * 0.017 + v_so.y * 0.043, 1.0), 3.0).g * 3.125;      // a slow change over the whole wall, so it is not the same everywhere
+		vec2 s = u_sz[int(ly + 0.5)]; float k = 1.0 / s.x; vec3 at = vec3(u * k, ly); vec3 c = raw4(texture(u_sa, at)).rgb; float ro = texture(u_sr, at).r; vec2 b = vec2(texture(u_nx, at).r, texture(u_ny, at).r) * 2.0 - 1.0;
+		float mc = raw4(textureLod(u_sa, vec3(v_so.xz * 0.017 + v_so.y * 0.043, 1.0), 3.0)).g * 3.125;      // a slow change over the whole wall, so it is not the same everywhere
 		ALBEDO = COLOR.rgb * c * 3.125 * mix(1.0, mc, ly < 0.5 ? 0.10 : 0.22);
 		ROUGHNESS = clamp(rm.x * ro / s.y, 0.05, 1.0); METALLIC = metal;
 		vec3 wn = normalize(n + (sx * b.x + sy * b.y) * 0.9); if (!FRONT_FACING) wn = -wn;
@@ -39,4 +40,6 @@ void fragment() {
 		EMISSION += ALBEDO * u_wash * w;
 	}
 	AIR_ONLY
+	WEB_LIT
 }
+WEB_LIGHT

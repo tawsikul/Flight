@@ -6,6 +6,7 @@ const Earth = preload("res://src/earth.gd")
 const World = preload("res://src/world.gd")
 const Rng = preload("res://src/rng.gd")
 const Mask = preload("res://src/mask.gd")
+const WebMat := preload("res://src/webmat.gd")
 const Terminal := preload("res://src/terminal.gd")
 const Ways = preload("res://src/ways.gd")
 const Lamps = preload("res://src/lamps.gd")
@@ -469,7 +470,7 @@ func _build(p: Dictionary) -> Variant:
 	if not o1.p.is_empty():
 		var am := _mesh_of(o1); var ta: ShaderMaterial = m.world.tar(Vector3(0.100, 0.102, 0.106), false, null); ta.set_shader_parameter("curve", Earth.CURVE); am.material_override = ta; (port.group as Node3D).add_child(am)
 	if not o2.p.is_empty():
-		var ym := _mesh_of(o2); var yl := StandardMaterial3D.new(); yl.albedo_color = Color("c98a08"); yl.roughness = 0.65; ym.material_override = yl; ym.visibility_range_end = 2500.0; (port.group as Node3D).add_child(ym)
+		var ym := _mesh_of(o2); var yl := StandardMaterial3D.new(); yl.albedo_color = Color("c98a08"); yl.roughness = 0.65; ym.material_override = WebMat.of(yl); ym.visibility_range_end = 2500.0; (port.group as Node3D).add_child(ym)
 	for r in rw:
 		if r.soft: continue
 		var n := ceili(r.len / 30.0); var Wd := 4; var pos := PackedVector3Array(); var uv := PackedVector2Array(); var nrm := PackedVector3Array(); var idx := PackedInt32Array()

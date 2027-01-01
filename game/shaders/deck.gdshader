@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+#include "res://shaders/web.gdshaderinc"
 // The grey cloud layer (weather.js): dark and folded from below, a white floor from above. Right under it, or looking along it, you see grey wool and no pattern.
 #include "air.gdshaderinc"
 uniform sampler2D u_detail : repeat_enable, filter_linear_mipmap;
@@ -17,4 +18,5 @@ void fragment() {
 	vec3 under = g_fog_c * (1.16 - 0.46 * smoothstep(0.38, 0.62, n)) * mix(1.0, 0.72, u_low), over = (g_sun_e * max(g_sun_dir.y, 0.02) * 0.30 + sky_at(vec3(0.0, 1.0, 0.0)) * 1.5) * (0.62 + 0.8 * smoothstep(0.36, 0.66, n));
 	vec3 col = mix(under, over, step(DECK, CAMERA_POSITION_WORLD.y)); vec3 thr, add; air(rel, CAMERA_POSITION_WORLD.y, thr, add);
 	ALBEDO = col * thr + add; ALPHA = al * smoothstep(0.0, 160.0, abs(rel.y) + dist * 0.02);
+	ALBEDO = web3(ALBEDO);
 }

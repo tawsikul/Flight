@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back, fog_disabled, ambient_light_disabled, specular_disabled;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // The real Earth's ground (the shader in earth.js): the picture of each square, tamed where it is blown out, given a grain where it is
 // stretched soft, water found by its colour and its flatness, snow and wet from the weather. The round Earth drops away with distance.
@@ -23,7 +24,7 @@ void vertex() {
 void fragment() {
 	vec3 rel = wp - CAMERA_POSITION_WORLD; float dist = length(rel); vec3 gn = normalize(nw.xyz);
 	vec2 pu = uve * u_pic.x + u_pic.yz, q = pu * 512.0; vec2 dx = dFdx(q), dy = dFdy(q);
-	vec4 pic = texture(map, pu); vec3 img = pic.rgb; img = img * 1.12 / (1.0 + img * 0.75);      // tame the blown-out sand and roofs
+	vec4 pic = raw4(texture(map, pu)); vec3 img = pic.rgb; img = img * 1.12 / (1.0 + img * 0.75);      // tame the blown-out sand and roofs
 	float lum = dot(img, vec3(0.3, 0.59, 0.11)), soft = smoothstep(0.75, 0.18, sqrt(max(dot(dx, dx), dot(dy, dy))));      // soft: how far one dot of the picture is stretched
 	float flat_k = smoothstep(0.9965, 0.9997, gn.y), bl = (img.b - img.r) / (img.r + img.b + 0.004);
 	float water = clamp(nw.w + smoothstep(0.16, 0.42, bl) * smoothstep(0.105, 0.055, lum) * flat_k + smoothstep(0.97, 0.82, pic.a), 0.0, 1.0);
@@ -33,11 +34,11 @@ void fragment() {
 	float mid_k = 1.0 - smoothstep(700.0, 4200.0, dist), near_k = 1.0 - smoothstep(30.0, 240.0, dist), green = smoothstep(0.015, 0.16, (img.g - max(img.r, img.b) * 0.96) / (lum + 0.02)), dark = smoothstep(0.075, 0.03, lum) * green;
 	vec3 col = img;
 	if (soft > 0.01 && dist < 4200.0) {      // give the soft picture a grain: tree tops where it is dark green, tufts and furrows elsewhere
-		float k = soft * mid_k * (1.0 - water); vec3 wd = texture(t_wood, wp.xz / 420.0).rgb; float wl = dot(wd, vec3(0.3, 0.6, 0.1)) / 0.055;
+		float k = soft * mid_k * (1.0 - water); vec3 wd = raw4(texture(t_wood, wp.xz / 420.0)).rgb; float wl = dot(wd, vec3(0.3, 0.6, 0.1)) / 0.055;
 		col *= mix(1.0, clamp(wl, 0.35, 1.9), k * dark * 0.8); col *= mix(1.0, 0.55 + 0.9 * mix(mid.r, mid.g, 0.5), k * (1.0 - dark) * 0.75);
 	}
 	float ks = (1.0 - smoothstep(35.0, 150.0, dist)) * (1.0 - water) * (0.35 + 0.65 * smoothstep(0.0, 0.5, green)); vec2 sb = vec2(0.0); col *= mix(1.0, 0.62 + 0.76 * fine.r, near_k * (1.0 - water) * 0.8 * (1.0 - ks * 0.7));
-	if (ks > 0.0) { float br = smoothstep(0.4, 0.6, mid.b); vec2 u1 = wp.xz / 2.0, u2 = wp.zx / 2.9 + 0.3; col *= mix(vec3(1.0), mix(texture(t_gr, u1).rgb, texture(t_gr, u2).rgb, br) * 5.0, ks); sb = mix(texture(t_gr_n, u1).xy * vec2(2.0, -2.0) - vec2(1.0, -1.0), texture(t_gr_n, u2).yx * vec2(-2.0, 2.0) - vec2(-1.0, 1.0), br) * ks * 0.8; }
+	if (ks > 0.0) { float br = smoothstep(0.4, 0.6, mid.b); vec2 u1 = wp.xz / 2.0, u2 = wp.zx / 2.9 + 0.3; col *= mix(vec3(1.0), mix(raw4(texture(t_gr, u1)).rgb, raw4(texture(t_gr, u2)).rgb, br) * 5.0, ks); sb = mix(texture(t_gr_n, u1).xy * vec2(2.0, -2.0) - vec2(1.0, -1.0), texture(t_gr_n, u2).yx * vec2(-2.0, 2.0) - vec2(-1.0, 1.0), br) * ks * 0.8; }
 	float edge = (mid.r - 0.5) * 0.5 + (big.g - 0.5) * 0.4;
 	float sn = smoothstep(0.0, 0.9, u_snow * 1.25 - (1.0 - smoothstep(0.35, 0.8, gn.y)) * 0.9 - abs(edge) * 0.5 - (mid.b - 0.5) * 0.8 * (1.0 - u_snow * 0.4)) * smoothstep(0.0, 0.2, u_snow) * (1.0 - water);
 	col = mix(col, vec3(0.80, 0.84, 0.90) * (0.9 + 0.2 * mid.g), sn); col *= mix(1.0, 0.66, u_wet * (1.0 - sn) * (1.0 - water));
@@ -53,8 +54,9 @@ void fragment() {
 		em += (mix(body, sky_at(normalize(r)), fr) + g_sun_e * shade * min(D * 0.05 * (0.02 + 0.98 * pow(1.0 - max(dot(h, v), 0.0), 5.0)), 6.0) * step(0.0, g_sun_dir.y)) * water;
 	}
 	ALBEDO = col * thr * (1.0 - water); EMISSION = em * thr + add; ROUGHNESS = 1.0;
+	WEB_LIT
 }
 void light() {
-	if (LIGHT_IS_DIRECTIONAL) DIFFUSE_LIGHT += g_sun_e * (clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * shade * 0.3183);
-	else DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI;
+	if (LIGHT_IS_DIRECTIONAL) WEB_DIFFUSE(g_sun_e * (clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * shade * 0.3183));
+	else WEB_DIFFUSE(clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI);
 }

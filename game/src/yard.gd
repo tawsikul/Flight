@@ -1,5 +1,6 @@
 extends Node3D
 ## Things on wheels at the airport that you, or a friend, can drive (vehicles.js): the push-back tug, the passenger stairs and the jet bridge.
+const WebMat := preload("res://src/webmat.gd")
 const Solid := preload("res://src/solid.gd")
 const World := preload("res://src/world.gd")
 const Airport := preload("res://src/airport.gd")
@@ -89,7 +90,7 @@ static func piece(key: String, make: Callable) -> Node3D:
 		Rooms._mats(); Terminal.skins(); room = Rooms.mat.duplicate(); room.set_shader_parameter("u_free", 1.0)
 	if not shapes.has(key): var S := _new(); make.call(S); shapes[key] = S.meshes()
 	var g := Node3D.new(); var M: Dictionary = shapes[key]
-	for k in M: var mi := MeshInstance3D.new(); mi.mesh = M[k]; mi.material_override = {"hall": room, "pane": Terminal.pane}.get(k, Airport.surface()); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if k == "shell" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 5000.0; mi.set_meta("kind", k); g.add_child(mi)
+	for k in M: var mi := MeshInstance3D.new(); mi.mesh = M[k]; mi.material_override = {"hall": room, "pane": WebMat.of(Terminal.pane)}.get(k, Airport.surface()); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if k == "shell" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 5000.0; mi.set_meta("kind", k); g.add_child(mi)
 	return g
 
 # ---------------------------------------------------------------- the things themselves
@@ -184,7 +185,7 @@ func _merge() -> void:
 	for b: V in bridges: _gather(b.g, Transform3D(Basis.IDENTITY, -O) * b.g.transform, B)
 	for k in B:
 		var q: Array = B[k]; var a := []; a.resize(Mesh.ARRAY_MAX); a[Mesh.ARRAY_VERTEX] = q[0]; a[Mesh.ARRAY_NORMAL] = q[1]; a[Mesh.ARRAY_COLOR] = q[2]; a[Mesh.ARRAY_TEX_UV2] = q[3]; a[Mesh.ARRAY_INDEX] = q[4]; var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = {"hall": room, "pane": Terminal.pane}.get(k, Airport.surface()); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if k == "shell" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 5000.0; merged.add_child(mi)
+		var mi := MeshInstance3D.new(); mi.mesh = am; mi.material_override = {"hall": room, "pane": WebMat.of(Terminal.pane)}.get(k, Airport.surface()); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if k == "shell" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 5000.0; merged.add_child(mi)
 	for b: V in bridges: _show(b.g, false)
 
 # ---------------------------------------------------------------- driving

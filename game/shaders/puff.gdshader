@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+#include "res://shaders/web.gdshaderinc"
 // One puff of smoke, dust or spray (the "puff" shader in fx.js): a soft round card that always faces you, lit by the sun and the sky,
 // and fading out where it would cut into the ground. A glowing one (fire) is not lit: it shines by itself.
 #include "air.gdshaderinc"
@@ -26,7 +27,7 @@ void vertex() {
 void fragment() {
 	// a ball of churning smoke, not a flat disc: two sizes of billows roll outwards as it ages, and eat into its edge
 	float r2 = dot(pp, pp); if (r2 >= 1.0) discard;
-	vec4 t = texture(tC, q); vec2 w = pp * (0.21 - 0.05 * age) + nq; vec2 roll = vec2(0.0, -0.05 * age);
+	vec4 t = raw4(texture(tC, q)); vec2 w = pp * (0.21 - 0.05 * age) + nq; vec2 roll = vec2(0.0, -0.05 * age);
 	vec2 wob = (texture(u_noise, w * 0.7 + 0.31).rg - 0.5) * 0.09; float n1 = texture(u_noise, w + wob + roll).r, n2 = texture(u_noise, w * 1.9 - wob * 2.0 + roll * 2.0).g; float n = n1 * 0.62 + n2 * 0.38;
 	vec2 ls = normalize(sv.xy + 1e-4) * 0.035; float m1 = texture(u_noise, w + wob + roll + ls).r, m2 = texture(u_noise, w * 1.9 - wob * 2.0 + roll * 2.0 + ls * 2.0).g; float slope = clamp(((n1 - m1) * 0.62 + (n2 - m2) * 0.38) * 3.2, -1.0, 1.0);      // which side of a billow turns to the sun
 	float body = 1.0 - r2; float dens = body * 1.35 + (n - 0.5) * 2.0 - 0.12 - 0.34 * age; float soft = smoothstep(0.0, 0.95, dens) * smoothstep(0.0, 0.22, body);
@@ -46,4 +47,7 @@ void fragment() {
 	if (hot > 0.5) {      // fire: white-yellow where it is thick, orange, then dark red at the ragged edge
 		float h = clamp(soft * (1.15 - 0.75 * age) + (n - 0.5) * 0.9, 0.0, 1.0); vec3 f = cc.rgb * mix(vec3(0.16, 0.05, 0.02), vec3(1.0, 1.25, 1.7), h * h); ALBEDO = f * al; ALPHA = al * mix(0.75, 0.30, h);
 	} else { vec3 thr, add; air(rel, CAMERA_POSITION_WORLD.y, thr, add); ALBEDO = (cc.rgb * l * thr + add) * al; ALPHA = al; }
+#ifdef WEB
+	float ak = max(ALPHA, 0.02); ALBEDO = web3(ALBEDO / ak) * ak;
+#endif
 }

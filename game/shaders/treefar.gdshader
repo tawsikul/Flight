@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled, fog_disabled, ambient_light_disabled;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // Far trees: two crossed pictures from the side and one from above, each with its own surface directions, so light falls on them as on the real ones.
 // Far away fewer stand, a little broader, and further still the two crossed pictures slowly become one that faces you.
@@ -29,7 +30,7 @@ void vertex() {
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 void fragment() {
-	vec4 t = texture(t_far, tq);
+	vec4 t = raw4(texture(t_far, tq));
 	float a = t.a;
 	if (tf < 0.995) { float ig = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))); a *= clamp(tf * 1.25 - ig * 0.25, 0.0, 1.0); }
 	float far_k = smoothstep(40.0, 500.0, length(VERTEX));      // thin twigs would vanish when the picture is drawn small: far away less is cut away
@@ -41,9 +42,10 @@ void fragment() {
 	// the browser game's light for trees: sun, soft sky light, a glow when the sun stands behind the leaves (in light()), then the haze of the distance
 	vec3 wpos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz; vec3 thr, add; air(wpos - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD.y, thr, add); shade = cloud_shade(wpos);
 	ALBEDO = col * thr; EMISSION = col * thr * soft_light(nw) + add; ROUGHNESS = 1.0;
+	WEB_LIT
 }
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) { float bk = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 3.0), wr = clamp(0.5 - dot(NORMAL, LIGHT), 0.0, 1.0);
-		DIFFUSE_LIGHT += g_sun_e * (ATTENUATION * shade * 0.3183) * (clamp(dot(NORMAL, LIGHT), 0.0, 1.0) + vec3(1.15, 1.2, 0.55) * (bk * 0.62 + wr * 0.20) * 2.0); }
-	else DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI;
+		WEB_DIFFUSE(g_sun_e * (ATTENUATION * shade * 0.3183) * (clamp(dot(NORMAL, LIGHT), 0.0, 1.0) + vec3(1.15, 1.2, 0.55) * (bk * 0.62 + wr * 0.20) * 2.0)); }
+	else WEB_DIFFUSE(clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI);
 }

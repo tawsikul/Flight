@@ -1,4 +1,5 @@
 extends Node3D
+const WebMat := preload("res://src/webmat.gd")
 const World = preload("res://src/world.gd")
 const Airport = preload("res://src/airport.gd")
 const Lamps = preload("res://src/lamps.gd")
@@ -25,10 +26,10 @@ var env: Environment
 var detail: Texture2D
 
 func _ready() -> void:
-	detail = load("res://tex/detail.webp"); mobile = RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	detail = load("res://tex/detail.webp"); mobile = true; compat = RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	_sky(); _land(); _sea(); _airports()
 	if mobile:      # plain light from the sky in the colour of the hour, the film curve of the browser game, pale haze
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.fog_aerial_perspective = 0.2
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.tonemap_mode = Environment.TONE_MAPPER_LINEAR if compat else Environment.TONE_MAPPER_ACES; env.fog_aerial_perspective = 0.2
 	lamps = Lamps.new(); add_child(lamps); set_time(time_id)
 
 ## what the weather does to the light and the ground (cover 0..1, light 0..1, murk = 3 / how far you see, wet, snow, a flash of lightning)
@@ -70,7 +71,7 @@ const LOOK_M := {
 	"dusk": [Color(0.41, 0.397, 0.48), Color(0.686, 0.572, 0.596), Color(0.85, 0.60, 0.70), 0.10, 0.165, 0.861, Color(0.39, 0.36, 0.40), 0.75, Color(1.0, 0.95, 1.05), 3.0],
 	"night": [Color(0.07, 0.14, 0.235), Color(0.195, 0.258, 0.339), Color(0.90, 0.93, 1.0), 0.12, 0.06, 0.861, Color(0.24, 0.255, 0.275), 1.0, Color(0.95, 0.97, 1.05), 3.0]}
 const MK := 0.375      # the same tar comes out this much too bright there
-var mobile := false
+var mobile := false; var compat := false
 func _tab() -> Dictionary: return LOOK_M if mobile else LOOK
 func set_time(id: String) -> void:
 	if not TIMES.has(id) and id != "live": id = "morning"
@@ -95,6 +96,7 @@ func set_time(id: String) -> void:
 		if wx.murk > 2e-6: var fc: Vector3 = lit.fog_c * lit.ex; env.fog_light_color = Color(fc.x, fc.y, fc.z)
 	_sunline_want(lit.dir, island_on and lit.sun_i > 0.01); sky_mat.set_shader_parameter("tick", randf())
 	_tune()
+	if compat: Air.put("g_tone", Vector4(env.tonemap_exposure, 1.0176, 1.0 if sun.shadow_enabled else 0.0, 0)); env.tonemap_exposure = 1.0      # the web page's shaders do the film curve themselves (web.gdshaderinc)
 
 static var star_tex: ImageTexture
 ## the stars: a picture of the whole sky, made once
@@ -275,7 +277,7 @@ func _airports() -> void:
 			if q[0] == ai: _strip(a, q[1], q[2], q[3], q[4], slab if q[5] == "apron" else asphalt, 0.012)
 		_strip(a, 0, 0, a.len, a.wid, _tar(Vector3(0.088, 0.089, 0.093), false, load("res://tex/runway_%s.png" % str(a.name).to_lower())), 0.02)
 		# the painted lines, as in the browser game
-		var line := func(al: float, ac: float, l: float, w: float, m: Material = yellow) -> void: _strip(a, al, ac, l, w, m, 0.035)
+		var line := func(al: float, ac: float, l: float, w: float, m: Material = yellow) -> void: _strip(a, al, ac, l, w, WebMat.of(m), 0.035)
 		if ai == 0:
 			line.call(0, 200, 3530, 0.35)
 			for sd in [-12, 12]: line.call(0, 200 + sd, 3530, 0.25)

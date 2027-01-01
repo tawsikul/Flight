@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back, depth_draw_opaque, fog_disabled, ambient_light_disabled;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // Runways, taxiways and aprons: tar with stones in it, roller lanes, sealed cracks, oil drips, paint and tyre marks. After the browser game's tarmac().
 uniform sampler2D u_detail : repeat_enable;
@@ -23,10 +24,10 @@ void fragment() {
 	vec3 st = vec3(0.5); vec2 sn1 = vec2(0.0); float sro = 0.82; float ks = 1.0 - smoothstep(50.0, 190.0, dist), kf = 1.0 - smoothstep(500.0, 1900.0, dist); float sz = slabs ? 4.04 : 2.0;
 	vec2 u1 = wp.xz / sz, u2 = mat2(vec2(0.819, 0.574), vec2(-0.574, 0.819)) * wp.xz / (sz * 1.37), u3 = wp.xz / 30.0;
 	if (ks > 0.0) {
-		float br = smoothstep(0.40, 0.60, m.r); vec3 a1 = texture(t_scan, u1).rgb, a2 = texture(t_scan, u2).rgb; vec4 n1 = texture(t_scan_n, u1), n2 = texture(t_scan_n, u2);
+		float br = smoothstep(0.40, 0.60, m.r); vec3 a1 = raw4(texture(t_scan, u1)).rgb, a2 = raw4(texture(t_scan, u2)).rgb; vec4 n1 = texture(t_scan_n, u1), n2 = texture(t_scan_n, u2);
 		c *= mix(vec3(1.0), mix(a1, a2, br) * 5.0, ks); vec2 e2 = n2.xy * 2.0 - 1.0; e2 = vec2(0.819 * e2.x + 0.574 * -e2.y, -0.574 * e2.x + 0.819 * -e2.y); sn1 = mix((n1.xy * 2.0 - 1.0) * vec2(1.0, -1.0), e2, br) * ks; sro = mix(sro, mix(n1.b, n2.b, br), ks);
 	}
-	if (kf > 0.0) { c *= mix(vec3(1.0), texture(t_aer, u3).rgb * 5.0, kf * (slabs ? 0.55 : 0.80)); vec4 n3 = texture(t_aer_n, u3); sn1 += (n3.xy * 2.0 - 1.0) * vec2(1.0, -1.0) * 0.7 * kf * (1.0 - ks * 0.4); }
+	if (kf > 0.0) { c *= mix(vec3(1.0), raw4(texture(t_aer, u3)).rgb * 5.0, kf * (slabs ? 0.55 : 0.80)); vec4 n3 = texture(t_aer_n, u3); sn1 += (n3.xy * 2.0 - 1.0) * vec2(1.0, -1.0) * 0.7 * kf * (1.0 - ks * 0.4); }
 	float lane = texture(u_detail, vec2(wp.x / 9.3, wp.z / 900.0)).r; c *= mix(1.0, 0.90 + 0.20 * lane, 0.8 * (1.0 - smoothstep(150.0, 900.0, dist)));
 	if (has_map) { vec2 pq = UV * vec2(2.4, 100.0), pi = floor(pq), pf = abs(fract(pq) - 0.5); float ph = fract(sin(dot(mod(pi, 331.0), vec2(12.9, 78.2))) * 43758.5); float patchy = step(0.93, ph) * step(max(pf.x / 0.34, pf.y / 0.27), 1.0); c *= mix(1.0, 0.74 + 0.3 * fract(ph * 57.0), patchy); }
 	float cr = abs(texture(u_detail, wp.xz / 61.0).g - 0.5), near = 1.0 - smoothstep(22.0, 95.0, dist); float seal = (1.0 - smoothstep(0.0, 0.014, cr)) * smoothstep(0.46, 0.58, l.g); c *= mix(1.0, 0.60, seal * near);
@@ -47,4 +48,6 @@ void fragment() {
 	vec2 bn = sn1 * (1.0 - t_pud) * (1.0 - g_sn * 0.6) * (1.0 - t_paint * 0.4); NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(bn.x + (f.r - 0.5) * 0.12 * k * (1.0 - t_pud) + rn.x, 1.0, bn.y + (f.g - 0.5) * 0.12 * k * (1.0 - t_pud) + rn.y)), 0.0)).xyz);
 	EMISSION = sky_light(ALBEDO, 0.0, ROUGHNESS, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), -rel / max(dist, 0.001));
 	AIR_ONLY
+	WEB_LIT
 }
+WEB_LIGHT

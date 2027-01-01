@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, shadows_disabled;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // Water torn open, or earth ripped up, behind a low and fast plane (shock.js). VERTEX = across, up, which sheet; UV.x = which place of the trail
 uniform highp sampler2D u_rows : filter_nearest, repeat_disable; uniform sampler2D u_detail : filter_linear_mipmap, repeat_enable; uniform float u_t; uniform int u_first; uniform int u_n;
@@ -24,4 +25,5 @@ void fragment() {
 		float e = wet > 0.5 ? mix(0.34, 0.84, v) + 0.05 * a : mix(0.27, 0.74, v) + 0.02 * a; al = smoothstep(e - 0.12, e + (wet > 0.5 ? 0.30 : 0.36) + in1 * 0.12, n + 0.10 * (1.0 - v)) * mix(1.0, 0.60, in1) * mix(1.0, 0.62, v) * smoothstep(0.0, 0.13, a) * (wet > 0.5 ? exp(-a * 0.62) : exp(-a * 0.34)) * min(1.0, k * 1.5) * (wet > 0.5 ? 0.92 : 0.84) * smoothstep(-0.02, 0.20, v + (n - 0.52) * 0.5); day *= 0.74 + 0.46 * n; }
 	else al = tk.w * k * exp(-abs(tq.x) / 85.0) * (1.0 - v) * 0.40 * smoothstep(0.30, 0.74, texture(u_detail, vec2(run * 0.019 + v * 0.35, v * 0.9 - run * 0.013)).r * 0.6 + texture(u_detail, vec2(run * 0.052 + v * 0.8, v * 1.7 + run * 0.031)).g * 0.45);
 	if (al < 0.005) discard; vec3 tt, aa; air(v_w - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD.y, tt, aa); ALBEDO = base * day * tt + aa; ALPHA = min(al, 0.96);
+	ALBEDO = web3(ALBEDO);
 }

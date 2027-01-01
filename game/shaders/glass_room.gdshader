@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, fog_disabled;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // The glass of a terminal (arch.js: GLASS). Behind it there are rooms, worked out for every spot of the pane: floor, ceiling lights, shops, seats, columns, people.
 // They are not built; the look of each is found by following the line of sight into the building. y: from the floor of the hall.
@@ -52,4 +53,6 @@ void fragment() {
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * MODEL_MATRIX * vec4(side ? vec3(0.0, w.y, w.x) : vec3(w.x, w.y, 0.0), 0.0)).xyz * far);
 	float px = length(fwidth(g_p)), fr = 1.0 - abs(dot(gd, n)); EMISSION = room_see(g_p, gd, px / max(gq, 1.0)) * vec3(0.70, 0.78, 0.77) * (1.0 - 0.75 * pow(fr, 4.0));
 	AIR_ONLY
+	WEB_LIT
 }
+WEB_LIGHT

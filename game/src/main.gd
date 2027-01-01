@@ -23,6 +23,7 @@ const Globe = preload("res://src/globe.gd")
 const Atlas = preload("res://ui/atlas.gd")
 const Spray = preload("res://src/spray.gd")
 const Fx = preload("res://src/fx.gd")
+const WebMat := preload("res://src/webmat.gd")
 const Airport := preload("res://src/airport.gd")
 const Arms := preload("res://src/arms.gd")
 const Flock := preload("res://src/flock.gd")
@@ -84,7 +85,7 @@ func _ready() -> void:
 	World.setup()
 	planes = JSON.parse_string(FileAccess.get_file_as_string("res://data/planes.json"))
 	for k in planes: Phys.prepare(planes[k])
-	world = IslandScene.new(); add_child(world)
+	WebMat.start(); world = IslandScene.new(); add_child(world)
 	forest = Forest.new(); add_child(forest); grass = Grass.new(); grass.forest = forest; forest.on_replant = grass.reset; add_child(grass)
 	ways = Ways.new(); add_child(ways)
 	globe = Globe.new(); add_child(globe); globe.setup(self)
@@ -119,7 +120,7 @@ func _ready() -> void:
 	spray = Spray.new(); add_child(spray); fx = Fx.new(); add_child(fx)
 	# the last touches on the finished picture, under the buttons (film.gdshader)
 	var film_layer := CanvasLayer.new(); film_layer.layer = -1; add_child(film_layer); var film := ColorRect.new(); film.set_anchors_preset(Control.PRESET_FULL_RECT); film.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var film_mat := ShaderMaterial.new(); film_mat.shader = load("res://shaders/film.gdshader"); film.material = film_mat; film_layer.add_child(film)
+	var film_mat := ShaderMaterial.new(); film_mat.shader = load("res://shaders/corners.gdshader" if world.compat else "res://shaders/film.gdshader"); film.material = film_mat; film_layer.add_child(film)
 	facts = JSON.parse_string(FileAccess.get_file_as_string("res://data/facts.json"))
 	net = Net.new(); net.globe = globe; net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
 	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
@@ -361,7 +362,7 @@ func _process(dt: float) -> void:
 	if test_eye.size() == 6: _eye()
 	elif screen == "fly" and shock != null: flock.eye(cam); shock.eye(dt, cam)
 	flock.draw(fdt); arms.draw(fdt, cam)
-	fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw(); world.mirror(cam, gfx != "low" and world.mobile); Air.put("g_cam", Vector4(World.height(cam.global_position.x, cam.global_position.z), 0, 0, 0))
+	fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw(); world.mirror(cam, gfx != "low" and not world.compat); WebMat.sync(); Air.put("g_cam", Vector4(World.height(cam.global_position.x, cam.global_position.z), 0, 0, 0))
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
 		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)
@@ -1345,7 +1346,7 @@ func _set_gfx(id: String, keep := true) -> void:
 	gfx = id if GFX.has(id) else "high"; var L: Dictionary = GFX[gfx]; var vp := get_viewport(); gfx_scale = L.top; vp.scaling_3d_scale = gfx_scale; vp.msaa_3d = L.msaa; gfx_t = Time.get_ticks_msec() / 1000.0 + 4.0; gfx_ok = 0
 	world.shadows = L.shadow > 0; world.sun.shadow_enabled = world.shadows
 	# a little glow round what is brighter than white: flames, lamps at night, the sun on metal (the "b" picture of the browser game's film pass)
-	var en: Environment = world.env; en.glow_enabled = world.mobile and gfx != "low"; en.glow_intensity = 0.55; en.glow_strength = 1.0; en.glow_bloom = 0.0; en.glow_hdr_threshold = 1.0; en.glow_hdr_scale = 2.0; en.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	var en: Environment = world.env; en.glow_enabled = not world.compat and gfx != "low"; en.glow_intensity = 0.55; en.glow_strength = 1.0; en.glow_bloom = 0.0; en.glow_hdr_threshold = 1.0; en.glow_hdr_scale = 2.0; en.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	if L.shadow > 0: world.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if L.shadow == 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	forest.set_density(L.trees)
 	if grass: grass.build(gfx)

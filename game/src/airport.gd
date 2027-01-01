@@ -2,6 +2,7 @@ extends RefCounted
 ## What stands on the two airports (makeAirports in scenery.js): towers, radars, fire trucks, fuel tanks, masts, wind socks ...
 ## from the airport kit, each at the same place, turned the same way, as in the browser game.
 ## (The hangars are built by code in the browser game, arch.js; they are not here yet.)
+const WebMat := preload("res://src/webmat.gd")
 const World := preload("res://src/world.gd")
 static var kit: Node3D
 static var sheet: Dictionary
@@ -27,7 +28,7 @@ static func _load() -> void:
 	sheet = JSON.parse_string(FileAccess.get_file_as_string("res://models/kit.json")); kit = (load("res://models/kit.glb") as PackedScene).instantiate()
 	for m in sheet.meshes:
 		var mi := kit.find_child(m.node, true, false) as MeshInstance3D
-		if mi: mi.material_override = _glass() if m.get("glass", 0) else _mat(m.mat); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if mi: mi.material_override = WebMat.of(_glass() if m.get("glass", 0) else _mat(m.mat)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 ## the list of things: [name, along the runway, across, turned (degrees), lifted, size]
 static func things(ai: int) -> Array:
@@ -99,4 +100,4 @@ static func build_all(parent: Node3D) -> void:
 			if q.cut > 0: m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; m.alpha_scissor_threshold = q.cut
 			elif q.tr: m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.albedo_color.a = q.op
 			made[key] = m
-		mi.material_override = made[key]
+		mi.material_override = WebMat.of(made[key])

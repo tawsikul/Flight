@@ -1,4 +1,6 @@
 shader_type sky;
+#define WEB_SKY
+#include "res://shaders/web.gdshaderinc"
 // The sky dome of the browser game (gfx.js): the baked sky picture, the sun's disc and glow, stars at night, and the weather's fog near the horizon.
 #include "air.gdshaderinc"
 uniform float tick = 0.0;      // changed whenever the light changes, so the engine takes a new picture of the sky for reflections
@@ -14,4 +16,5 @@ void sky() {
 	}
 	float ft = n.y < -0.0005 ? 0.0 : fog_t(n * min(9e5, g_fog.y * 8.0 / max(n.y, 0.001)), POSITION.y); if (g_fog.x <= 0.0) ft = 1.0;
 	COLOR = mix(g_fog_c, c, ft);
+	COLOR = web3(COLOR);
 }

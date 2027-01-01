@@ -40,7 +40,7 @@ func fill(pts: Array) -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; var q := QuadMesh.new(); q.size = Vector2(1, 1); mm.mesh = q; mm.instance_count = pts.size()
 	for i in pts.size():
 		var p: Array = pts[i]; var c: Color = p[1]; mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(maxf(c.r, 0.001), maxf(c.g, 0.001), maxf(c.b, 0.001))), p[0])); mm.set_instance_custom_data(i, Color(p[3], p[4], p[5], p[2]))
-	multimesh = mm; mat = ShaderMaterial.new(); mat.shader = load("res://shaders/lamp.gdshader"); material_override = mat; cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	multimesh = mm; mat = ShaderMaterial.new(); mat.shader = load("res://shaders/runlamp.gdshader"); material_override = mat; cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-20000, -100, -20000), Vector3(40000, 3000, 40000))
 
 func set_dark(k: float) -> void: mat.set_shader_parameter("dark", k)

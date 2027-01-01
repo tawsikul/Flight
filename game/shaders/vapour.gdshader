@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+#include "res://shaders/web.gdshaderinc"
 // Mist that forms on top of the wing in a hard turn (vapourMat in fx.js): thin, torn, never the same for two moments.
 uniform sampler2D u_detail : repeat_enable;
 uniform float a = 0.0;
@@ -15,4 +16,5 @@ void fragment() {
 	float k = smoothstep(0.0, 0.08, q.x) * smoothstep(1.0, 0.45, q.x) * smoothstep(0.02, 0.20, q.y) * smoothstep(1.0, 0.30, q.y); float tear = mix(0.30, 0.60, q.y);
 	float al = a * k * smoothstep(0.04, 0.6, f) * smoothstep(tear, tear + 0.30, w + a * 0.16 + (puff - 0.5) * 0.25); if (al < 0.004) discard;
 	ALBEDO = lit + amb; ALPHA = al * 0.46;
+	ALBEDO = web3(ALBEDO);
 }

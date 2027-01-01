@@ -1,4 +1,5 @@
 extends Node3D
+const WebMat := preload("res://src/webmat.gd")
 const World = preload("res://src/world.gd")
 const Rng = preload("res://src/rng.gd")
 ## The forest. The land is covered in square patches of trees, made as you come near, always the same trees in the same places (the browser game's rule).
@@ -51,7 +52,7 @@ func _close_models() -> void:
 		var s := StandardMaterial3D.new(); s.albedo_texture = load("res://models/tex/" + sheet.mats[e.mat].map); s.roughness = 0.95; s.vertex_color_use_as_albedo = true; s.cull_mode = BaseMaterial3D.CULL_DISABLED; s.metallic_specular = 0.1
 		if leaf: s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; s.alpha_scissor_threshold = 0.42; s.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE; s.backlight_enabled = true; s.backlight = Color(0.25, 0.32, 0.12)
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = mi.mesh; mm.instance_count = MANY; mm.visible_instance_count = 0
-		var o := MultiMeshInstance3D.new(); o.multimesh = mm; o.material_override = s; o.custom_aabb = AABB(Vector3(-1e5, -1e3, -1e5), Vector3(2e5, 1e4, 2e5)); add_child(o); close[k].append(o)
+		var o := MultiMeshInstance3D.new(); o.multimesh = mm; o.material_override = WebMat.of(s); o.custom_aabb = AABB(Vector3(-1e5, -1e3, -1e5), Vector3(2e5, 1e4, 2e5)); add_child(o); close[k].append(o)
 	sc.free()
 
 var on_replant := Callable()

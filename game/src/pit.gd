@@ -1,6 +1,7 @@
 extends Node3D
 ## The cockpit (cockpit.js): the real inside of each aircraft, around the pilot's eyes at 0, 0, 0, looking along -z. The stick, levers and needles follow the flight.
 ## It stays at the middle of the world, where numbers are exact; the shader moves it to the eyes (global g_pit).
+const WebMat := preload("res://src/webmat.gd")
 const Air := preload("res://src/air.gd")
 const Screens := preload("res://src/screens.gd")
 const Cdu := preload("res://src/cdu.gd")
@@ -53,7 +54,7 @@ func _paint(who: Person, whole: bool) -> void:
 	for mi: MeshInstance3D in who.body:
 		var tag := str(mi.name).get_slice("__", 0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if not whole and not tag in ["suit", "shoe", "hand"]: mi.visible = false; continue      # you do not see your own head
-		var o := mi.get_surface_override_material(0) as StandardMaterial3D; var s := ShaderMaterial.new(); s.shader = load("res://shaders/pit.gdshader"); s.set_shader_parameter("u_map", o.albedo_texture); s.set_shader_parameter("has_map", o.albedo_texture != null); s.set_shader_parameter("one_side", tag == "suit"); s.set_shader_parameter("u_cut", o.alpha_scissor_threshold if o.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 0.0)
+		var o := WebMat.plain(mi.get_surface_override_material(0)) as StandardMaterial3D; var s := ShaderMaterial.new(); s.shader = load("res://shaders/pit.gdshader"); s.set_shader_parameter("u_map", o.albedo_texture); s.set_shader_parameter("has_map", o.albedo_texture != null); s.set_shader_parameter("one_side", tag == "suit"); s.set_shader_parameter("u_cut", o.alpha_scissor_threshold if o.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 0.0)
 		s.set_shader_parameter("u_col", Vector4(o.albedo_color.srgb_to_linear().r, o.albedo_color.srgb_to_linear().g, o.albedo_color.srgb_to_linear().b, 1.0)); s.set_shader_parameter("u_rough", o.roughness); mi.set_surface_override_material(0, s); mats.append(s); mi.custom_aabb = AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6)); mi.extra_cull_margin = 16000.0
 	for q in ["u_dome_at", "u_flood_a", "u_flood_b"]:
 		for mi: MeshInstance3D in who.body:

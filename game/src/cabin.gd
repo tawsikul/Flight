@@ -2,6 +2,7 @@ extends Node3D
 ## The inside of an airliner (cabin.js): every class with its own seats, galleys, lavatories, curtains and doors that open, in the A380 the stairs to the
 ## upper deck. The shapes come ready made out of the browser game (check/bake_cabin.py, tools/cabins.gd). Everything is measured from the plane's
 ## middle: x to the right, y up, z to the back. It stays at the middle of the world; the shader moves it to the eyes (global g_cab).
+const WebMat := preload("res://src/webmat.gd")
 const Air := preload("res://src/air.gd")
 const BIG := AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6))
 const NEAR := {"eco": 3.4, "prem": 3.6, "biz": 4.0, "first": 4.2}
@@ -65,7 +66,7 @@ func setup(plane: String, model: Node3D) -> void:
 	# the same door from outside: white like the hull, with its little window and its handle
 	door_out = Node3D.new(); model.add_child(door_out)
 	for q in [[Vector3(0.05, D.h, D.w - 0.02), Vector3(-0.02, D.h / 2, 0), Color("f2f3f4"), 0.25, 0.0], [Vector3(0.012, 0.012, D.w - 0.06), Vector3(-0.042, D.h - 0.05, 0), Color("9aa0a5"), 0.4, 0.0], [Vector3(0.012, 0.012, D.w - 0.06), Vector3(-0.042, 0.05, 0), Color("9aa0a5"), 0.4, 0.0], [Vector3(0.012, 0.27, 0.17), Vector3(-0.043, 1.50, 0), Color("10161a"), 0.08, 0.0], [Vector3(0.010, 0.05, 0.26), Vector3(-0.045, 1.06, 0.05), Color("aeb4b8"), 0.3, 0.9]]:
-		var b := BoxMesh.new(); b.size = q[0]; var s := StandardMaterial3D.new(); s.albedo_color = q[2]; s.roughness = q[3]; s.metallic = q[4]; b.material = s; var g := MeshInstance3D.new(); g.mesh = b; g.position = q[1]; door_out.add_child(g)
+		var b := BoxMesh.new(); b.size = q[0]; var s := StandardMaterial3D.new(); s.albedo_color = q[2]; s.roughness = q[3]; s.metallic = q[4]; b.material = WebMat.of(s); var g := MeshInstance3D.new(); g.mesh = b; g.position = q[1]; door_out.add_child(g)
 	page = SubViewport.new(); page.size = Vector2i(1024, 640); page.disable_3d = true; page.render_target_update_mode = SubViewport.UPDATE_DISABLED; add_child(page); (mats.glow as ShaderMaterial).set_shader_parameter("u_page", page.get_texture())
 	var a := []; var b2 := []; var z := []; var ln := []
 	for i in 2:

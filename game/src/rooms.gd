@@ -1,5 +1,6 @@
 extends Node3D
 ## The terminal you are walking near: its rooms are built beside the game when you come close on foot and taken away again when you leave.
+const WebMat := preload("res://src/webmat.gd")
 const Hall := preload("res://src/hall.gd")
 const Airport := preload("res://src/airport.gd")
 const Terminal := preload("res://src/terminal.gd")
@@ -69,7 +70,7 @@ func _leaf(g: Array) -> void:
 	var mi := MeshInstance3D.new(); mi.mesh = S.meshes().hall; mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; node.add_child(mi); leaves.append([g[0], mi]); gates()
 func _put(S) -> void:
 	var M: Dictionary = S.meshes()
-	for k in M: var mi := MeshInstance3D.new(); mi.mesh = M[k]; mi.material_override = {"hall": mat, "pane": Terminal.pane, "lamp": mat}.get(k, Terminal.skin if Terminal.skin != null else Airport.surface()); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; node.add_child(mi)
+	for k in M: var mi := MeshInstance3D.new(); mi.mesh = M[k]; mi.material_override = {"hall": mat, "pane": WebMat.of(Terminal.pane), "lamp": mat}.get(k, Terminal.skin if Terminal.skin != null else Airport.surface()); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; node.add_child(mi)
 func _many(S, at_: Array) -> void:
 	var M: Dictionary = S.meshes()
 	if at_.is_empty() or not M.has("hall"): return

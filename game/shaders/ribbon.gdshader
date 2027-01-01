@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // A ribbon of vapour or smoke behind a wing tip or an engine (the "ribbon" shaders in fx.js).
 // kind 0: a plain soft band (the trails high up). 1: two threads wound round each other that melt into a loose tube (wing tips). 2: coloured smoke.
@@ -24,4 +25,5 @@ void fragment() {
 	float a = vl.x * soft; if (a < 0.003) discard;
 	vec3 thr, add; air((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz, CAMERA_POSITION_WORLD.y, thr, add);
 	ALBEDO = lit * (kind == 2 ? mix(u_tint, vec3(1.0), 0.12) * lump : vec3(1.0)) * thr + add; ALPHA = clamp(a, 0.0, 1.0);
+	ALBEDO = web3(ALBEDO);
 }

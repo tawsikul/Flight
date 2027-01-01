@@ -1,6 +1,7 @@
 extends RefCounted
 ## The terminal of a real airport (terminal.js): where it stands and what it looks like from outside.
 ## The map knows the outline of every building. The biggest one that looks at the parked planes is the terminal; ours takes its place, its direction and its size.
+const WebMat := preload("res://src/webmat.gd")
 const Arch := preload("res://src/arch.gd")
 const Airport := preload("res://src/airport.gd")
 const MOD := 28.0; const DEEP := 32.0; const UP := 4.4
@@ -225,7 +226,7 @@ static func make(o: Dictionary, T: Dictionary) -> Node3D:
 		else: mi.position = q.at; mi.visibility_range_end = 700.0
 		mi.rotation.y = 0.0 if s > 0 else PI; g.add_child(mi)
 	var L: Dictionary = A.meshes(); glass.set_shader_parameter("curve", 1.0)
-	for k in L: add.call(L[k], {"shell": skin, "pane": pane, "lamp": lamp}.get(k, skin), false, 9000.0 if k == "shell" else 1500.0)
+	for k in L: add.call(L[k], {"shell": skin, "pane": WebMat.of(pane), "lamp": lamp}.get(k, skin), false, 9000.0 if k == "shell" else 1500.0)
 	if L.has("shell"): add.call(L.shell, back, true, 1500.0); (g.get_child(g.get_child_count() - 1) as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	for m in o.W.meshes().values(): add.call(m, glass, false); g.set_meta("panes", g.get_child(g.get_child_count() - 1))
 	for m in o.W0.meshes().values(): add.call(m, glass, false)

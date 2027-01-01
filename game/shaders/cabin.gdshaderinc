@@ -2,6 +2,7 @@
 // ceiling, the lamps along the walls and through the windows; the sun really falls through each window, so its spots wander over the seats when the plane turns.
 // The cabin stays at the middle of the world, where numbers are exact: g_cab says how the eyes look at it.
 // PORT: seen from outside, only what lies behind the open front door is drawn, just in front of the hull. OUTER: the front door's own inner side, which also hangs outside.
+#include "res://shaders/web.gdshaderinc"
 global uniform mat4 g_cab;
 uniform float u_lit = 1.0; uniform float u_split = 99.0; uniform float u_dim = 1.0; uniform float u_belt = 1.0; uniform float u_out = 0.0; uniform vec3 u_eye; uniform vec3 u_sun; uniform vec3 u_sunc; uniform vec3 u_mood = vec3(1.0, 0.96, 0.9); uniform vec3 u_wash = vec3(1.0, 0.9, 0.78); uniform vec3 u_rdir;
 uniform vec4 u_a[2]; uniform vec4 u_b[2]; uniform vec4 u_z[2]; uniform vec4 u_len[2]; uniform vec4 u_read; uniform vec4 u_port; uniform vec4 u_porty;
@@ -63,4 +64,5 @@ void fragment() {
 			o += sp * F * gl * tint * mix(0.35, 1.0, ao); }
 	}
 	ALBEDO = o;
+	ALBEDO = web3(ALBEDO);
 }

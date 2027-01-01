@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, fog_disabled, cull_disabled;
+#include "res://shaders/web.gdshaderinc"
 // The shock cloud near the speed of sound (coneMat in fx.js). Damp air is stretched thin as it speeds up round the plane, cools, and
 // turns to mist. It thickens towards the back and ends in a clean edge, where the shock wave squeezes the air warm again. Light is
 // marched through it. It is drawn in two halves, behind the middle of the plane and in front of it, so the plane really sits inside.
@@ -34,4 +35,5 @@ void fragment() {
 	}
 	float al = 1.0 - T; if (al < 0.004) discard;
 	ALBEDO = L / al; ALPHA = al * 0.94;
+	ALBEDO = web3(ALBEDO);
 }

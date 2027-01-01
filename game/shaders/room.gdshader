@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, shadows_disabled, cull_back;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // Inside a terminal (the "room2-hall" material in solids.js): light from the rows of lamps in the ceiling, softer from below, a little of the day through the
 // big window, and a polished floor that mirrors all of it. One material for everything; every corner says what it is made of.
@@ -29,7 +30,7 @@ void fragment() {
 		else if (kn == 9) { ly = 1.0; ro = 0.7; } else if (kn == 10) { ly = 3.0; ro = 0.95; }
 		vec3 a = abs(n); vec2 u; vec3 sx3; vec3 sy3;
 		if (a.y > 0.5) { u = p.xz; sx3 = vec3(1.0, 0.0, 0.0); sy3 = vec3(0.0, 0.0, 1.0); } else if (a.x > a.z) { u = p.zy; sx3 = vec3(0.0, 0.0, 1.0); sy3 = vec3(0.0, 1.0, 0.0); } else { u = p.xy; sx3 = vec3(1.0, 0.0, 0.0); sy3 = vec3(0.0, 1.0, 0.0); }
-		vec2 s = u_sz[int(ly + 0.5)]; vec3 at = vec3(u / s.x, ly); c *= texture(u_sa, at).rgb * 3.125; ro = clamp(ro * texture(u_sr, at).r / s.y, 0.04, 1.0); vec2 b = vec2(texture(u_nx, at).r, texture(u_ny, at).r) * 2.0 - 1.0;
+		vec2 s = u_sz[int(ly + 0.5)]; vec3 at = vec3(u / s.x, ly); c *= raw4(texture(u_sa, at)).rgb * 3.125; ro = clamp(ro * texture(u_sr, at).r / s.y, 0.04, 1.0); vec2 b = vec2(texture(u_nx, at).r, texture(u_ny, at).r) * 2.0 - 1.0;
 		n = normalize(n + (sx3 * b.x + sy3 * b.y) * bk + (abs(k_m.x) > 0.5 ? vec3(0.0, 0.0, bend) : vec3(bend, 0.0, 0.0)));
 		float dist = length(k_v); vec3 v = k_v / max(dist, 1e-3), r = reflect(v, n); float fr = pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 5.0), up = n.y, l = 0.62 + 0.30 * up + 0.10 * abs(n.x);
 		vec3 lit = vec3(1.0, 0.985, 0.96) * (u_lit * 0.62 + 0.02), day = mix(vec3(dot(g_amb_up, vec3(0.3, 0.6, 0.1))), g_amb_up, 0.3), o;
@@ -39,4 +40,5 @@ void fragment() {
 		if (u_free > 0.5) { float l2 = 0.62 + 0.30 * up + 0.10 * abs(n.x); o = c * l2 * lit + c * day * (0.11 + 0.08 * abs(n.x)) + (1.0 - smoothstep(0.3, 0.7, ro)) * smoothstep(0.55, 1.0, r.y) * 0.22 * (0.3 + 0.7 * fr) * lit; }      // a room of its own: no hall to mirror
 		ALBEDO = o;
 	}
+	ALBEDO = web3(ALBEDO);
 }

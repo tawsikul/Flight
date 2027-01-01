@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled, fog_disabled, ambient_light_disabled;
+#include "res://shaders/web.gdshaderinc"
 // Real blades of grass round you when you are low (scenery.js): no pictures, so nothing to cut out. Tiles of 12 x 12 tufts, eight blades each; every tuft finds its
 // own place, size and lean from where it stands, so the same grass is there when you come back. u_pat: [ground height, how much grass] every metre round you.
 #include "air.gdshaderinc"
@@ -27,9 +28,10 @@ void vertex() {
 void fragment() {
 	vec3 n = normalize(nw); NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz); vec3 thr, add; air(wpos - CAMERA_POSITION_WORLD, CAMERA_POSITION_WORLD.y, thr, add);
 	ALBEDO = gc * thr; EMISSION = gc * thr * soft_light(n) + add; ROUGHNESS = 1.0;
+	WEB_LIT
 }
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) { float bk = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 3.0), wr = clamp(0.5 - dot(NORMAL, LIGHT), 0.0, 1.0);
-		DIFFUSE_LIGHT += g_sun_e * (ATTENUATION * shade * 0.3183) * (clamp(dot(NORMAL, LIGHT), 0.0, 1.0) + vec3(1.15, 1.2, 0.55) * (bk * 0.62 + wr * 0.20) * 2.0); }
-	else DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI;
+		WEB_DIFFUSE(g_sun_e * (ATTENUATION * shade * 0.3183) * (clamp(dot(NORMAL, LIGHT), 0.0, 1.0) + vec3(1.15, 1.2, 0.55) * (bk * 0.62 + wr * 0.20) * 2.0)); }
+	else WEB_DIFFUSE(clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI);
 }

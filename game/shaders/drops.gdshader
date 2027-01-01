@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+#include "res://shaders/web.gdshaderinc"
 // What falls (weather.js): one box of drops that moves with you. Each drop is a short streak along the way it passes the camera (rain) or a soft
 // dot that wanders (snow); never thinner than a dot and a half on the screen, fading out at the edge of the box and right in front of your eyes.
 #include "air.gdshaderinc"
@@ -18,4 +19,5 @@ void vertex() {
 void fragment() {
 	float k = u_kind > 0.5 ? smoothstep(1.0, 0.35, length(q)) : (1.0 - q.x * q.x) * (1.0 - q.y * q.y);
 	ALBEDO = g_fog_c * (u_kind > 0.5 ? 1.9 : 2.3); ALPHA = a * k * u_amt;
+	ALBEDO = web3(ALBEDO);
 }

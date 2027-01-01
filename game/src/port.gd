@@ -1,5 +1,6 @@
 extends Node3D
 ## The control tower you can walk up in (or take the lift), with its screens and the job of tower controller, and the wash bay (port.js, buildTower, buildWash).
+const WebMat := preload("res://src/webmat.gd")
 const Solid := preload("res://src/solid.gd")
 const Rooms := preload("res://src/rooms.gd")
 const Terminal := preload("res://src/terminal.gd")
@@ -82,7 +83,7 @@ func _piece(k: String, make: Callable, room: bool) -> Node3D:
 	if not parts.has("room"): var r: ShaderMaterial = Rooms.mat.duplicate(); r.set_shader_parameter("u_free", 1.0); parts["room"] = r
 	if not parts.has(k): var S := Solid.new(); S.hall = room; S.mixed = not room; make.call(S); parts[k] = S.meshes()
 	var g := Node3D.new(); var M: Dictionary = parts[k]
-	for q in M: var mi := MeshInstance3D.new(); mi.mesh = M[q]; mi.material_override = {"hall": parts.room, "pane": Terminal.pane}.get(q, Airport.surface()); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q == "shell" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 9000.0; g.add_child(mi)
+	for q in M: var mi := MeshInstance3D.new(); mi.mesh = M[q]; mi.material_override = {"hall": parts.room, "pane": WebMat.of(Terminal.pane)}.get(q, Airport.surface()); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q == "shell" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 9000.0; g.add_child(mi)
 	return g
 func _sign(g: Node3D, text: String, w: float, h: float, bg: int, at: Vector3, turn: float, fg := 0xffffff) -> void: var q := Rooms.plate(text, w, h, bg, 0.7, fg, 900.0); q.position = at; q.rotation.y = turn; g.add_child(q)
 
@@ -221,6 +222,7 @@ func _paint() -> void:
 	if want: m.model.set_meta("dirt", true)
 	for g: Node in m.model.find_children("*", "MeshInstance3D", true, false):
 		var mi := g as MeshInstance3D; var o := mi.material_override if mi.material_override != null else mi.get_active_material(0)
+		o = WebMat.plain(o)
 		if o is StandardMaterial3D and o.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and o.albedo_texture != null: mi.material_overlay = dirt_mat if want else null
 
 ## what the screens in the tower show: a radar picture, the airport from above, and who is here

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_back, fog_disabled, shadows_disabled;
+#include "res://shaders/web.gdshaderinc"
 // The sea round the island, as in the browser game (terrain.js): the sky mirrored in small waves, more of it the flatter you look, the land and planes mirrored
 // when you fly low (u_refl), the sun's glitter, clear green shallows over the sandy bed, foam where the water meets the shore.
 #include "air.gdshaderinc"
@@ -27,4 +28,5 @@ void fragment() {
 	float swash = sin(t * 0.7 + wp.x * 0.02 + wp.z * 0.017) * 0.35; float foam = smoothstep(1.5, 0.1, deep + swash + (a.z - 0.5) * 2.4) * smoothstep(0.35, 0.62, b.z * 0.6 + a.z * 0.55) * (1.0 - smoothstep(3000.0, 9000.0, dist)); foam += smoothstep(0.70, 0.80, a.z * 0.5 + c.z * 0.5) * 0.35 * f1 * step(6.0, deep);
 	col = mix(col, vec3(0.8) * light, clamp(foam, 0.0, 1.0) * 0.85);
 	vec3 thr, add; air(rel, CAMERA_POSITION_WORLD.y, thr, add); ALBEDO = col * thr + add;
+	ALBEDO = web3(ALBEDO);
 }

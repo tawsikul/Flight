@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back, fog_disabled, ambient_light_disabled;
+#include "res://shaders/web.gdshaderinc"
 #include "air.gdshaderinc"
 // Houses over the real Earth (the "blocks" shader in globe.js). Every house has a wall of its own, windows of its own size with frames,
 // sills and curtains, now and then a balcony, and in some streets shops on the ground floor. Nothing of that is built: it is worked out
@@ -50,4 +51,6 @@ void fragment() {
 	ALBEDO = c; ROUGHNESS = mix(0.92, 0.12, g_gls); SPECULAR = mix(0.15, 0.6, g_gls);
 	EMISSION += sky_light(ALBEDO, 0.0, ROUGHNESS, normalize(n0), normalize(CAMERA_POSITION_WORLD - wp));
 	AIR_ONLY
+	WEB_LIT
 }
+WEB_LIGHT

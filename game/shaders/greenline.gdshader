@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/web.gdshaderinc"
 // The green line that shows the way on the ground. Far ahead it would be thinner than a dot and come and go from picture to
 // picture, so it never gets thinner than a dot and a half: it is drawn wider and that much fainter (as in the browser game).
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
@@ -10,4 +11,6 @@ void vertex() {
 	if (c0.w > 1.0 && c1.w > 1.0 && c2.w > 1.0) { vec2 a = (c1.xy / c1.w - c0.xy / c0.w) * px; vec2 b = normalize((c2.xy / c2.w - c0.xy / c0.w) * px + vec2(1e-6)); k = clamp(0.75 / max(abs(a.x * b.y - a.y * b.x), 1e-4), 1.0, 120.0); }
 	VERTEX += sv * (k - 1.0); thin = 1.0 / k;
 }
-void fragment() { ALBEDO = col; ALPHA = 0.85 * thin; }
+void fragment() { ALBEDO = col; ALPHA = 0.85 * thin;
+	ALBEDO = web3(ALBEDO);
+}

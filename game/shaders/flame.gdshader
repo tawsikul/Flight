@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_front, shadows_disabled, fog_disabled;
+#include "res://shaders/web.gdshaderinc"
 // Afterburner (flameMat in fx.js): light marched through a tube of fire, with bright knots where the shock waves cross.
 // Inside the tube: x, y across (1 = tube wall), z along (0 = nozzle, 1 = end).
 uniform float on = 0.0;
@@ -27,4 +28,5 @@ void fragment() {
 		s += (cool * body * 0.42 + vec3(1.0, 0.72, 0.50) * dia * die * 1.25 + vec3(1.0, 0.90, 0.78) * disc * die * 3.1 * step(0.5, z) + vec3(1.0, 0.50, 0.18) * exp(-z * 1.5) * smoothstep(0.80, 0.55, r) * 1.5) * dl * 0.62;
 	}
 	ALBEDO = s * on * bright * (0.96 + 0.04 * sin(t * 190.0)); ALPHA = 1.0;
+	ALBEDO = web3(ALBEDO);
 }

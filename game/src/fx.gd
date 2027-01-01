@@ -108,7 +108,7 @@ class Rig:
 	var grp := Node3D.new(); var fl: Array = []; var wing: MeshInstance3D; var cone: Array = []; var t := 0.0; var heat: Array = []
 	func _init(plane: Node3D, id: String, span: float, length: float, kind := "airliner") -> void:
 		plane.add_child(grp); var fighter := id.begins_with("f") or id == "mig29" or id == "su35"; var fire := fighter or id == "sr71" or id == "conc"
-		if kind != "prop":      # hot air behind every jet engine (the first four, as in the browser game)
+		if kind != "prop" and not OS.has_feature("web"):      # hot air behind every jet engine (the first four, as in the browser game)
 			for j in JETS.get(id, []).slice(0, 4):
 				var hm := MeshInstance3D.new(); hm.mesh = _tube(16); var hs := ShaderMaterial.new(); hs.shader = load("res://shaders/heat.gdshader"); hs.render_priority = 5; hm.material_override = hs; hm.position = Vector3(j[0], j[1], j[2]); hm.visible = false; hm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; hm.extra_cull_margin = 60.0; grp.add_child(hm); heat.append({"m": hm, "j": j})
 		if not fire: return

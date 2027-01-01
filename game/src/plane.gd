@@ -1,4 +1,5 @@
 extends Node3D
+const WebMat := preload("res://src/webmat.gd")
 const Phys = preload("res://src/phys.gd")
 ## The drawn aircraft: every moving part is its own node, and pose() puts them where the flight model says.
 ## Ported from models.js of the browser game (makePlane / pose).
@@ -104,7 +105,7 @@ func setup(plane: Dictionary) -> void:
 			wheel_mesh[m.part].append([mi.mesh, mats[m.mat], Vector3(m.mn[0], m.mn[1], m.mn[2])])
 			continue
 		if m.mat == "pilot": mi.visible = false; continue
-		mi.set_surface_override_material(0, mats[m.mat])
+		mi.set_surface_override_material(0, WebMat.of(mats[m.mat]))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if m.glass else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	# all wheels of one size are one shape, drawn once for every place it is needed
 	for W in sheet.wheels:
