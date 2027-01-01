@@ -8,7 +8,7 @@ uniform sampler2D map : source_color, filter_linear_mipmap_anisotropic, repeat_d
 uniform vec3 u_pic = vec3(1.0, 0.0, 0.0);
 uniform sampler2D t_gr : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D t_gr_n : filter_linear_mipmap, repeat_enable;      // a scan of real grass
 uniform sampler2D u_detail : repeat_enable;
-uniform sampler2D t_wood : source_color, repeat_enable;
+uniform sampler2DArray t_wood : source_color, repeat_enable;      // layer 1 of land_far.webp
 uniform sampler2D t_wave : repeat_enable;
 uniform float u_wet = 0.0;
 uniform float u_snow = 0.0;
@@ -34,7 +34,7 @@ void fragment() {
 	float mid_k = 1.0 - smoothstep(700.0, 4200.0, dist), near_k = 1.0 - smoothstep(30.0, 240.0, dist), green = smoothstep(0.015, 0.16, (img.g - max(img.r, img.b) * 0.96) / (lum + 0.02)), dark = smoothstep(0.075, 0.03, lum) * green;
 	vec3 col = img;
 	if (soft > 0.01 && dist < 4200.0) {      // give the soft picture a grain: tree tops where it is dark green, tufts and furrows elsewhere
-		float k = soft * mid_k * (1.0 - water); vec3 wd = raw4(texture(t_wood, wp.xz / 420.0)).rgb; float wl = dot(wd, vec3(0.3, 0.6, 0.1)) / 0.055;
+		float k = soft * mid_k * (1.0 - water); vec3 wd = raw4(texture(t_wood, vec3(wp.xz / 420.0, 1.0))).rgb; float wl = dot(wd, vec3(0.3, 0.6, 0.1)) / 0.055;
 		col *= mix(1.0, clamp(wl, 0.35, 1.9), k * dark * 0.8); col *= mix(1.0, 0.55 + 0.9 * mix(mid.r, mid.g, 0.5), k * (1.0 - dark) * 0.75);
 	}
 	float ks = (1.0 - smoothstep(35.0, 150.0, dist)) * (1.0 - water) * (0.35 + 0.65 * smoothstep(0.0, 0.5, green)); vec2 sb = vec2(0.0); col *= mix(1.0, 0.62 + 0.76 * fine.r, near_k * (1.0 - water) * 0.8 * (1.0 - ks * 0.7));

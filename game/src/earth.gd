@@ -48,7 +48,7 @@ var _http: Array = []; var _queue: Array = []; var _flying := 0; var wet := 0.0;
 
 func _ready() -> void:
 	visible = false; _shader = load("res://shaders/earth.gdshader")
-	for n in ["detail", "wood", "waves"]: _tex[n] = load("res://tex/%s.webp" % n)
+	for n in ["detail", "waves", "land_far"]: _tex[n] = load("res://tex/%s.webp" % n)
 	_tex["gr"] = load("res://tex/s_grass_c.webp"); _tex["grn"] = load("res://tex/s_grass_n.webp")
 	for i in 6:
 		var h := HTTPRequest.new(); h.use_threads = not OS.has_feature("web"); h.timeout = 30.0; add_child(h); _http.append([h, null]); h.request_completed.connect(_arrived.bind(i))
@@ -620,7 +620,7 @@ func _sculpt(n: Sq, zd: int, T: Dictionary, sh: Callable, ax: float, ay: float, 
 			vs[t] = Vector3(u2, q - (drop if edge else 0.0), v2); uv[t] = Vector2(u2, v2); cs[t] = Color(sx * l * 0.5 + 0.5, l, sz * l * 0.5 + 0.5, sea)
 	return [vs, cs, uv, lo, hi]
 func _maker(n: Sq) -> ShaderMaterial:
-	var m := ShaderMaterial.new(); m.shader = _shader; m.set_shader_parameter("map", n.tex); m.set_shader_parameter("u_pic", n.pic); m.set_shader_parameter("u_detail", _tex.detail); m.set_shader_parameter("t_gr", _tex.gr); m.set_shader_parameter("t_gr_n", _tex.grn); m.set_shader_parameter("t_wood", _tex.wood); m.set_shader_parameter("t_wave", _tex.waves)
+	var m := ShaderMaterial.new(); m.shader = _shader; m.set_shader_parameter("map", n.tex); m.set_shader_parameter("u_pic", n.pic); m.set_shader_parameter("u_detail", _tex.detail); m.set_shader_parameter("t_gr", _tex.gr); m.set_shader_parameter("t_gr_n", _tex.grn); m.set_shader_parameter("t_wood", _tex.land_far); m.set_shader_parameter("t_wave", _tex.waves)
 	m.set_shader_parameter("u_wet", wet); m.set_shader_parameter("u_snow", snow); return m
 func _tiles_for(n: Sq, zd: int) -> Dictionary:
 	var k := 1 << zd; var e := 1.5 / (k * DEM); var T := {}
