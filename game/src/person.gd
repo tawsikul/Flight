@@ -100,12 +100,14 @@ func _ground(f: String) -> void:
 
 
 static func _mat(sheet: Dictionary, k: String, skin: String) -> StandardMaterial3D:
-	var key := k + "|" + JSON.stringify(sheet.mats[k]) + "|" + (skin if k == "skin" else "")
+	var key := k + "|" + JSON.stringify(sheet.mats[k]) + "|" + (skin if k == "skin" or sheet.mats[k].has("alt") else "")
 	if cache.has(key): return cache[key]
 	var m: Dictionary = sheet.mats[k]; var s := StandardMaterial3D.new(); var map: String = m.get("map", "")
-	if k == "skin" and skin != "a": map = "man-skin-%s.webp" % skin
+	if k == "skin" and skin != "a" and map.begins_with("man-skin"): map = "man-skin-%s.webp" % skin
+	elif skin != "a" and m.has("alt"): map = str(m.alt[0 if skin == "b" else 1])      # the same man with another colour of skin and hair
 	if map != "": s.albedo_texture = load("res://people/tex/" + map)
 	if m.has("nrm"): s.normal_enabled = true; s.normal_texture = load("res://people/tex/" + m.nrm); s.normal_scale = 1.3
+	if m.has("orm"): s.roughness_texture = load("res://people/tex/" + m.orm); s.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN; s.metallic = 1.0; s.metallic_texture = s.roughness_texture; s.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE; s.normal_scale = 1.0
 	s.roughness = m.get("rough", 0.7); s.cull_mode = BaseMaterial3D.CULL_DISABLED if (k == "suit" or m.get("cut", 0)) else BaseMaterial3D.CULL_BACK
 	if m.get("cut", 0): s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; s.alpha_scissor_threshold = 0.35
 	if m.has("col"): s.albedo_color = Color(m.col[0], m.col[1], m.col[2])
@@ -130,13 +132,14 @@ func setup(outfit_ := "ga", skin := "a") -> void:
 		var across := d
 		if d.cross(J.call(1, 2) - J.call(1, 1)).dot(palm) < 0: across = -d
 		F[f2] = {"palm": palm, "d": d, "ax": ax, "across": across, "tip": tip, "arm": R["hand" + f2] - R["fore" + f2]}
-	if outfit == "jet": _helmet()
+	hand_less = clampf(0.1186 - (R.f31L as Vector3).distance_to(R.handL), -0.03, 0.03)
+	if outfit == "jet" and not M.get("hat", false): _helmet()
 	ok = true; pose({"mode": "walk", "speed": 0.0}, 0.001)
 
 ## where the eyes are, measured from the feet
 func eye() -> Vector3: return (Q.head as Quaternion) * Vector3(0, 0.034, -0.126) + P.head
 # ---------------------------------------------------------------- a fighter pilot's helmet: an egg with an opening cut for the face, and a dark visor (wear in person.js)
-var hat: Node3D = null; static var hats: Array = []
+var hand_less := 0.0; var hat: Node3D = null; static var hats: Array = []
 static func _ball(st: SurfaceTool, ws: int, hs: int, p0: float, pl: float, t0: float, tl: float, at: Vector3, sc: Vector3, egg := false) -> void:
 	var V := []; var N := []
 	for j in hs + 1:
@@ -269,7 +272,7 @@ func pose(s: Dictionary, dt: float) -> void:
 		var H = S.get("hands", {}).get(f) if (S != null and S.has("hands")) else null; var k := 1.07; _child("clav" + f, "chest"); var hd := Vector3.ZERO; var hn := Vector3.ZERO
 		if H != null:
 			hd = Vector3(H.f[0], H.f[1], H.f[2]).normalized(); hn = Vector3(H.n[0], H.n[1], H.n[2]).normalized()
-			if H.has("w"): goal = Vector3(H.w[0], H.w[1], H.w[2]) + off
+			if H.has("w"): goal = Vector3(H.w[0], H.w[1], H.w[2]) + off + hd * hand_less      # the grips were measured with the first body's hand: a shorter hand comes that much closer
 			else: goal = Vector3(H.p[0], H.p[1], H.p[2]) + off - hd * 0.092 - hn * 0.022
 		var full: float = (R["arm" + f] as Vector3).distance_to(R["fore" + f]) + (R["fore" + f] as Vector3).distance_to(R["hand" + f])
 		var turn_in := func(v2: float) -> float: Q["clav" + f] = (Q.chest as Quaternion) * _eul(0, sd * v2, sd * (0.02 if H != null else -0.12)); _child("arm" + f, "clav" + f); return (P["arm" + f] as Vector3).distance_to(goal)

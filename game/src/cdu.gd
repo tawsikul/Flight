@@ -12,7 +12,13 @@ var m; var pg := "RTE"; var sub := 0; var pad := ""; var msg := ""; var msg_t :=
 
 ## which key a switch in the cockpit is
 static func key_of(label: String) -> String:
-	if not label.begins_with("Btn "): return ""
+	if not label.begins_with("Btn "):      # the 787's two keyboards: A, ~a, Cdu7, ~exec
+		var b := label.trim_prefix("~").to_upper()
+		if b.length() == 1 and b[0] >= "A" and b[0] <= "Z" and (label.length() == 1 or label[0] == "~"): return b
+		if b == "CDU": return "."
+		if b == "CDU00": return "/"
+		if b.length() == 4 and b.begins_with("CDU"): return b[3]
+		return b if b in ["CLR", "DEL", "EXEC"] else ""
 	var t := label.substr(4)
 	if t.length() == 1 and t[0] >= "A" and t[0] <= "Z": return t
 	if t.length() == 4 and t.begins_with("num"): return t[3]

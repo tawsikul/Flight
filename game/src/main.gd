@@ -54,6 +54,7 @@ const Bump := preload("res://src/bump.gd")
 var bump := Bump.new()
 const Rooms := preload("res://src/rooms.gd")
 const Pit := preload("res://src/pit.gd")
+const Knobs := preload("res://src/knobs.gd"); var knobs := Knobs.new()
 const Weather = preload("res://src/weather.gd")
 ## The game: one plane over the island. Flight model at 120 steps a second, the picture as fast as the device draws.
 
@@ -128,7 +129,7 @@ func _ready() -> void:
 	spray = Spray.new(); add_child(spray); fx = Fx.new(); add_child(fx)
 	# the last touches on the finished picture, under the buttons (film.gdshader)
 	var film_layer := CanvasLayer.new(); film_layer.layer = -1; add_child(film_layer); var film := ColorRect.new(); film.set_anchors_preset(Control.PRESET_FULL_RECT); film.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	film_mat = ShaderMaterial.new(); film_mat.shader = load("res://shaders/corners.gdshader" if world.compat else "res://shaders/film.gdshader"); film.material = film_mat; film_layer.add_child(film)
+	knobs.m = self; film_mat = ShaderMaterial.new(); film_mat.shader = load("res://shaders/corners.gdshader" if world.compat else "res://shaders/film.gdshader"); film.material = film_mat; film_layer.add_child(film)
 	facts = JSON.parse_string(FileAccess.get_file_as_string("res://data/facts.json"))
 	net = Net.new(); net.voice.connect(talk.on_sound); net.globe = globe; net.ground = World.height; friends = Friends.new(); friends.net = net; friends.planes = planes; add_child(friends)
 	net.came.connect(func(_id: String, d: Dictionary) -> void: say((d.n if d.n != "" else "A friend") + " joined"); _apart(d))
@@ -261,7 +262,7 @@ func start(where = false) -> void:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
 	began = where; var kind: String = P.kind; var up: bool = where is String or where; var gear_up := 0 if not P.fixedGear else 1
-	sys.fresh(not stand.is_empty()); nav.forget(); nav.go({}); sys.fuel_fresh(P); ways.hide_line(); bound = {}
+	sys.fresh(not stand.is_empty()); knobs.fresh(); nav.forget(); nav.go({}); sys.fuel_fresh(P); ways.hide_line(); bound = {}
 	if trip_p != null and globe.on and (not stand.is_empty() or (where is bool and not where)): nav.go({"p": trip_p})
 	elif trip_to >= 0 and not globe.on and (not stand.is_empty() or (where is bool and not where)): nav.go({"i": trip_to})      # the trip you planned: the autopilot knows where to
 	atc.reset()
@@ -342,7 +343,7 @@ func _process(dt: float) -> void:
 		if gave_away(): ride.hand_over(dt)
 		if tug != null: _towing(dt)
 		if ride.on: ride.step(dt); meet.step(0.0, 0.0)
-		else: _autopilot(dt); arms.step(dt, owed); meet.step(dt, owed); flock.step(dt, owed); sys.tick(dt, P, s, inp)
+		else: _autopilot(dt); arms.step(dt, owed); meet.step(dt, owed); flock.step(dt, owed); sys.tick(dt, P, s, inp); knobs.step(dt)
 		if sys.say != null: say(sys.say, 4); sys.say = null
 		var fm = sys.fuel_step(dt, P, s) if not ride.on else null
 		if fm != null: say(fm[0], fm[1])
@@ -404,6 +405,11 @@ func _process(dt: float) -> void:
 		if shot_n == shot_at - 40 and "out" in OS.get_cmdline_user_args(): _tap("bOut")      # for a test picture of the pilot standing beside the plane
 		if shot_n == shot_at - (110 if "late" in OS.get_cmdline_user_args() else 12) and "boom" in OS.get_cmdline_user_args(): s.crashed = "A test crash"      # for a test picture of fire and smoke
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
+		if shot_n == 4:
+			for ta in OS.get_cmdline_user_args():
+				if ta.begins_with("press=") and pit != null:      # for a test picture: press the first switch with that job
+					for jn in ta.substr(6).split(","):
+						for w in pit.sw: if w.has("job") and (w.job[0] == jn or w.role == jn): _switch(w, 0); break
 		if "noseopen" in OS.get_cmdline_user_args(): nose.bow_up = true; nose.bow = 1.0      # for a picture: the An-225 with its nose open
 		if "towerwork" in OS.get_cmdline_user_args() and shot_n == 30: port.set_work(true)      # for a picture: working in the tower
 		if test_cdu != "" and shot_n == 45 and screen == "fly": var q9 := test_cdu.split(","); nav.go({"i": 1}); cdu.go(q9[0]); cdu.pad = "KLAX"; test_cdu = ""; cdubox.toggle(q9.size() > 1); print("cdu ", cdubox.position, cdubox.size, H.size, airliner())
@@ -488,10 +494,16 @@ func _switch(w: Dictionary, turn: int) -> void:
 	if k in ["apHdgOff", "apAltOff"]: sys.ap["hdg" if k == "apHdgOff" else "alt"] = false; t = ("Heading" if k == "apHdgOff" else "Altitude") + " hold off"
 	elif k in ["ap", "apOff", "apHdg", "apAlt", "apSpd", "apVs", "tHdg", "tAlt", "tSpd", "tVs"]: t = sys.write(k, r[1], false, s, Phys.attitude(s).x, P)
 	elif k != "": t = sys.moved(k, r[0], w, P, inp)
+	elif w.has("job"):
+		var jb: String = w.job[0]
+		if jb in ["apNav", "apVnav", "apLoc", "apApp"]: var pm2: String = nav.press({"apNav": "nav", "apVnav": "vnav", "apLoc": "loc", "apApp": "app"}[jb]); t = pm2
+		elif jb in ["ap", "apOff", "apHdg", "apAlt", "apSpd", "apVs"]: t = sys.write(jb, r[1], false, s, Phys.attitude(s).x, P)
+		elif jb == "spdon": t = sys.write("apSpd", r[1], false, s, Phys.attitude(s).x, P)
+		else: t = knobs.press(w, r[0], r[1])
 	say(t if t != null and str(t) != "" else Pit.says(w)); pit.agree(sys, inp)
 func airliner() -> bool: return P.kind == "airliner" and not P.get("mil", false)
 func need_pit() -> void:
-	if pit == null and Pit.has(P.id): pit = Pit.new(); pit.comp = cdu if airliner() else null; add_child(pit); pit.setup(P.id); pit._fingers(sys); pit.agree(sys, inp)
+	if pit == null and Pit.has(P.id): pit = Pit.new(); pit.comp = cdu if airliner() else null; add_child(pit); pit.setup(P.id); pit._fingers(sys); knobs.adopt(pit.sw); pit.agree(sys, inp)
 func sticks_reset() -> void: stick_r = Vector2.ZERO; pad_l = Vector2.ZERO; rud_touch = 0.0; hand = Vector3.ZERO
 func taken_seat(i: int) -> bool: return ride.sitter(i) != null
 func gave_away() -> bool: return ride.gave != 0 and not ride.on
@@ -513,14 +525,15 @@ func _pit(dt: float) -> void:
 	if P.get("dials", false): v.merge(_dials(a, run))
 	Air.put("g_pit_z", 1.0); pit.look(cams.head); pit.sync(v, dt); var se := int(Cameras.CAMS[cams.cur].get("seat", 0))
 	if not (inside.on and inside.stand): pit.sit(P.kind, se, cams.head.origin, not sys.ap.on, Vector2(look.x, -look.y - 0.1), inp.get("pedal", 0.0), dt)
-	pit.light(world.lit.get("ex", 1.0), {"dome": sys.dome, "flood": sys.flood, "panel": sys.panel}, sys.power(), dt); agree_t -= dt
+	pit.light(world.lit.get("ex", 1.0), {"dome": sys.dome, "flood": sys.flood, "panel": sys.panel}, sys.power() and not knobs.cut("screens"), dt); pit.hudb = knobs.hudb; weather.wipe = [1.0, 0.45, 0.28, 0.16][knobs.wipe]; agree_t -= dt
 	if agree_t < 0: agree_t = 0.4; pit.agree(sys, inp)
 	var q = nav.end() if not nav.dest.is_empty() else null; var hm: Dictionary = q if q != null else World.AIRPORTS[clampi(home_i, 0, World.AIRPORTS.size() - 1)]; var hx: float = hm.x - s.p[0]; var hz: float = hm.z - s.p[2]; var dv = nav.dev() if q != null and s.wheels_down == 0 else null; var ils = null
 	if dv != null and dv.t > -q.len * 0.5 and dv.t < 46000 and absf(dv.loc) < 32: ils = {"loc": dv.loc, "gs": dv.gs, "gs_on": dv.t > 0, "name": "ILS %s  %.1f km" % [str(q.get("name", "")), dv.dist / 1000]}
 	var agl: float = s.p[1] - World.height(s.p[0], s.p[2]); var gt := "DOWN" if P.get("fixedGear", false) or s.gear > 0.98 else ("UP" if s.gear < 0.02 else "MOVING"); var fuel: float = sys.tank.kg
-	pit.page({"speed": s.ias * KT, "mach": s.mach, "alt": s.p[1] * FT, "agl": agl * FT, "ground": s.wheels_down > 0, "vs": vs, "heading": a.x, "pitch": a.y, "bank": a.z, "g": 1.0 if s.wheels_down > 0 else s.g, "gs": gr * KT, "stall": s.stall > 0.35, "x": s.p[0], "z": s.p[2], "range": [8.0, 15.0, 30.0, 60.0][sys.reach] if sys.reach else (15.0 if gr > 90 else 8.0), "ap": sys.ap_text() if sys.ap.on else "", "ils": ils, "route": nav.drawn() if q != null else [], "to": nav.short_name() if q != null else "", "home": "%.1f km" % (Vector2(hx, hz).length() / 1000), "home_hdg": atan2(hx, -hz) * 57.3,
+	var show_d := {"speed": s.ias * KT, "mach": s.mach, "alt": s.p[1] * FT, "agl": agl * FT, "ground": s.wheels_down > 0, "vs": vs, "heading": a.x, "pitch": a.y, "bank": a.z, "g": 1.0 if s.wheels_down > 0 else s.g, "gs": gr * KT, "stall": s.stall > 0.35, "x": s.p[0], "z": s.p[2], "range": [8.0, 15.0, 30.0, 60.0][sys.reach] if sys.reach else (15.0 if gr > 90 else 8.0), "ap": sys.ap_text() if sys.ap.on else "", "ils": ils, "route": nav.drawn() if q != null else [], "to": nav.short_name() if q != null else "", "home": "%.1f km" % (Vector2(hx, hz).length() / 1000), "home_hdg": atan2(hx, -hz) * 57.3,
 		"vapp": roundi(P.vApp * KT / 5) * 5, "vr": roundi(P.vRotate * KT / 5) * 5, "slip": atan2(vl.x, -vl.z) if go else 0.0, "path": atan2(vl.y, -vl.z) if go else 0.0, "engines": int(P.get("engines", 1)), "prop": prop, "n1": eng.n1, "rpm": eng.n1 * 27, "egt": eng.egt, "burner": s.burner, "power": s.thr, "gear": 1.0 if P.get("fixedGear", false) else s.gear, "teb": P.get("teb", [16, 16]), "flow": _flow(dt), "fuel": fuel, "low": fuel < 0.2 * float(P.get("fuel", fuel)), "pic": Pit.Screens.island() if not globe.on else null,
-		"lines": [["GEAR", gt, gt == "MOVING"], ["FLAPS", "%d%%" % roundi(s.flap * 100) if s.flap > 0.01 else "UP"], ["SPEED BRAKE", "OUT" if s.spoil > 0.05 else "OFF", s.spoil > 0.05], ["BRAKES", "PARK" if inp.brake > 0.5 else "OFF", inp.brake > 0.5], ["TRIM", "%+d%%" % roundi(inp.trim * 100)], ["G", "%.1f" % (1.0 if s.wheels_down > 0 else s.g), absf(s.g) > 7]]}, Time.get_ticks_msec() / 1000.0)
+		"lines": [["GEAR", gt, gt == "MOVING"], ["FLAPS", "%d%%" % roundi(s.flap * 100) if s.flap > 0.01 else "UP"], ["SPEED BRAKE", "OUT" if s.spoil > 0.05 else "OFF", s.spoil > 0.05], ["BRAKES", "PARK" if inp.brake > 0.5 else "OFF", inp.brake > 0.5], ["TRIM", "%+d%%" % roundi(inp.trim * 100)], ["G", "%.1f" % (1.0 if s.wheels_down > 0 else s.g), absf(s.g) > 7]]}
+	show_d.merge(knobs.seen(show_d), true); pit.page(show_d, Time.get_ticks_msec() / 1000.0)
 var fuel_was := -1.0; var flow_now := 0.0
 func _flow(dt: float) -> float:      # kilos an hour, read off the tank itself
 	var kg: float = sys.tank.kg
@@ -570,7 +583,7 @@ func _sound(dt: float) -> void:
 	if live == 0: sound.hush_all(dt); return
 	var d := cam.global_position - model.position; var dist := d.length(); var side := d.dot(model.global_transform.basis.z) / dist if dist > 0.1 else 0.0; var inside: bool = view == "pilot" or crew.cab; var hall: bool = crew.on and rooms.inside(crew.x, crew.z); var dk = globe.deck(s.p[0], s.p[2]) if globe.on and s.wheels_down > 0 else null
 	music.update(dt); shock.step(dt); sound.rain(weather.fall_now, inside or hall or port.where() > 0)
-	sound.update(s, P, inside, side, dist, dt, {"live": 1.0, "place": 3 if hall else (1 if inside else 0), "hush": shock.hush, "pant": shock.strain, "run": sys.run, "power": sys.power(), "sys": sys, "flaps": inp.flaps, "ap": sys.ap.on, "want": inp.throttle, "rain": 0.7 if weather.wet_now > 0.3 else 0.0, "brake": maxf(inp.brake, inp.pedal), "paved": World.paved(s.p[0], s.p[2]), "deck": World.deck_k, "joint": dk.joint if dk != null else 1.0, "agl": s.p[1] - World.height(s.p[0], s.p[2])})
+	sound.update(s, P, inside, side, dist, dt, {"live": 1.0, "place": 3 if hall else (1 if inside else 0), "vents": 0.12 if (knobs.dead("pack") or knobs.dead("bleed")) else 1.0, "hush": shock.hush, "pant": shock.strain, "run": sys.run, "power": sys.power(), "sys": sys, "flaps": inp.flaps, "ap": sys.ap.on, "want": inp.throttle, "rain": 0.7 if weather.wet_now > 0.3 else 0.0, "brake": maxf(inp.brake, inp.pedal), "paved": World.paved(s.p[0], s.p[2]), "deck": World.deck_k, "joint": dk.joint if dk != null else 1.0, "agl": s.p[1] - World.height(s.p[0], s.p[2])})
 	call_t -= dt
 	if call_t <= 0: _speak_up(0.1 - call_t); call_t = 0.1
 var call_t := 0.0; var head0 = null; var shear_t := 0.0; var cross_t := 0.0; var ahead_t := 0.0; var rough_t := 0.0

@@ -393,6 +393,7 @@ func _attack(dt: float, lag: float) -> void:
 	run.ready = ready
 func shoot() -> void:
 	if T == null or cool > 0 or m.P.id == BOMBER: return
+	if not m.knobs.armed(): m.say("The weapons are safe: switch the master arm on"); return
 	if left <= 0: m.say("Nothing left. Land and load again"); return
 	if not run.ready: m.say(run.why); return
 	_release(2, T); _say("gone", true); cool = 0.8

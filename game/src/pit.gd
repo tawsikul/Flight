@@ -108,7 +108,7 @@ func _seat(who: Person, mem2: Dictionary, seat: int, at: Vector3, flies: bool, l
 const LEVERS := {"thr": 0.0, "spoil": 0.0, "flaps": 0.0, "brake": 0.0, "trim": -1.0, "gear": 0.0}      # what a lever drives, and its lowest value
 const PANES := {"c172": [["Open/Close Left Window", [-0.31, -0.13, 0.06], 0.2], ["Open/Close Right Window", [0.73, -0.13, 0.06], 0.2]]}
 var comp = null      # the flight computer (src/cdu.gd), when this plane has one
-var levers := {}; var eyes := Transform3D.IDENTITY; var press: Array = []
+var glass: Array = []; var levers := {}; var hudb := 1.0; var eyes := Transform3D.IDENTITY; var press: Array = []
 func _fingers(Sys) -> void:
 	for q in PANES.get(file, []): sw.append({"label": q[0], "c": q[1], "r": q[2], "k": "m", "prop": "", "now": 0.0, "to": 0.0, "mv": [], "pane": true})
 	if comp != null:      # Airbus and 787: a tap on a line of the screen is the key beside it
@@ -117,7 +117,10 @@ func _fingers(Sys) -> void:
 			for sd in [-1, 1]:
 				for i in 6: var q: Vector3 = _v(s.c) + _v(s.r) * (sd * s.w * 0.36) + _v(s.u) * ((0.5 - (3 + i * 2) / 14.4) * s.h); sw.append({"label": "Btn side %s %d" % ["l" if sd < 0 else "r", i + 1], "c": [q.x, q.y, q.z], "r": 0.012, "k": "m", "prop": "", "now": 0.0, "to": 0.0, "mv": [], "pane": true})
 	for w in sw: w["cdu"] = Cdu.key_of(str(w.label)) if comp != null else ""
-	for w in sw: w["role"] = Sys.role(w, file == "a388"); w["at"] = Vector3(w.c[0], w.c[1], w.c[2]); w["n"] = 0
+	for w in sw: w["role"] = "" if w.cdu != "" else Sys.role(w, file == "a388"); w["at"] = Vector3(w.c[0], w.c[1], w.c[2]); w["n"] = 0
+	for q in glass:      # a finger on a screen: its next page
+		if q.sc.hud or str(q.sc.page) in ["cdu", "fms", "ded", "tdi", "teb"] or str(q.sc.page).begins_with("num") or str(q.sc.page).begins_with("com"): continue
+		for h in ([-0.5, 0.5] if str(q.sc.page).begins_with("wide") else [0.0]): sw.append({"label": "MFD", "c": [q.at.x + q.across.x * h, q.at.y + q.across.y * h, q.at.z + q.across.z * h], "r": q.r * (0.5 if h else 0.62), "k": "m", "prop": "", "now": 0.0, "to": 0.0, "mv": [], "pane": true, "cdu": "", "role": "", "at": q.at + q.across * h, "n": 0})
 	for id2 in LEVERS:      # each lever's grip: the point that travels furthest from its hinge
 		var best := 0.004
 		for p in parts:
@@ -235,6 +238,7 @@ func _screens() -> void:
 			var mt := ShaderMaterial.new(); mt.shader = load("res://shaders/pit_hud.gdshader" if hud else "res://shaders/pit_screen.gdshader"); mt.set_shader_parameter("u_page", vp.get_texture())
 			if hud: mt.render_priority = 9
 			made[pg] = mt; screens.append({"page": pg, "vp": vp, "c": c, "mat": mt, "hud": hud, "last": -9.0, "every": EVERY.get(pg, 0.45)})
+		for sc in screens: if sc.page == pg: glass.append({"sc": sc, "at": _v(s.c), "r": minf(s.w, s.h) * 0.5, "across": _v(s.r).normalized() * float(s.w) * 0.5})
 		var r := Vector3(s.r[0], s.r[1], s.r[2]); var u := Vector3(s.u[0], s.u[1], s.u[2]); var mi := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(s.w, s.h); mi.mesh = qm; mi.material_override = made[pg]; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.transform = Transform3D(Basis(r, u, r.cross(u)), Vector3(s.c[0], s.c[1], s.c[2])); mi.custom_aabb = AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6)); add_child(mi)
 ## the screens take turns, one in every picture; coming in from outside they are all old and all are drawn at once
@@ -285,5 +289,5 @@ func light(ex: float, S: Dictionary, power: bool, dt: float) -> void:
 	lit += ((1.0 if power else 0.0) - lit) * minf(1.0, dt * 7); var n: Array = NIGHT.get(file, NIGHT.b77w); var day := minf(1.0, 1.2 / ex); var D: float = S.get("dome", 0.0) * lit; var F: float = S.get("flood", 0.35) * lit; var e := lit * (0.05 * day + (0.12 + 1.15 * float(S.get("panel", 0.6))) * (1 - day))
 	var fill: float = 0.9 * float(FILL.get(id, 1.1)) * minf(1.0, 1.6 / ex + 0.04) + D * 0.30 + (1 - day) * 0.004; var fc := Color.hex((int(n[4]) << 8) | 255).srgb_to_linear(); var fk: float = n[3] * (F * 0.62 * (1 - day * 0.92) + D * 0.1)
 	for s in mats: s.set_shader_parameter("u_fill", fill); s.set_shader_parameter("u_dome", Vector3(1, 0.815, 0.604) * D * 4.6); s.set_shader_parameter("u_flood", Vector3(fc.r, fc.g, fc.b) * fk)
-	for s in screens: (s.mat as ShaderMaterial).set_shader_parameter("u_k", (3.2 if s.hud else 0.62) * lit)
+	for s in screens: (s.mat as ShaderMaterial).set_shader_parameter("u_k", (3.2 * hudb if s.hud else 0.62) * lit)
 	for s in inks: s.set_shader_parameter("u_ink", Vector3(n[5][0], n[5][1], n[5][2]) * e)

@@ -159,9 +159,10 @@ func fuel_fresh(P: Dictionary) -> void:
 func low(P: Dictionary) -> float: return tank.kg / full(P) if (tank.real and P.has("id")) else 1.0
 ## burns the fuel; gives back what to tell the pilot ([text, seconds]) or null
 func fuel_step(dt: float, P: Dictionary, s):
-	if not tank.real: dry = 0; return null
-	var F := full(P); tank.kg = maxf(0.0, tank.kg - burn(P, s) * dt); var k: float = tank.kg / F; var d := 1 if tank.kg <= 0 else 0; var out = null
-	if d and not dry: out = ["The tanks are empty: the engines stop. Glide to a runway", 6.0]
+	if not tank.real: dry = 1 if starve else 0; return null
+	var F := full(P); tank.kg = maxf(0.0, tank.kg - burn(P, s) * dt); var k: float = tank.kg / F; var d := 1 if (tank.kg <= 0 or starve) else 0; var out = null
+	if d and not dry and starve: out = ["No fuel pump runs: the engines stop. Switch the pumps on and come lower", 6.0]
+	elif d and not dry: out = ["The tanks are empty: the engines stop. Glide to a runway", 6.0]
 	dry = d; var lw := 2 if k < 0.08 else (1 if k < 0.2 else 0)
 	if lw > tank.said:
 		tank.said = lw
@@ -196,18 +197,18 @@ const WHAT := [
 	["apVnav", "^VNAV Switch"],
 	["apLoc", "^(LOC Switch|Loc$)"],
 	["apApp", "^APP Switch"],
-	["ap", "ap[12]-master|\\bAP btn|afds/inputs/AP$|Autopilot Arm|ap-engage|autopilot/.*engage"],
+	["ap", "ap[12]-master|autoflight/input/ap|\\bAP btn|afds/inputs/AP$|Autopilot Arm|ap-engage|autopilot/.*engage"],
 	["apOff", "AP-disengage|trim-ap-disc"],
 	["apHdg", "lat-ctrl|HDG (sel|Switch|Mode)|HDGHOLD|hdg-trk"],
 	["apHdgOff", "HDGCANCLE"],
 	["apAlt", "ALT (Switch|knob)|\\|Alt sel|^Alt$|alt-sel-mode|ALTHOLD|ALT Mode"],
 	["apAltOff", "ALTCANCLE"],
-	["apSpd", "a-thrust|spd-ctrl|SPD Switch|A/T|autothrottle"],
+	["apSpd", "input/athr|a-thrust|spd-ctrl|SPD Switch|A/T|autothrottle"],
 	["apVs", "ver-sub|VS Switch|Vs sel"],
-	["tHdg", "heading-bug-deg"],
-	["tAlt", "target-altitude|alt-knob"],
-	["tSpd", "target-speed-kt"],
-	["tVs", "vertical-speed-fpm|vertical-speed-select"],
+	["tHdg", "heading-bug-deg|autoflight/input/hdg"],
+	["tAlt", "autoflight/input/alt|target-altitude|alt-knob"],
+	["tSpd", "target-speed-kt|input/kts$"],
+	["tVs", "autoflight/input/vs|vertical-speed-fpm|vertical-speed-select"],
 	["range", "range-nm|efis.*range"],
 	["park", "brake-parking|parking"]]
 static var _what: Array = []
@@ -215,10 +216,10 @@ var L := {"nav": 1, "beacon": 1, "strobe": 1, "land": 0, "taxi": 0, "logo": 1}; 
 static func role(w: Dictionary, four: bool) -> String:
 	if _what.is_empty():
 		for q in WHAT: _what.append([q[0], RegEx.create_from_string("(?i)" + q[1]), str(q[1]).begins_with("^")])
-	var label := str(w.label); var t := str(w.get("prop", "")) + "|" + label
+	var label := str(w.label); var prop := str(w.get("prop", "")); var t := prop + "|" + label
 	if four and t.to_lower().contains("engine[1]/cutoff"): return "cutL"
 	for q in _what:
-		if (q[2] and (q[1] as RegEx).search(label) != null) or (q[1] as RegEx).search(t) != null: return "" if q[0] == "breaker" else q[0]
+		if (q[2] and (q[1] as RegEx).search(label) != null) or (not q[2] and ((q[1] as RegEx).search(t) != null or (q[1] as RegEx).search(prop) != null)): return "" if q[0] == "breaker" else q[0]
 	return ""
 ## the value now: the switch in the cockpit shows it. null = it does not follow anything
 func reads(k: String, inp: Dictionary):
@@ -245,7 +246,8 @@ func reads(k: String, inp: Dictionary):
 		"apSpd": return 1 if ap.spd else 0
 		"tHdg", "tAlt", "tSpd", "tVs": return ap[k]
 	return null
-func power() -> bool: return battery > 0 or (gen > 0 and run > 0.4)
+var extra := false; var starve := false      # power from the small engine in the tail or the ground; no fuel pump runs (knobs.gd)
+func power() -> bool: return extra or battery > 0 or (gen > 0 and run > 0.4)
 ## a switch was moved. Gives back what to tell the pilot, or null when it is none of ours
 func moved(k: String, v: float, w: Dictionary, P: Dictionary, inp: Dictionary):
 	var b := 1 if v > 0.5 else 0

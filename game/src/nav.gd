@@ -190,6 +190,7 @@ func lower(t: float, v: float, B: Vector2, q: Dictionary) -> float:
 	return maxf(one.call(Vector2(t, v), B), one.call(B, Vector2(size().x, 0)))
 
 # ---------- what the autopilot should do now ----------
+var bank_max := 25.0      # the bank limit knob
 ## gives {bank, vs, alt, v} for the hands of the autopilot (main.gd), plus climb, flare, idle when they apply
 func steer(a: Vector3) -> Dictionary:
 	var P: Dictionary = m.P; var s = m.s; var ap: Dictionary = m.sys.ap; var V := maxf(30.0, Vector2(s.v[0], s.v[2]).length()); var lim := 40.0 if P.kind == "fighter" else 25.0; var tr := track(); var q = end()
@@ -234,6 +235,7 @@ func steer(a: Vector3) -> Dictionary:
 			var gone := V * tan(SLOPE); var e: float = d.want - d.h; out.vs = clampf(-gone + clampf(e * 0.16, -gone * 0.8, gone * 1.1), -gone * 2, gone); out.v = maxf(P.vApp * 1.025 + 1.5, safe())
 			if d.t > 9000: out.v = maxf(out.v, P.vApp * 1.12)
 			_land(out, P)
+	lim = minf(lim, bank_max)
 	if want != null: out.bank = clampf(turn_to(want, tr) * (1.5 if ap.loc == "on" else 1.35), -lim, lim)
 	if ap.gs == "on" and s.p[1] - low() - World.height(s.p[0], s.p[2]) < 60: out.bank = clampf(out.bank, -8, 8)
 	return out

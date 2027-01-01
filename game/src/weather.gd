@@ -129,6 +129,7 @@ func wind(p: PackedFloat64Array, t: float) -> PackedFloat64Array:
 	return out
 
 ## every picture: the runway gets wet or white little by little, rain and snow fall round the camera, lightning lights the sky
+var wipe := 1.0      # the wipers keep that much of the rain
 func update(dt: float, cam: Vector3, me: PackedFloat64Array) -> void:
 	clock += dt; _shear_now(me)
 	var k := 1 - exp(-dt / 2.5); wet_now += (W.get("wet", 0.0) - wet_now) * k * 0.4; snow_now += (W.get("snow", 0.0) - snow_now) * k * 0.4; fall_now += (maxf(W.get("rain", 0.0), W.get("snow", 0.0)) - fall_now) * minf(1, k * 3)
@@ -149,7 +150,7 @@ func update(dt: float, cam: Vector3, me: PackedFloat64Array) -> void:
 	# rain on the glass: what the air that blows over it does to the drops
 	var gv := Vector3(vel.x - wd[0], vel.y, vel.z - wd[2]).length(); glass.global_position = cam; glass.visible = inside and glassy and not snowing and fall_now > 0.02
 	if glass.visible:
-		carried = fmod(carried + dt * minf(5.0, 0.4 + gv * 0.036), 900.0); glass_mat.set_shader_parameter("drop", fall_now); glass_mat.set_shader_parameter("blow", Vector4(1 - _smooth(11, 27, gv), _smooth(9, 24, gv), _smooth(35, 230, gv), carried)); glass_mat.set_shader_parameter("seat", seat)
+		carried = fmod(carried + dt * minf(5.0, 0.4 + gv * 0.036), 900.0); glass_mat.set_shader_parameter("drop", fall_now * wipe); glass_mat.set_shader_parameter("blow", Vector4(1 - _smooth(11, 27, gv), _smooth(9, 24, gv), _smooth(35, 230, gv), carried)); glass_mat.set_shader_parameter("seat", seat)
 	rain.global_position = cam + Vector3(0, 14, 0); snow.global_position = cam + Vector3(0, 6, 0)
 	rain.direction = Vector3(wd[0] / 28.0, -1, wd[2] / 28.0).normalized(); snow.direction = Vector3(wd[0] / 2.0, -1, wd[2] / 2.0).normalized()
 	flash = maxf(0.0, flash - dt * 4.5)
