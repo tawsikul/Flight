@@ -586,7 +586,7 @@ func _to_range(id: String) -> void:
 	with_plane(id, func() -> void: _fade(func() -> void:
 		if P.id != id: _set_plane(id)
 		start("range"); _show("fly")))
-func _song_menu() -> void: music.scan(); H.open_menu("bSong", music.menu(func() -> void: _song_menu.call_deferred()))
+func _song_menu(at := "bSong") -> void: music.scan(); H.open_menu(at, music.menu(func() -> void: _song_menu.call_deferred(at)))
 func _speak_up(dt: float) -> void:
 	var a: Vector3 = Phys.attitude(s); var kt: float = s.ias * KT; var vs: float = s.v[1] * FT * 60; var agl: float = (s.p[1] - World.height(s.p[0], s.p[2])) * FT; var closing := false; var ground: bool = s.wheels_down > 0
 	if not ground and agl < 1500 and s.ias > 40:
@@ -946,7 +946,7 @@ func _tap(id: String) -> void:
 		"bSong": _song_menu.call_deferred()
 		"bMusic":
 			music.scan()
-			if music.has(): music.flip()
+			if music.has(): _song_menu("bMusic")
 			else: music.choose()
 		"bSound": muted = not muted; AudioServer.set_bus_mute(0, muted); _save("muted", muted)
 		"bNet", "hNet": H.shut_pick(); _pals()

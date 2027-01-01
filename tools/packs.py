@@ -21,6 +21,7 @@ def groups(G, fine=False):                          # fine: cockpits and cabins 
         elif f.startswith('snd/'): k = 'snd'
         elif f.startswith('models/'): k = 'models'
         elif f.startswith('people/'): k = 'people'
+        elif f.startswith('port/'): k = 'ports'
         elif f.startswith('pits/'): k = 'pit-' + re.split(r'[_.]', os.path.basename(f))[0] if fine else 'pits'
         elif f.startswith('cabins/'): k = 'cabin-' + re.split(r'[_.]', os.path.basename(f))[0] if fine else 'cabins'
         elif f.startswith('planes/'):
@@ -28,7 +29,7 @@ def groups(G, fine=False):                          # fine: cockpits and cabins 
             k = 'plane-' + max(own, key=len) if own else 'planes-common'
         else: k = 'code'
         g.setdefault(k, []).append(f)
-    order = [k for k in ('tex', 'snd', 'models', 'people', 'pits', 'cabins', 'data', 'planes-common') if k in g] + sorted(k for k in g if k.startswith(('plane-', 'pit-', 'cabin-'))) + ['code']
+    order = [k for k in ('tex', 'snd', 'models', 'ports', 'people', 'pits', 'cabins', 'data', 'planes-common') if k in g] + sorted(k for k in g if k.startswith(('plane-', 'pit-', 'cabin-'))) + ['code']
     seed = ENGINE + open(os.path.join(G, 'project.godot')).read().split('[importer_defaults]')[-1]
     H = {}
     for k in order:

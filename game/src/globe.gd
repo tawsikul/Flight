@@ -7,7 +7,7 @@ const World = preload("res://src/world.gd")
 const Rng = preload("res://src/rng.gd")
 const Mask = preload("res://src/mask.gd")
 const WebMat := preload("res://src/webmat.gd")
-const Terminal := preload("res://src/terminal.gd")
+const Terminal := preload("res://src/terminal.gd"); const Dhaka := preload("res://src/dhaka.gd")
 const Ways = preload("res://src/ways.gd")
 const Lamps = preload("res://src/lamps.gd")
 const ROUND := 40075016.7
@@ -235,7 +235,7 @@ static func port_shape(port: Dictionary, x: float, z: float, h: float) -> float:
 	var T = port.get("term")
 	if T != null and T.has("y"):
 		var px: float = x - T.x; var pz: float = z - T.z
-		if absf(px) + absf(pz) > 700: return h
+		if absf(px) + absf(pz) > (1500.0 if T.has("dac") else 700.0): return h
 		var hw: float = T.L / 2; var a := absf(px * T.ux + pz * T.uz); var b: float = -(px * T.nx + pz * T.nz); var out := maxf(maxf(a - hw - 10, -14 - b), maxf(b - T.D - 20, 0))
 		if out > 45: return h
 		h += (T.y - h) * (1 - _smooth(0, 45, out)); var inn := minf(minf(hw - 1 - a, b - 0.8), T.D - 0.8 - b)
@@ -310,6 +310,8 @@ func _build(p: Dictionary) -> Variant:
 		return d
 	var tw := 23.0 if p.size == 2 else (17.0 if p.size == 1 else 10.0)
 	var taxi: Array = lines.taxiway.filter(func(t) -> bool: return t.size() >= 4 and reach.call(t[0], t[1]) < 2300 and reach.call(t[t.size() - 2], t[t.size() - 1]) < 2300)
+	var own: Dictionary = Dhaka.site(X0, Y0, k) if p.icao == "VGHS" else {}      # Dhaka has its real new terminal
+	if not own.is_empty(): taxi.append_array(own.lanes)
 	for t in taxi:
 		for i in range(0, t.size(), 2): x0 = minf(x0, t[i] - 300); x1 = maxf(x1, t[i] + 300); z0 = minf(z0, t[i + 1] - 300); z1 = maxf(z1, t[i + 1] + 300)
 	# ---- where planes park ----
@@ -318,6 +320,7 @@ func _build(p: Dictionary) -> Variant:
 	port["stands"] = fs.stands; port["web"] = fs.web; var stands: Array = fs.stands
 	# ---- the terminal: the building that looks at the planes ----
 	var term: Dictionary = await E._work(func() -> Dictionary:
+		if not own.is_empty(): Dhaka.join(own, fs.web, fs.stands); return own
 		var t := Terminal.find(houses, fs.stands, taxi, rw, tw, p.size)
 		if not t.is_empty() and p.size > 0: Terminal.gates(t, fs.web, fs.stands, p.size)
 		return t)
@@ -434,6 +437,10 @@ func _build(p: Dictionary) -> Variant:
 			var c := PackedFloat32Array()
 			for e in [[-1, -term.apron], [1, -term.apron], [1, 0.0], [-1, 0.0]]: var v := Terminal.at(term, e[0] * (term.L / 2 + 10), e[1]); c.append(v.x); c.append(v.y)
 			mk.fill([c], 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
+			for q in term.get("pads", []):
+				var c2 := PackedFloat32Array()
+				for e in [[q[0], q[2]], [q[1], q[2]], [q[1], q[3]], [q[0], q[3]]]: var v := Terminal.at(term, e[0], e[1]); c2.append(v.x); c2.append(v.y)
+				mk.fill([c2], 1 / cell, 1 / cell, -x0 / cell, -z0 / cell)
 		return mk)
 	if port.dead: return null
 	port["pm"] = pm; port["cell"] = cell; port["way"] = {"k": 0.35 if p.size == 2 else (0.5 if p.size > 0 else 0.9), "joint": 0.45}; port["plan"] = {"taxi": taxi, "tw": tw, "houses": houses, "areas": areas}
@@ -452,17 +459,20 @@ func _build(p: Dictionary) -> Variant:
 	if not term.is_empty():      # the paving between the terminal and the planes
 		var P: Array = houses.duplicate(); var c := PackedFloat32Array()
 		for e in [[-1, 0.0], [1, 0.0], [1, term.D], [-1, term.D]]: var v := Terminal.at(term, e[0] * term.L / 2, e[1]); c.append(v.x); c.append(v.y)
-		P.append(c); port.plan.houses = P; var na := ceili((term.L + 20) / 15); var nb := ceili(term.apron / 12); var first: int = o0.p.size(); var op: PackedVector3Array = o0.p; var oi: PackedInt32Array = o0.i
-		for j in nb + 1:
-			for i in na + 1: var v := Terminal.at(term, (float(i) / na - 0.5) * (term.L + 20), -term.apron * j / nb + 0.4); op.append(Vector3(v.x, up.call(v.x, v.y) + 0.022, v.y))
-		for j in nb:
-			for i in na: var a := first + j * (na + 1) + i; var b := a + 1; var c2 := a + na + 1; oi.append_array(PackedInt32Array([a, b, c2, b, c2 + 1, c2]))
+		P.append(c); port.plan.houses = P; var op: PackedVector3Array = o0.p; var oi: PackedInt32Array = o0.i
+		for q in [[-term.L / 2 - 10, term.L / 2 + 10, -term.apron + 0.4, 0.4]] + term.get("pads", []):
+			var na := ceili((q[1] - q[0]) / 15); var nb := ceili((q[3] - q[2]) / 12); var first := op.size()
+			for j in nb + 1:
+				for i in na + 1: var v := Terminal.at(term, lerpf(q[0], q[1], float(i) / na), lerpf(q[3], q[2], float(j) / nb)); op.append(Vector3(v.x, up.call(v.x, v.y) + 0.022, v.y))
+			for j in nb:
+				for i in na: var a := first + j * (na + 1) + i; var b := a + 1; var c2 := a + na + 1; oi.append_array(PackedInt32Array([a, b, c2, b, c2 + 1, c2]))
 		o0.p = op; o0.i = oi
+	for t in own.get("lanes", []): _ribbon(o0, t, tw, up, 0.03, 15.0)
 	for v in o0.p: pin.append_array(PackedFloat32Array([v.x, v.z, v.y]))
 	if not o0.p.is_empty():
-		var sm := _mesh_of(o0); var sl: ShaderMaterial = m.world.tar(Vector3(0.245, 0.24, 0.228), true, null); sl.set_shader_parameter("curve", Earth.CURVE); sm.material_override = sl; (port.group as Node3D).add_child(sm)
+		var sm := _mesh_of(o0); var sl: ShaderMaterial = m.world.tar(Vector3(0.245, 0.24, 0.228) if own.is_empty() else Vector3(0.56, 0.52, 0.445), true, null); sl.set_shader_parameter("curve", Earth.CURVE); sm.material_override = sl; (port.group as Node3D).add_child(sm)
 	for t in taxi:
-		_ribbon(o1, t, tw, up, 0.03, 15.0)
+		if own.is_empty() or not own.lanes.has(t): _ribbon(o1, t, tw, up, 0.03, 15.0)
 		if p.size > 0: _ribbon(o2, t, 0.32, up, 0.06, 15.0)
 	for v in o1.p: pin.append_array(PackedFloat32Array([v.x, v.z, v.y]))
 	for q in range(0, o1.i.size(), 3):
@@ -525,6 +535,11 @@ func _build(p: Dictionary) -> Variant:
 					e += 45
 	if not pts.is_empty(): var lm := Lamps.new(); lm.own = pts; (port.group as Node3D).add_child(lm); port["lamps"] = lm
 	if not term.is_empty():
+		if not own.is_empty():
+			var sc: PackedScene = await E._work(func() -> PackedScene: return load("res://port/dhaka_out.scn"))
+			if port.dead: return null
+			var tg := Dhaka.make(sc); tg.position = Vector3(term.x, term.y + 4.45, term.z); tg.rotation.y = -term.h; (port.group as Node3D).add_child(tg); port["hall"] = tg
+	if not term.is_empty() and own.is_empty():
 		var cd0: String = p.iata if str(p.iata) != "" else p.icao; var key := cd0 + "/" + name_of(p) + ((" (" + cd0 + ")") if cd0 != "" else ""); var o: Dictionary = await E._work(func() -> Dictionary: return Terminal.plan(term, town(p), cd0, key))
 		if port.dead: return null
 		var tg := Terminal.make(o, term); tg.position = Vector3(term.x, term.y + 4.45, term.z); tg.rotation.y = -term.h; (port.group as Node3D).add_child(tg); port["hall"] = tg

@@ -104,8 +104,12 @@ jobs:
         run: |
           cd game/build/ios
           P=$(ls -d *.xcodeproj | head -1); xcodebuild -list -project "$P" | tail -12
-          xcodebuild -project "$P" -scheme "${P%.xcodeproj}" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build 2>&1 | grep -E "error|warning: unable|BUILD|\*\*" | tail -40
-          APP=$(find dd/Build/Products -maxdepth 2 -name '*.app' | head -1); echo "app: $APP"; du -sh "$APP"
+          # our own small window for picking songs (ios/SongPicker.m). If it does not build, the app is made without it
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 -fobjc-arc -O2 -c "$GITHUB_WORKSPACE/ios/SongPicker.m" -o song.o && ar rcs libsong.a song.o; SONG="$PWD/libsong.a"; ls -la "$SONG" || true
+          make() { xcodebuild -project "$P" -scheme "${P%.xcodeproj}" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" "$@" build 2>&1 | grep -E "error|warning: unable|BUILD|\*\*" | tail -40; }
+          make "OTHER_LDFLAGS=\$(inherited) -force_load $SONG -framework UIKit -framework AVFoundation -framework UniformTypeIdentifiers"
+          find dd/Build/Products -maxdepth 2 -name '*.app' | grep -q . || { echo "again, without the song picker"; make; }
+          APP=$(find dd/Build/Products -maxdepth 2 -name '*.app' | head -1); echo "app: $APP"; du -sh "$APP"; for f in "$APP"/*; do [ -x "$f" ] && [ -f "$f" ] && echo "song picker in $(basename "$f"): $(strings "$f" | grep -c FlightSongPicker)"; done || true
           mkdir Payload && cp -R "$APP" Payload/ && zip -qry "$GITHUB_WORKSPACE/out/Flight-iPad.ipa" Payload && ls -la "$GITHUB_WORKSPACE/out"
       - uses: actions/upload-artifact@v4
         with:

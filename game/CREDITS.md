@@ -50,6 +50,7 @@ Not for real navigation.
 Scans from Poly Haven (https://polyhaven.com), CC0, made smaller and packed together (colour, bumps, roughness in one picture): concrete_wall_008, brushed_concrete, red_brick, marble_01, painted_plaster_wall, box_profile_metal_sheet, painted_metal_shutter, terrazzo_tiles, large_floor_tiles_02, oak_veneer_01, poly_wool_herringbone, clay_roof_tiles_02, clean_asphalt, leather_white, metal_plate, concrete_pavement, dirty_carpet, grey_roof_01.
 Paint, panels, metal seams and roofing felt: made for this game. The terminals, hangars, the tower and the town walls are our own designs, grown by rules in arch.js and globe.js.
 
+- Dhaka's Terminal 3: our own model after public news photos of the real building (Prothom Alo, The Daily Star; only looked at, none of them is in the game) and its outline on OpenStreetMap. The Bangla words on it are drawn from Hind Siliguri, © 2015 Indian Type Foundry, SIL Open Font License 1.1.
 - Letters: Barlow Semi Condensed, © 2017 The Barlow Project Authors, SIL Open Font License 1.1 (ui/font/OFL.txt).
 - People's movements (standing, walking, jogging, sprinting): "Universal Animation Library" by Quaternius, CC0 (https://quaternius.com/packs/universalanimationlibrary.html), fitted to our own skeleton with tools/bake_moves.py.
 - Ground, runways, aprons, rock and seat leather in the apps (Godot): scans from Poly Haven (https://polyhaven.com), CC0: asphalt_pit_lane, aerial_asphalt_01, asphalt_04, leafy_grass, rock_face_03, fabric_leather_02 (tex/s_*), evened out and made smaller here.
