@@ -36,6 +36,7 @@ void fragment() {
 		float low = step(k_h.y, -0.2), in1 = clamp(-k_h.z, 0.0, 32.0); l *= mix(1.0, 0.86, low); l *= 1.0 - 0.22 * smoothstep(0.5, 0.0, low > 0.5 ? -0.36 - k_h.y : 7.6 - k_h.y) * (1.0 - abs(n.y)); l *= 1.0 - 0.26 * exp(-(low > 0.5 ? k_h.y + 4.4 : max(k_h.y, 0.0)) * 3.0) * (1.0 - abs(n.y));
 		float win = mix(0.62 * exp(-in1 / 9.0) + 0.10, 0.07, low) * (0.45 + 0.55 * clamp(n.z * 0.9 + 0.35 + 0.35 * n.y, 0.0, 1.0)); o = c * (l * lit + day * win);
 		float F = (0.045 + 0.955 * fr * (1.0 - ro * 0.8)) * (1.0 - smoothstep(0.45, 0.95, ro)); if (F > 0.004) o += hall_see(k_h, r, ro * ro) * F;
+		if (u_free > 0.5) { float l2 = 0.62 + 0.30 * up + 0.10 * abs(n.x); o = c * l2 * lit + c * day * (0.11 + 0.08 * abs(n.x)) + (1.0 - smoothstep(0.3, 0.7, ro)) * smoothstep(0.55, 1.0, r.y) * 0.22 * (0.3 + 0.7 * fr) * lit; }      // a room of its own: no hall to mirror
 		ALBEDO = o;
 	}
 }

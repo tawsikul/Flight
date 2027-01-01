@@ -35,6 +35,8 @@ const Inside := preload("res://src/inside.gd")
 var inside := Inside.new()
 const Ride := preload("res://src/ride.gd")
 var ride := Ride.new()
+const Port := preload("res://src/port.gd")
+var port: Port
 const Rooms := preload("res://src/rooms.gd")
 const Pit := preload("res://src/pit.gd")
 const Weather = preload("res://src/weather.gd")
@@ -66,7 +68,7 @@ var trip_p = null      # the real airport the world map said to fly to (trip2 in
 var from_p = null; var to_p = null; var lately: Array = []      # the trip on the home screen when it starts at a real airport (plan1 in game.js), and the airports you went to lately
 var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
-var test_cab := PackedFloat64Array(); var test_float := -1e9; var cloud_shade: ImageTexture; var grass: Grass; var rooms: Rooms; var yard: Yard; var sound: Sound; var music: Music; var flock: Flock; var arms: Arms; var shock: Shock; var calls := Calls.new(); var yard_for = null; var yard_t := 0.0; var pit: Pit = null; var eng := {"n1": 20.0, "egt": 20.0}; var rev_now := 0.0; var test_eye := PackedFloat64Array(); var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
+var test_at := PackedFloat64Array(); var test_cab := PackedFloat64Array(); var test_float := -1e9; var cloud_shade: ImageTexture; var grass: Grass; var rooms: Rooms; var yard: Yard; var sound: Sound; var music: Music; var flock: Flock; var arms: Arms; var shock: Shock; var calls := Calls.new(); var yard_for = null; var yard_t := 0.0; var pit: Pit = null; var eng := {"n1": 20.0, "egt": 20.0}; var rev_now := 0.0; var test_eye := PackedFloat64Array(); var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
@@ -80,7 +82,7 @@ func _ready() -> void:
 	forest = Forest.new(); add_child(forest); grass = Grass.new(); grass.forest = forest; forest.on_replant = grass.reset; add_child(grass)
 	ways = Ways.new(); add_child(ways)
 	globe = Globe.new(); add_child(globe); globe.setup(self)
-	rooms = Rooms.new(); rooms.m = self; add_child(rooms); yard = Yard.new(); add_child(yard); yard.setup(self)
+	rooms = Rooms.new(); rooms.m = self; add_child(rooms); yard = Yard.new(); add_child(yard); yard.setup(self); port = Port.new(); port.m = self; add_child(port)
 	radio = Radio.new(); add_child(radio); radio.show.connect(func(t: String, secs: float) -> void: say(t, secs)); atc.radio = radio; atc.m = self
 	clouds = Clouds.new(); add_child(clouds); _light_clouds(); cloud_shade = clouds.shade_picture(); Air.put("g_cloud", cloud_shade)
 	cam = Camera3D.new(); cam.fov = 62; cam.near = 0.6; cam.far = 120000; add_child(cam); cam.make_current()
@@ -104,6 +106,7 @@ func _ready() -> void:
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("eye="): test_eye = a.substr(4).split_floats(",")      # for a test picture: the camera at the terminal: along, out, height, then the same for what it looks at
+		if a.begins_with("tower="): test_at = a.substr(6).split_floats(",")
 		if a.begins_with("cab="): test_cab = a.substr(4).split_floats(",")      # for a test picture: in the cabin at x, y, z, looking that way (degrees left, up), and a seat number
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
 	spray = Spray.new(); add_child(spray); fx = Fx.new(); add_child(fx)
@@ -173,7 +176,7 @@ func on_ports() -> void:
 	if H: H.txt("tMap", (str(World.AIRPORTS[0].get("code", "")) if World.AIRPORTS[0].get("code", "") != "" else "the world") if (globe.on and not World.AIRPORTS.is_empty()) else "the island")
 ## the middle of the flat map moved: everything that remembers a place moves with it
 func on_move(move: Callable) -> void:
-	var q: Vector2 = move.call(s.p[0], s.p[2]); var by2 := Vector2(q.x - s.p[0], q.y - s.p[2]); fx.move(Vector3(q.x - s.p[0], 0, q.y - s.p[2])); s.p[0] = q.x; s.p[2] = q.y; nav.forget(); net.tracks.clear(); cam_fresh = true; shock.move(by2); yard.move(by2); flock.move(by2); arms.move(by2)
+	var q: Vector2 = move.call(s.p[0], s.p[2]); var by2 := Vector2(q.x - s.p[0], q.y - s.p[2]); fx.move(Vector3(q.x - s.p[0], 0, q.y - s.p[2])); s.p[0] = q.x; s.p[2] = q.y; nav.forget(); net.tracks.clear(); cam_fresh = true; shock.move(by2); yard.move(by2); port.move(by2); flock.move(by2); arms.move(by2)
 	if yard_for is Array: yard_for[0] += by2.x; yard_for[1] += by2.y
 	if crew.on: var w: Vector2 = move.call(crew.x, crew.z); crew.x = w.x; crew.z = w.y
 ## go to a real airport (or back to the island with null) and start there
@@ -354,7 +357,7 @@ func _process(dt: float) -> void:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
 		if s.wheels_down > 0:      # how rough the ground under the wheels is (deckNow in game.js)
 			var dk = globe.deck(s.p[0], s.p[2]); World.deck_k += ((dk.k if dk != null else 1.0) - World.deck_k) * minf(1.0, dt * 3)
-	forest.update(cam.global_position); rooms.update(cam.global_position, dt); _yard_tick(dt)
+	forest.update(cam.global_position); rooms.update(cam.global_position, dt); _yard_tick(dt); port.update(dt if screen == "fly" and not going else 0.0)
 	var eng_w: float = sys.run * (0.22 + 0.78 * s.thr) * (1.0 if P.kind == "prop" else 0.9) if s.crashed == "" and s.on.count(0) < s.on.size() else 0.0; var tail: Vector3 = model.global_transform.basis.z * (3.0 if P.kind == "prop" else 14.0)
 	grass.update(cam, weather.snow_now, Vector4(model.position.x + tail.x, model.position.z + tail.z, 5.5 if P.kind == "prop" else 13.0, eng_w))
 	H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
@@ -367,6 +370,9 @@ func _process(dt: float) -> void:
 		if shot_n == shot_at - 40 and "out" in OS.get_cmdline_user_args(): _tap("bOut")      # for a test picture of the pilot standing beside the plane
 		if shot_n == shot_at - (110 if "late" in OS.get_cmdline_user_args() else 12) and "boom" in OS.get_cmdline_user_args(): s.crashed = "A test crash"      # for a test picture of fire and smoke
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
+		if test_at.size() == 5 and shot_n >= 30 and shot_n < shot_at:      # for a test picture: on foot, measured from the tower: right, in, up, then degrees left and up
+			if shot_n == 30: port.tick(); crew.out()
+			if port.T != null: var tq: Vector2 = port.back(port.T, test_at[0], test_at[1]); crew.x = tq.x; crew.z = tq.y; crew.y = port.T.y + test_at[2]; test_float = crew.y; crew.cam_yaw = -port.T.h + deg_to_rad(test_at[3]); look = Vector2(0, deg_to_rad(-test_at[4]))
 		if test_cab.size() >= 5 and shot_n >= 40 and shot_n < shot_at:
 			if shot_n == 40: need_pit(); inside.fetch(); crew.enter_cab(Vector3(test_cab[0], test_cab[1], test_cab[2]), deg_to_rad(test_cab[3]), Vector2.ZERO, "captain"); if test_cab.size() > 5 and test_cab[5] >= 0: inside.sit(inside.C.seats[int(test_cab[5])])
 			look = Vector2(0, deg_to_rad(-test_cab[4])) if test_cab.size() < 6 or test_cab[5] < 0 else Vector2(deg_to_rad(-test_cab[3]), deg_to_rad(-test_cab[4]))
@@ -389,7 +395,7 @@ func _apart(d: Dictionary) -> void:
 	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
-	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": flock.report().merged(arms.report()).merged(ride.report()), "at": globe.at}
+	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": ({"tw": 1} if port.work else {}).merged(flock.report()).merged(arms.report()).merged(ride.report()), "at": globe.at}
 
 func _place(dt: float) -> void:
 	var k := owed      # the flight model is a little behind the picture: carry it forward so the picture is smooth
@@ -756,6 +762,12 @@ func _plane_items(after: Callable) -> Array:
 	var out := []
 	for id in ORDER:
 		var Q: Dictionary = planes[id]; out.append([Q.name, Q.get("note", ""), id == P.id, func() -> void: set_plane(id, began if screen != "home" else "stand"); after.call(), true])
+	if screen != "home" and not ride.on:
+		var hurt := false; for v in s.dmg: if v > 0: hurt = true
+		if hurt and s.crashed == "" and s.wheels_down > 0 and Vector3(s.v[0], s.v[1], s.v[2]).length() < 2: out.append(["Repair this plane", "Make it whole again", false, func() -> void:
+			for i in 4: s.dmg[i] = 0.0
+			say("Repaired"); after.call()])
+		out.append(["Wash this plane", "Rinse off the dirt", false, func() -> void: port.washing = 3.0; after.call()])
 	return out
 
 func _tap(id: String) -> void:
@@ -802,6 +814,8 @@ func _tap(id: String) -> void:
 				else: say("Walk back to the plane first")
 			elif crew.why() != "": say(crew.why())
 			else: _fade(func() -> void: crew.out())
+		"bLift": port.lift(); hud_t = 0.0
+		"bWork": port.work_menu(); hud_t = 0.0
 		"bCtl": ride.controls(); hud_t = 0.0
 		"bText": H.type_box(ride)
 		"bUp", "bDoor", "bSitC", "bBlind", "bTable", "bLamp": inside.act(id); hud_t = 0.0
@@ -865,8 +879,14 @@ func _tap(id: String) -> void:
 		"bGfx": _gfx_menu("bGfx")
 		"bAtc":
 			radio.load_voices(); var L := []
+			if port.work:
+				for d in net.peers.values(): if not d.far and not d.mn and not d.rd: L.append([ride.called(d), planes.get(d.plane, planes.c172).name, false, func() -> void: H.open_menu.call_deferred("bAtc", atc.desk(d))])
+				if L.is_empty(): say("Nobody is on the radio yet. Friends in your sky show up here")
+				elif L.size() == 1: (L[0][3] as Callable).call()
+				else: H.open_menu("bAtc", L)
+				return
 			for q in atc.menu(): L.append([q[0], q[1], false, func() -> void: atc.pick(q[2])])
-			H.open_menu("bAtc", L)
+			L.append(["Type a message", "A voice reads it out on the radio", false, func() -> void: H.type_box(ride)]); H.open_menu("bAtc", L)
 		"bGuide": guide.on = not guide.on; _save("steps", "on" if guide.on else "off"); H.guide_key = "?"; hud_t = 0.0
 		"bTank": H.open_menu("bTank", [["Real", "It burns, and empty tanks stop the engines", sys.tank.real, func() -> void:
 			sys.tank.real = true; _save("fuel", "real")
@@ -1105,7 +1125,7 @@ func _hall_at():      # where the hall of this airport stands (its floor), or nu
 func _yard_tick(dt: float) -> void:
 	yard.update(dt if screen == "fly" and not going else 0.0, inp.yaw); _towed_by(); yard_t -= dt
 	if yard_t > 0 or going: return
-	yard_t = 0.8; var still: bool = s.wheels_down > 0 and s.crashed == "" and Vector3(s.v[0], s.v[1], s.v[2]).length() < 0.4 and tug == null and yard.drive == null
+	port.tick(); yard_t = 0.8; var still: bool = s.wheels_down > 0 and s.crashed == "" and Vector3(s.v[0], s.v[1], s.v[2]).length() < 0.4 and tug == null and yard.drive == null
 	if not globe.on:
 		var key := "isle%d %s" % [home_i, P.id]
 		if yard_for is String and yard_for == key: return
@@ -1368,10 +1388,11 @@ func atc_tower_man():
 	for id in net.peers:
 		if net.peers[id].get("tw", false) and not net.peers[id].far: return net.peers[id]
 	return null
-func atc_has_wash() -> bool: return false      # the wash bay is not in this game yet
+func atc_has_wash() -> bool: return port.wash != null
 func atc_did(k: String) -> void:
 	if k == "push" and not stand.is_empty() and s.wheels_down > 0 and Vector2(s.p[0] - stand.x, s.p[2] - stand.z).length() < 30 and tug == null: H.big.show_map("push", _me_now(), _pals_now(), H.mini_on)
 	if k == "taxi" and not after: _taxi_to(_start_end())
+	if k == "wash" and port.wash != null: _taxi_to({"x": port.wash.x, "z": port.wash.z, "a": World.AIRPORTS[0], "name": "the wash bay"})
 func _tank_text() -> String: return "%d%%, real" % ceili(sys.low(P) * 100) if sys.tank.real else "never runs out"
 # ---- what the plane is doing right now, for the co-pilot (onRunway, look2 in game.js). Ten times a second
 func _on_runway(h: float):
@@ -1482,6 +1503,9 @@ func _hud(dt: float) -> void:
 	if H.b.bCtl.visible: H.txt("bCtl", ("Hand the controls back" if ride.have else "Ask for the controls") if ride.on else ("Take the controls" if ride.gave else "Give " + ride.called(L3[0]) + " the controls"))
 	H.b.bText.visible = net.peers.size() > 0 and screen == "fly"
 	inside.buttons(func(id: String, on: bool, text: String) -> void:
+		H.b[id].visible = on and screen == "fly"
+		if on and text != "": H.txt(id, text))
+	self.port.buttons(func(id: String, on: bool, text: String) -> void:
 		H.b[id].visible = on and screen == "fly"
 		if on and text != "": H.txt(id, text))
 	if afoot or inside.on: H.txt("capL", "Walk / run" if afoot or inside.stand else "Lean"); H.txt("capR", "Look")

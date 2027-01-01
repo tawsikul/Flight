@@ -93,6 +93,12 @@ func pick(k: String) -> void:
 	if k == "again":
 		if last != null: out(last[0], last[1])
 	else: ask(k)
+## working in the tower: ready answers to a friend's plane. [label, whose voice, the clips after their name]
+func desk(d: Dictionary) -> Array:
+	var o := []; var rw := _rw_out(); var w := _wind()
+	for q in [["Push back approved", "gnd", "push face"], ["Taxi to the runway", "gnd", "taxi %s green %s" % [rw, w]], ["Line up and wait", "twr", "lineup " + rw], ["Cleared for takeoff", "twr", "%s %s to" % [w, rw]], ["Hold position", "twr", "hold"], ["Continue approach", "twr", rw + " cont"], ["Cleared to land", "twr", "%s %s land" % [w, rw]], ["Go around", "twr", "gor"], ["Check wheels down", "twr", "chk"], ["Welcome, taxi to your stand", "gnd", "vac"], ["Stop at once", "twr", "stop"], ["Low pass approved", "twr", "low"], ["Reading you 5 by 5", "twr", "read"], ["Good day", "twr", "bye"]]:
+		o.append([q[0], "", false, func() -> void: out(q[1], "cs-%s %s" % [d.plane, q[2]], d.r), true])
+	return o
 func reset() -> void: given = {}; later = []; last = null
 ## what goes to the friends with my place: [number, whose voice, the clips, who it is for], for five seconds after it was said
 func sent():

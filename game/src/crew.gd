@@ -46,18 +46,18 @@ func level(px: float, pz: float) -> float:
 	if m.test_float > -1e8: return m.test_float
 	if cab: var q = m.inside.C.floor_at(px, pz, y); return q if q != null else -1e6
 	var g := World.height(px, pz)
-	for f in [m.rooms.floor_at(px, pz, y), m.yard.floor_at(px, pz, y)]: if f != null: g = maxf(g, f)
+	for f in [m.rooms.floor_at(px, pz, y), m.yard.floor_at(px, pz, y), m.port.floor_at(px, pz, y)]: if f != null: g = maxf(g, f)
 	return g
 func blocked(px: float, pz: float) -> bool:
 	if cab: return m.inside.C.shut(px, pz, y)
 	if World.is_water(px, pz): return true
-	if m.yard.shut(px, pz, y, 0.27): return true
+	if m.yard.shut(px, pz, y, 0.27) or m.port.shut(px, pz, y, 0.2): return true
 	var R = m.rooms
 	if R.ready_ and R.hall != null:
 		if R.shut(px, pz, y, 0.27): return true
 		if R.inside(px, pz) and R.floor_at(px, pz, y) == null and m.yard.floor_at(px, pz, y) == null: return true
 	elif m.globe.on and m.globe.wall_at(px, pz): return true
-	for f in [m.yard.floor_at(px, pz, y), R.floor_at(px, pz, y)]: if f != null and f > World.height(px, pz) + 0.3 and f > y - 0.62: return false      # up on a floor only its own walls count
+	for f in [m.yard.floor_at(px, pz, y), R.floor_at(px, pz, y), m.port.floor_at(px, pz, y)]: if f != null and f > World.height(px, pz) + 0.1 and f > y - 0.62: return false      # up on a floor only its own walls count
 	var r := 0.27
 	if hull != null:
 		var q := hq; var o := ho
@@ -157,7 +157,7 @@ func foot(dt: float, cam: Camera3D) -> float:
 		mine.visible = true; mine.position = Vector3(x, y, z); mine.rotation = Vector3(0, yaw, 0); mine.pose({"mode": "walk", "speed": speed, "look": [_wrap(cy - yaw), pitch]}, dt); eye = mine.eye()
 		if mine.steps != step:
 			if step != 0 and real > 0.4:
-				var hard: bool = cab or World.paved(x, z) or m.rooms.inside(x, z); m._play(("step" if hard else "step-grass") + str(randi() % (4 if hard else 2)), clampf(0.22 + real * 0.11, 0, 0.6), 0.92 + randf() * 0.16)
+				var hard: bool = cab or m.port.where() > 0 or World.paved(x, z) or m.rooms.inside(x, z); m._play(("step" if hard else "step-grass") + str(randi() % (4 if hard else 2)), clampf(0.22 + real * 0.11, 0, 0.6), 0.92 + randf() * 0.16)
 			step = mine.steps
 	# a head keeps itself steadier than the body under it
 	if fresh: bob = eye; fresh = false

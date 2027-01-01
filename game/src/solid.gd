@@ -38,6 +38,7 @@ func _add(k: String, c: int, T: Transform3D, P: PackedVector3Array, N: PackedVec
 	return self
 const FACE := [[Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)], [Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0)], [Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(0, 0, -1)], [Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1)], [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)], [Vector3(0, 0, -1), Vector3(-1, 0, 0), Vector3(0, 1, 0)]]
 func box(k: String, c: int, w: float, h: float, d: float, x: float, y: float, z: float, r = null):
+	if hall and k in ["steel", "black", "rubber"]: k = "gloss"
 	var b := _lot(k); var W: Transform3D = at[at.size() - 1] * _xf(x, y, z, r); var H := Vector3(w, h, d) * 0.5; var cc := _col(c); var xx := _rm(k)
 	for f in FACE:
 		var o := b.P.size(); var n: Vector3 = (W.basis * f[0]).normalized(); var m: Vector3 = f[0] * H; var u: Vector3 = f[1] * H; var v: Vector3 = f[2] * H
