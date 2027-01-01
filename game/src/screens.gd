@@ -28,8 +28,11 @@ static func quit() -> void:
 
 class Page extends Control:
 	const L := preload("res://src/screens.gd"); static var fonts := {}
-	var page := ""; var d := {}; var S := 512.0; var H := 512.0; var q := {}; var T := Transform2D.IDENTITY
+	var comp = null; var page := ""; var d := {}; var S := 512.0; var H := 512.0; var q := {}; var T := Transform2D.IDENTITY
 	func at(t: Transform2D) -> void: T = t; draw_set_transform_matrix(t)
+	func face() -> Font:
+		if not fonts.has(600): fonts[600] = load("res://ui/font/barlow-600.woff2")
+		return fonts[600]
 	func text(s, x: float, y: float, col := W, size := 18.0, al := 0, bold := false) -> void:      # al: 0 middle, -1 starts here, 1 ends here
 		var k := 700 if bold else 600
 		if not fonts.has(k): fonts[k] = load("res://ui/font/barlow-%d.woff2" % k)
@@ -51,6 +54,7 @@ class Page extends Control:
 			"eng": eng(S, H)
 			"sys": sys(S, H)
 			"fms": fms(S, H)
+			"cdu": comp.draw(self, S, H, face())
 			"ded": ded(S, H)
 			"hud": hud(S, H)
 			"tdi": tdi(S, H)

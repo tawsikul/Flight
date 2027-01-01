@@ -33,6 +33,10 @@ const Calls := preload("res://src/calls.gd")
 const Yard := preload("res://src/yard.gd")
 const Inside := preload("res://src/inside.gd")
 var inside := Inside.new()
+const Cdu := preload("res://src/cdu.gd")
+const CduBox := preload("res://ui/cdubox.gd")
+var cdu: Cdu
+var cdubox: CduBox
 const Ride := preload("res://src/ride.gd")
 var ride := Ride.new()
 const Port := preload("res://src/port.gd")
@@ -70,7 +74,7 @@ var trip_p = null      # the real airport the world map said to fly to (trip2 in
 var from_p = null; var to_p = null; var lately: Array = []      # the trip on the home screen when it starts at a real airport (plan1 in game.js), and the airports you went to lately
 var globe: Globe; var atlas: Atlas; var going := false; var isle_i := 0; var earth_at := ""
 var crew := Crew.new(); var pad_l := Vector2.ZERO; var veil_on := false
-var test_at := PackedFloat64Array(); var test_cab := PackedFloat64Array(); var test_float := -1e9; var cloud_shade: ImageTexture; var grass: Grass; var rooms: Rooms; var yard: Yard; var sound: Sound; var music: Music; var flock: Flock; var arms: Arms; var shock: Shock; var calls := Calls.new(); var yard_for = null; var yard_t := 0.0; var pit: Pit = null; var eng := {"n1": 20.0, "egt": 20.0}; var rev_now := 0.0; var test_eye := PackedFloat64Array(); var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
+var test_at := PackedFloat64Array(); var test_cab := PackedFloat64Array(); var test_cdu := ""; var test_float := -1e9; var cloud_shade: ImageTexture; var grass: Grass; var rooms: Rooms; var yard: Yard; var sound: Sound; var music: Music; var flock: Flock; var arms: Arms; var shock: Shock; var calls := Calls.new(); var yard_for = null; var yard_t := 0.0; var pit: Pit = null; var eng := {"n1": 20.0, "egt": 20.0}; var rev_now := 0.0; var test_eye := PackedFloat64Array(); var test_hold := false; var test_thr := -1.0; var out_at := -1; var shot_at := -1; var shot_n := 0; var auto := ""; var test_look := Vector2.ZERO; var test_zoom := 1.0; var ahead := 0.0; var auto_t := 0.0      # for tests: save a picture after so many frames
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
@@ -108,6 +112,7 @@ func _ready() -> void:
 		if a.begins_with("auto="): auto = a.substr(5)
 		if a.begins_with("look="): test_look = Vector2(float(a.substr(5).split(",")[0]), float(a.substr(5).split(",")[1])); test_zoom = float(a.substr(5).split(",")[2])
 		if a.begins_with("eye="): test_eye = a.substr(4).split_floats(",")      # for a test picture: the camera at the terminal: along, out, height, then the same for what it looks at
+		if a.begins_with("cdu="): test_cdu = a.substr(4)      # for a test picture: this page of the flight computer, "RTE,big" with the big copy
 		if a.begins_with("tower="): test_at = a.substr(6).split_floats(",")
 		if a.begins_with("cab="): test_cab = a.substr(4).split_floats(",")      # for a test picture: in the cabin at x, y, z, looking that way (degrees left, up), and a seat number
 		if a.begins_with("ahead="): ahead = float(a.substr(6))
@@ -374,6 +379,7 @@ func _process(dt: float) -> void:
 		if shot_n == shot_at - 40 and "out" in OS.get_cmdline_user_args(): _tap("bOut")      # for a test picture of the pilot standing beside the plane
 		if shot_n == shot_at - (110 if "late" in OS.get_cmdline_user_args() else 12) and "boom" in OS.get_cmdline_user_args(): s.crashed = "A test crash"      # for a test picture of fire and smoke
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
+		if test_cdu != "" and shot_n == 45 and screen == "fly": var q9 := test_cdu.split(","); nav.go({"i": 1}); cdu.go(q9[0]); cdu.pad = "KLAX"; test_cdu = ""; cdubox.toggle(q9.size() > 1); print("cdu ", cdubox.position, cdubox.size, H.size, airliner())
 		if test_at.size() == 5 and shot_n >= 30 and shot_n < shot_at:      # for a test picture: on foot, measured from the tower: right, in, up, then degrees left and up
 			if shot_n == 30: port.tick(); crew.out()
 			if port.T != null: var tq: Vector2 = port.back(port.T, test_at[0], test_at[1]); crew.x = tq.x; crew.z = tq.y; crew.y = port.T.y + test_at[2]; test_float = crew.y; crew.cam_yaw = -port.T.h + deg_to_rad(test_at[3]); look = Vector2(0, deg_to_rad(-test_at[4]))
@@ -442,6 +448,7 @@ func _lever(k: String, v: float) -> void:
 		"brake": if (inp.brake > 0.5) != (v > 0.5): _tap("bPark")
 		"gear": if (inp.gear > 0.5) != (v > 0.5): _tap("bGear")
 func _switch(w: Dictionary, turn: int) -> void:
+	if w.get("cdu", "") != "": pit.press.append([w, 0.22]); w.to = 1.0; _play("click", 0.45, 1.25); cdu.key(w.cdu); return      # a key of the flight computer
 	var r: Array = pit.flip(w, turn); _play("click", 0.5, 1.5 if turn != 0 else 1.1); var t = null; var k: String = w.role
 	if k in ["apNav", "apVnav", "apLoc", "apApp"]: var pm: String = nav.press({"apNav": "nav", "apVnav": "vnav", "apLoc": "loc", "apApp": "app"}[k]); say(pm if pm != "" else Pit.says(w)); pit.agree(sys, inp); return
 	if k == "park": _tap("bPark"); return
@@ -449,8 +456,9 @@ func _switch(w: Dictionary, turn: int) -> void:
 	elif k in ["ap", "apOff", "apHdg", "apAlt", "apSpd", "apVs", "tHdg", "tAlt", "tSpd", "tVs"]: t = sys.write(k, r[1], false, s, Phys.attitude(s).x, P)
 	elif k != "": t = sys.moved(k, r[0], w, P, inp)
 	say(t if t != null and str(t) != "" else Pit.says(w)); pit.agree(sys, inp)
+func airliner() -> bool: return P.kind == "airliner" and not P.get("mil", false)
 func need_pit() -> void:
-	if pit == null and Pit.has(P.id): pit = Pit.new(); add_child(pit); pit.setup(P.id); pit._fingers(sys); pit.agree(sys, inp)
+	if pit == null and Pit.has(P.id): pit = Pit.new(); pit.comp = cdu if airliner() else null; add_child(pit); pit.setup(P.id); pit._fingers(sys); pit.agree(sys, inp)
 func sticks_reset() -> void: stick_r = Vector2.ZERO; pad_l = Vector2.ZERO; rud_touch = 0.0; hand = Vector3.ZERO
 func taken_seat(i: int) -> bool: return ride.sitter(i) != null
 func gave_away() -> bool: return ride.gave != 0 and not ride.on
@@ -597,6 +605,7 @@ func _build_ui() -> void:
 	_scale(); ui = CanvasLayer.new(); add_child(ui)
 	H = Hud.new(); ui.add_child(H); H.inset = _insets(); H.build(); H.tap.connect(_tap)
 	atlas = Atlas.new(); H.add_child(atlas); atlas.setup(H, globe); H.move_child(atlas, H.veil.get_index()); atlas.on_earth = func() -> bool: return globe.on
+	cdu = Cdu.new(); cdu.m = self; cdubox = CduBox.new(); H.add_child(cdubox); cdubox.setup(self, cdu); H.move_child(cdubox, H.veil.get_index())
 	atlas.pals = func() -> Array:
 		var L := []
 		for d in net.peers.values(): if (d.o[0] != 0 or d.o[1] != 0) and not d.rd: L.append({"name": d.n if d.n != "" else planes.get(d.plane, planes.c172).short, "at": Globe.place_of(d.o, d.w0)})
@@ -843,6 +852,9 @@ func _tap(id: String) -> void:
 			if to2 != "": _fade(_ride_go.bind(to2))
 		"bSeat":
 			var ks := ["captain", "first", "third", "fourth"].filter(cams.fits); cams.pick(ks[(maxi(0, ks.find(cams.id)) + 1) % ks.size()]); look = Vector2.ZERO; say(cams.name_of(cams.id))
+		"bCdu":
+			cdubox.toggle(); hud_t = 0.0
+			if cdubox.visible: H.ap_box.visible = false
 		"bLit":
 			var q: Array = [["Panel light", 0.0, 0.4, 0.65], ["Lights off", 0.0, 0.0, 0.5], ["All on", 0.85, 0.7, 0.75]][0 if sys.dome > 0.15 else (1 if sys.flood > 0.05 else 2)]; sys.dome = q[1]; sys.flood = q[2]; sys.panel = q[3]; say(q[0])
 			if pit != null: pit.agree(sys, inp)
@@ -1503,6 +1515,9 @@ func _hud(dt: float) -> void:
 	ride.look_after(); var by: String = ride.beside() if afoot and not crew.near() else ""; var L3: Array = ride.company() if not ride.on else []
 	if by != "": H.b.bOut.visible = true; H.txt("bOut", "Get in with " + ride.called(net.peers[by]))
 	if ride.on: H.b.bOut.visible = not inside.on; H.txt("bOut", "Leave the plane" if crew.why() != "" else "Get out")
+	H.b.bCdu.visible = H.b.bLit.visible and airliner()
+	if H.b.bCdu.visible: H.b.bCdu.on = cdubox.visible
+	if cdubox.visible and (screen != "fly" or not airliner()): cdubox.toggle(false)
 	H.b.bCtl.visible = screen == "fly" and not afoot and (ride.on or not L3.is_empty())
 	if H.b.bCtl.visible: H.txt("bCtl", ("Hand the controls back" if ride.have else "Ask for the controls") if ride.on else ("Take the controls" if ride.gave else "Give " + ride.called(L3[0]) + " the controls"))
 	H.b.bText.visible = net.peers.size() > 0 and screen == "fly"
