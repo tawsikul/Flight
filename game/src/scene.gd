@@ -142,7 +142,7 @@ func _land() -> void:
 	var hgt := ImageTexture.create_from_image(img)
 	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/land.gdshader"); ground_mats.append(mat)
 	scan(mat, "t_gr", "s_grass"); scan(mat, "t_rk", "s_rock"); mat.set_shader_parameter("u_hgt", hgt); mat.set_shader_parameter("u_slope", load("res://tex/slope.webp")); mat.set_shader_parameter("u_cover", load("res://tex/cover.webp")); mat.set_shader_parameter("u_detail", detail)
-	mat.set_shader_parameter("t_field", load("res://tex/field.webp")); mat.set_shader_parameter("t_wood", load("res://tex/wood.webp")); mat.set_shader_parameter("t_rock", load("res://tex/rock.webp"))
+	mat.set_shader_parameter("t_far", load("res://tex/land_far.webp"))
 	mat.set_shader_parameter("u_size", World.SIZE); mat.set_shader_parameter("u_n", float(N))
 	var meshes := []
 	for l in LODS: meshes.append(grid(l[0], float(CH / l[0])))

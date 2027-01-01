@@ -417,7 +417,7 @@ func _process(dt: float) -> void:
 				if test_cab[6] == 3.0: inside.C.want = 1.0; inside.C.open = 1.0; var w: Vector3 = model.global_transform * Vector3(test_cab[0], test_cab[1], test_cab[2]); crew.cab = false; model.from_cabin(false); crew.x = w.x; crew.y = w.y; crew.z = w.z; test_float = w.y
 				elif crew.cab: crew.c = Vector3(inside.C.spot_x(), test_cab[1], inside.C.pit.wall - 0.1); inside.to_pit(); inside.x = test_cab[0] - model.eye.x; inside.z = test_cab[2] - model.eye.z; look = Vector2(deg_to_rad(-test_cab[3]), deg_to_rad(-test_cab[4]))
 		if shot_n == shot_at:
-			get_viewport().get_texture().get_image().save_png("/tmp/g_shot.png"); print("saved picture; fps ", Engine.get_frames_per_second(), " ", RenderingServer.get_video_adapter_name()); get_tree().quit()
+			get_viewport().get_texture().get_image().save_png("/tmp/g_shot.png"); print("G: eye ", Airport.isle_at.affine_inverse() * cam.global_position, " to ", Airport.isle_at.affine_inverse() * (cam.global_position - cam.global_transform.basis.z * 100), " fov ", cam.fov); print("saved picture; fps ", Engine.get_frames_per_second(), " ", RenderingServer.get_video_adapter_name()); get_tree().quit()
 
 ## is this spot a stand for planes
 func at_stand(x: float, z: float) -> bool:
