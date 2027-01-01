@@ -19,9 +19,9 @@ def sh(c, t=180):
     try: r = subprocess.run(c, shell=True, capture_output=True, text=True, timeout=t); return (r.stdout + r.stderr).strip()
     except Exception as e: return 'EXC ' + str(e)[:200]
 def mem(n): log(n, 'MB:', sh("ps -axo rss,command | grep -i 'webkit\\|Safari' | grep -v grep | sort -rn | head -6 | awk '{printf \"%d %s; \", $1/1024, substr($NF,1,60)}'"))
-def run(n, url, op, shot):
+def run(n, url, op, shot, times=6):
     log('=====', n, url); op(url)
-    for i in range(1, 7):
+    for i in range(1, times + 1):
         time.sleep(30); sh(shot.replace('NAME', f'out/{n}-{i}.jpg')); mem(n)
 B = 'http://localhost:8123/index.html?'
 WHAT = sys.argv[1:]
@@ -32,5 +32,8 @@ if 'mac' in WHAT:
 if 'ipad' in WHAT:
     L = json.loads(sh('xcrun simctl list devices available -j')); D = [d for k, v in L['devices'].items() if 'iOS' in k for d in v if 'iPad' in d['name']]; log([d['name'] for d in D][:8]); d = D[-1]['udid']; log(D[-1]['name'], sh(f'xcrun simctl boot {d}; xcrun simctl bootstatus {d} -b | tail -1', 400))
     sim = lambda u: log(sh(f"xcrun simctl openurl {d} '{u}'")); S = f'xcrun simctl io {d} screenshot --type=jpeg NAME'
-    run('ipad-island', B + 'who=ipad-island&noupdate&dots=1&shot=900000&plane=b77w&gfx=low&wx=clear', sim, S)
-    run('ipad-dhaka', B + 'who=ipad-dhaka&noupdate&dots=1&shot=900000&plane=c172&gfx=low&wx=clear&earth=VGHS,stand', sim, S)
+    time.sleep(60)
+    run('ipad-plain', 'http://localhost:8123/files.txt', sim, S, 1)
+    run('ipad-one', B + 'who=ipad-one&noupdate&dots=1&shot=900000&plane=c172&gfx=low&wx=clear&alone', sim, S, 14)
+    run('ipad-many', B + 'who=ipad-many&noupdate&dots=1&shot=900000&plane=c172&gfx=low&wx=clear', sim, S, 14)
+    log(sh("log show --last 20m --style compact --predicate 'eventMessage CONTAINS[c] \"jetsam\" OR eventMessage CONTAINS[c] \"memory limit\" OR eventMessage CONTAINS \"WebContent process crash\"' 2>/dev/null | tail -15 | cut -c1-300"))

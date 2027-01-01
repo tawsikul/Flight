@@ -41,7 +41,7 @@ jobs:
       matrix:
         what: [mac, ipad]
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,4 +55,4 @@ jobs:
         run: |
           ls ~/Library/Logs/DiagnosticReports > out/crashes.txt 2>/dev/null || true
           git config user.name "Claude"; git config user.email "noreply@anthropic.com"
-          git checkout --orphan res; git rm -rfq --cached . ; git add -f out; git commit -qm "Safari results"; git push -f origin HEAD:safari-results-godot-${{ matrix.what }}
+          git checkout --orphan res; git rm -rfq --cached . ; git add -f --sparse out; git commit -qm "Safari results"; git push -f origin HEAD:safari-results-godot-${{ matrix.what }}

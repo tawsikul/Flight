@@ -174,10 +174,10 @@ func lift() -> void:
 		if not up: set_work(false))
 func set_work(v: bool) -> void:
 	if work == v: return
-	work = v; m.say("You are the tower now. Friends in your sky ask you on the radio" if v else "You left the tower. It answers by itself again", 4)
+	work = v; m.lines.on = m.lines.on or v; m.say("You are the tower now. Hold Talk and read the lines out loud" if v else "You left the tower. It answers by itself again", 4)
 func work_menu() -> void:
 	if not work: set_work(true); return
-	m.H.open_menu("bWork", [["Stop working here", "The tower answers by itself again", false, func() -> void: set_work(false)]])
+	m.H.open_menu("bWork", [["Hide the lines" if m.lines.on else "Show the lines", "What to say on the radio, friend by friend", false, func() -> void: m.lines.on = not m.lines.on], ["Stop working here", "The tower answers by itself again", false, func() -> void: set_work(false)]])
 func buttons(b: Callable) -> void:
 	var t := where()
 	if work and t != 2: set_work(false)

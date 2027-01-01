@@ -57,6 +57,7 @@ const HANDS := {
 	"fighter": {"kR": 0.3, "dR": 1.0, "kU": 0.3, "dU": 1.0, "kF": 0.25, "T": [0.07, 0.022], "bank": 65.0, "n": 5.0, "side": 13.0, "kr": 3.5, "lead": 0.9, "ki": 0.05, "close": 45.0, "slow": 0.7},
 	"airliner": {"kR": 0.12, "dR": 0.4, "kU": 0.15, "dU": 0.45, "kF": 0.12, "T": [0.16, 0.012], "bank": 36.0, "n": 1.6, "side": 5.5, "kr": 1.4, "lead": 0.9, "ki": 0.01, "close": 20.0, "slow": 0.25},
 	"prop": {"kR": 0.25, "dR": 0.7, "kU": 0.25, "dU": 0.8, "kF": 0.2, "T": [0.12, 0.03], "bank": 45.0, "n": 2.2, "side": 7.0, "kr": 2.0, "lead": 0.0, "ki": 0.07, "close": 12.0, "slow": 0.5},
+	"bomber": {"kR": 0.12, "dR": 0.4, "kU": 0.15, "dU": 0.45, "kF": 0.12, "T": [0.16, 0.012], "bank": 47.0, "n": 1.8, "side": 10.0, "kr": 1.4, "lead": 0.9, "ki": 0.01, "close": 20.0, "slow": 0.25},      # an airliner that has to turn harder
 	"attack": {"kR": 0.3, "dR": 1.0, "kU": 0.3, "dU": 1.0, "kF": 0.25, "T": [0.07, 0.022], "bank": 72.0, "n": 5.0, "side": 26.0, "kr": 3.5, "lead": 0.9, "ki": 0.05, "close": 45.0, "slow": 0.7}}
 class Hands:
 	var ti = null; var iR := 0.0; var iU := 0.0; var pitch := 0.0; var roll := 0.0; var yaw := 0.0; var thr := 0.0; var slow := false
