@@ -50,7 +50,7 @@ WHAT = sys.argv[1:]
 if 'mac' in WHAT:
     mac = lambda u: sh(f"open -a Safari '{u}'"); S = 'screencapture -x -t jpg NAME'
     log(sh('system_profiler SPDisplaysDataType | head -20'))
-    for n, q in [('first', 'noupdate&shadelog&dots=1&shot=900000&plane=b77w&gfx=medium&wx=clear')]:
+    for n, q in [('first', 'x=1'), ('second', 'noupdate&dots=1&shot=900000&plane=b77w&gfx=medium&wx=clear'), ('cabin', 'noupdate&dots=1&shot=900000&plane=b77w&gfx=medium&wx=clear&cab=-1.42,1.45,6,180,-8')]:
         run(n, B + 'who=' + n + '&' + q, mac, S, 5 if n == 'dhaka' else 3); sh('pkill Safari'); time.sleep(4)
 if 'ipad' in WHAT:
     L = json.loads(sh('xcrun simctl list devices available -j')); D = [d for k, v in L['devices'].items() if 'iOS' in k for d in v if 'iPad' in d['name']]; log([d['name'] for d in D][:8]); d = D[-1]['udid']; log(D[-1]['name'], sh(f'xcrun simctl boot {d}; xcrun simctl bootstatus {d} -b | tail -1', 400))

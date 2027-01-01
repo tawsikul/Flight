@@ -19,6 +19,7 @@ var glass: MeshInstance3D; var glass_mat: ShaderMaterial; var carried := 0.0; va
 var id := "fair"; var W: Dictionary = WEATHER.fair; var murk := 0.0; var wet_now := 0.0; var snow_now := 0.0; var fall_now := 0.0; var clock := 0.0; var flash := 0.0; var next_bolt := 6.0
 var hill := 0.0; var heat := 0.0; var air_at := Vector2(1e9, 0); var rough := 0.0; var sun_up := 0.4; var night := 0.0
 var cell := {"on": false, "x": 0.0, "z": 0.0, "R": 850.0, "A": 0.0, "key": ""}
+var near := 0.3      # how close to your eyes a drop may come: farther when a roof, a hull or a window is over you; 9 = none at all, in a building
 var rain: CPUParticles3D; var snow: CPUParticles3D
 
 static func _smooth(a: float, b: float, x: float) -> float:
@@ -142,8 +143,8 @@ func update(dt: float, cam: Vector3, me: PackedFloat64Array) -> void:
 	var run := Vector3(wd[0] - vel.x, -fall - vel.y, wd[2] - vel.z) * (0.006 if snowing else 0.02)
 	if run.length() > 2.2: run = run.normalized() * 2.2
 	drop_mat.set_shader_parameter("u_off", drop_off); drop_mat.set_shader_parameter("u_run", run); drop_mat.set_shader_parameter("u_kind", 1.0 if snowing else 0.0); drop_mat.set_shader_parameter("u_amt", minf(1.0, fall_now * 1.6) * (1.0 - 0.6 * _smooth(110, 330, vel.length())))
-	drop_mat.set_shader_parameter("u_pix", 1.7 * tan(deg_to_rad(fov) / 2.0) / maxf(float(get_viewport().size.y) * get_viewport().scaling_3d_scale, 300.0)); drop_mat.set_shader_parameter("u_in", 1.6 if inside else 0.3)
-	drops.visible = fall_now > 0.02; drops.global_position = cam; drops.multimesh.visible_instance_count = roundi(drop_n * clampf(0.25 + fall_now * 0.75, 0, 1))
+	drop_mat.set_shader_parameter("u_pix", 1.7 * tan(deg_to_rad(fov) / 2.0) / maxf(float(get_viewport().size.y) * get_viewport().scaling_3d_scale, 300.0)); drop_mat.set_shader_parameter("u_in", near)
+	drops.visible = fall_now > 0.02 and near < 9.0; drops.global_position = cam; drops.multimesh.visible_instance_count = roundi(drop_n * clampf(0.25 + fall_now * 0.75, 0, 1))
 	var cover: float = W.get("cover", 0.0); deck.visible = cover > 0.0; deck.global_position = Vector3(cam.x, 1750.0, cam.z); deck_mat.set_shader_parameter("u_cov", (1.25 if cover >= 1.0 else 0.62) if cover > 0.0 else 0.0); deck_mat.set_shader_parameter("u_low", 1.0 if W.get("bolt", false) else 0.0)
 	# rain on the glass: what the air that blows over it does to the drops
 	var gv := Vector3(vel.x - wd[0], vel.y, vel.z - wd[2]).length(); glass.global_position = cam; glass.visible = inside and glassy and not snowing and fall_now > 0.02
