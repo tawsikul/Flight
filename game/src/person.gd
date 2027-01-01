@@ -118,6 +118,7 @@ func setup(outfit_ := "ga", skin := "a") -> void:
 	for c in sk.get_children():
 		if c is MeshInstance3D:
 			var mi: MeshInstance3D = c; var k := str(mi.name).get_slice("__", 1)
+			if outfit == "jet" and k == "hair": mi.visible = false      # under the helmet
 			mi.set_surface_override_material(0, WebMat.of(_mat(M, k, skin))); mi.extra_cull_margin = 3.0; body.append(mi)
 	for b in M.bones:
 		var n: String = b.name; names.append(n); idx[n] = sk.find_bone(n); R[n] = Vector3(b.p[0], b.p[1], b.p[2]); Q[n] = Quaternion.IDENTITY; P[n] = R[n]; parent[n] = b.get("parent", "") if b.get("parent") != null else ""
@@ -129,10 +130,65 @@ func setup(outfit_ := "ga", skin := "a") -> void:
 		var across := d
 		if d.cross(J.call(1, 2) - J.call(1, 1)).dot(palm) < 0: across = -d
 		F[f2] = {"palm": palm, "d": d, "ax": ax, "across": across, "tip": tip, "arm": R["hand" + f2] - R["fore" + f2]}
+	if outfit == "jet": _helmet()
 	ok = true; pose({"mode": "walk", "speed": 0.0}, 0.001)
 
 ## where the eyes are, measured from the feet
 func eye() -> Vector3: return (Q.head as Quaternion) * Vector3(0, 0.034, -0.126) + P.head
+# ---------------------------------------------------------------- a fighter pilot's helmet: an egg with an opening cut for the face, and a dark visor (wear in person.js)
+var hat: Node3D = null; static var hats: Array = []
+static func _ball(st: SurfaceTool, ws: int, hs: int, p0: float, pl: float, t0: float, tl: float, at: Vector3, sc: Vector3, egg := false) -> void:
+	var V := []; var N := []
+	for j in hs + 1:
+		for i in ws + 1:
+			var ph := p0 + pl * i / ws; var th := t0 + tl * j / hs; var v := Vector3(-cos(ph) * sin(th), cos(th), sin(ph) * sin(th)); var n := (v / sc).normalized()
+			if egg and v.y < -0.45: var k := 1 - (-0.45 - v.y) * 0.12; v.x *= k * 1.02; v.z *= k
+			V.append(v); N.append(n)
+	var hole := func(i: int) -> bool: var q: Vector3 = V[i] * sc; return egg and q.z < -0.030 and q.y < 0.040 - maxf(0.0, absf(q.x) - 0.05) * 0.35 and absf(q.x) < 0.106
+	for j in hs:
+		for i in ws:
+			var a := j * (ws + 1) + i; var b := a + ws + 1
+			for tri in [[a, a + 1, b], [a + 1, b + 1, b]]:
+				if hole.call(tri[0]) and hole.call(tri[1]) and hole.call(tri[2]): continue
+				for q in tri: st.set_normal(N[q]); st.add_vertex(at + V[q] * sc)
+static func _pipe(st: SurfaceTool, L: Array, r: float, sides := 12, rib := 0.0) -> void:
+	var R1 := []; var up := Vector3.RIGHT
+	for i in L.size():
+		var d: Vector3 = (L[mini(i + 1, L.size() - 1)] - L[maxi(i - 1, 0)]).normalized(); var a := (up - d * up.dot(d)).normalized(); var b := d.cross(a); up = a; var q := []
+		for k in sides + 1: var n := a * cos(TAU * k / sides) + b * sin(TAU * k / sides); q.append([L[i] + n * (r + (rib if i % 2 else 0.0)), n])
+		R1.append(q)
+	for i in L.size() - 1:
+		for k in sides:
+			for q in [R1[i][k], R1[i][k + 1], R1[i + 1][k], R1[i][k + 1], R1[i + 1][k + 1], R1[i + 1][k]]: st.set_normal(q[1]); st.add_vertex(q[0])
+static func _cap(st: SurfaceTool, c: Vector3, ax: Vector3, r0: float, r1: float, h: float, n := 24) -> void:
+	var a := (Vector3.UP if absf(ax.y) < 0.9 else Vector3.RIGHT).cross(ax).normalized(); var b := ax.cross(a); var p := func(k: int, r: float, u: float) -> Vector3: return c + ax * u + (a * cos(TAU * k / n) + b * sin(TAU * k / n)) * r
+	for k in n:
+		var m: Vector3 = (p.call(k, 1.0, 0.0) + p.call(k + 1, 1.0, 0.0) - c * 2).normalized()
+		for v in [p.call(k, r0, -h / 2), p.call(k, r1, h / 2), p.call(k + 1, r0, -h / 2), p.call(k + 1, r0, -h / 2), p.call(k, r1, h / 2), p.call(k + 1, r1, h / 2)]: st.set_normal(m); st.add_vertex(v)
+		for v in [c + ax * h / 2, p.call(k, r1, h / 2), p.call(k + 1, r1, h / 2)]: st.set_normal(ax); st.add_vertex(v)
+func _helmet() -> void:
+	if hats.is_empty():
+		var C := Vector3(0, 0.062, -0.030); var S := Vector3(0.123, 0.126, 0.157)
+		for q in [[Color8(0x56, 0x5c, 0x60), 0.34, 0.0], [Color8(0x12, 0x0d, 0x07), 0.06, 0.75], [Color8(0x1b, 0x1d, 0x1e), 0.72, 0.0], [Color8(0x1b, 0x1d, 0x1e), 0.72, 0.0]]:
+			var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var i := hats.size()
+			if i == 0:
+				_ball(st, 64, 44, 0, TAU, 0, PI * 0.80, C, S, true)
+				for s in [-1, 1]: _cap(st, Vector3(s * 0.124, 0.030, -0.030), Vector3(s, 0, 0), 0.042, 0.034, 0.016)
+			elif i == 1: _ball(st, 40, 16, PI * 1.13, PI * 0.74, PI * 0.355, PI * 0.27, C, S * Vector3(1.035, 1.035, 1.045))
+			elif i == 3:      # the oxygen mask with its hose, worn in the plane
+				_ball(st, 26, 20, 0, TAU, 0, PI, Vector3(0, -0.022, -0.146), Vector3(0.043, 0.050, 0.044)); _cap(st, Vector3(0, -0.030, -0.192), Vector3(0, 0, -1), 0.022, 0.019, 0.026, 18)
+				var cv := Curve3D.new(); var pt := [Vector3(0, -0.050, -0.178), Vector3(0.012, -0.110, -0.186), Vector3(0.070, -0.215, -0.165), Vector3(0.130, -0.360, -0.110)]
+				for k in 4: var tg: Vector3 = (pt[mini(k + 1, 3)] - pt[maxi(k - 1, 0)]) / 6; cv.add_point(pt[k], -tg, tg)
+				var L := []; for k in 91: L.append(cv.sample_baked(cv.get_baked_length() * k / 90, true))
+				_pipe(st, L, 0.0135, 12, 0.0022)
+				for s in [-1, 1]: _cap(st, Vector3(s * 0.080, -0.006, -0.118), Basis.from_euler(Vector3(0.9, 0, s * -0.55)) * Vector3.UP, 0.006, 0.006, 0.09, 8)
+			else:
+				for s in [-1, 1]: _cap(st, Vector3(s * 0.127, 0.062, -0.085), Vector3(s, 0, 0), 0.010, 0.010, 0.012, 16)
+				var rim := []; for k in 41: var a := PI * 0.10 + PI * 0.80 * k / 40; rim.append(C + Vector3(cos(a) * S.x * 0.96, 0.055, -sin(a) * S.z * 0.96))
+				_pipe(st, rim, 0.0028, 8)
+			var m := StandardMaterial3D.new(); m.albedo_color = q[0]; m.roughness = q[1]; m.metallic = q[2]; m.cull_mode = BaseMaterial3D.CULL_DISABLED; hats.append([st.commit(), m])
+	hat = Node3D.new(); add_child(hat)
+	for q in hats: var mi := MeshInstance3D.new(); mi.name = "hat%d__helmet" % hat.get_child_count(); mi.mesh = q[0]; mi.set_surface_override_material(0, WebMat.of(q[1])); hat.add_child(mi); body.append(mi)
 ## looking out of your own eyes, the head is not drawn but still throws its shadow, and clothes show only their outside
 var own := false
 func first(on: bool) -> void:
@@ -238,6 +294,7 @@ func pose(s: Dictionary, dt: float) -> void:
 		var p: String = parent[n]; var i: int = idx[n]
 		if p != "": sk.set_bone_pose_rotation(i, ((Q[p] as Quaternion).inverse() * Q[n]).normalized()); sk.set_bone_pose_position(i, (R[n] - R[p]) * float(scale_of.get(n, SHORT.get(n, 1.0))))
 		else: sk.set_bone_pose_rotation(i, (Q[n] as Quaternion).normalized()); sk.set_bone_pose_position(i, P[n])
+	if hat != null: (hat.get_child(3) as Node3D).visible = sit; hat.quaternion = (Q.head as Quaternion).normalized(); hat.position = P.head
 
 # bend every joint of a hand. g: see seats.js
 func _joint(f: String, a: int, c: int, g: Array) -> Quaternion:

@@ -15,6 +15,7 @@ const WEATHER := {
 	"snow": {"name": "Snow", "note": "Snowfall, white land, slippery runway", "cover": 1.0, "light": 0.42, "puffs": 0.0, "see": 3200.0, "low": 2400.0, "snow": 1.0, "wind": [5.0, 1.2, 35.0]}}
 const DECK := 1750.0; const THICK := 170.0
 const DROPS := 9000; var drops: MultiMeshInstance3D; var drop_mat: ShaderMaterial; var deck: MeshInstance3D; var deck_mat: ShaderMaterial; var drop_off := Vector3.ZERO; var last_cam := Vector3.ZERO; var had_cam := false; var drop_n := 5000; var fov := 62.0; var inside := false
+var glass: MeshInstance3D; var glass_mat: ShaderMaterial; var carried := 0.0; var glassy := false; var seat := Basis.IDENTITY
 var id := "fair"; var W: Dictionary = WEATHER.fair; var murk := 0.0; var wet_now := 0.0; var snow_now := 0.0; var fall_now := 0.0; var clock := 0.0; var flash := 0.0; var next_bolt := 6.0
 var hill := 0.0; var heat := 0.0; var air_at := Vector2(1e9, 0); var rough := 0.0; var sun_up := 0.4; var night := 0.0
 var cell := {"on": false, "x": 0.0, "z": 0.0, "R": 850.0, "A": 0.0, "key": ""}
@@ -36,6 +37,7 @@ func _ready() -> void:
 	ar[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-1, 0, 0), Vector3(1, 0, 0), Vector3(1, 1, 0), Vector3(-1, 1, 0)]); ar[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3]); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ar)
 	mm.mesh = am; mm.instance_count = DROPS; mm.visible_instance_count = 0
 	for i in DROPS: mm.set_instance_transform(i, Transform3D.IDENTITY); mm.set_instance_custom_data(i, Color(r.next(), r.next(), r.next(), r.next()))
+	glass = MeshInstance3D.new(); var gq := QuadMesh.new(); gq.size = Vector2.ONE; glass.mesh = gq; glass_mat = ShaderMaterial.new(); glass_mat.shader = load("res://shaders/glassrain.gdshader"); glass_mat.render_priority = 127; glass.material_override = glass_mat; glass.extra_cull_margin = 16000; glass.ignore_occlusion_culling = true; glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; glass.visible = false; add_child(glass)
 	drop_mat = ShaderMaterial.new(); drop_mat.shader = load("res://shaders/drops.gdshader"); drop_mat.render_priority = 6
 	drops = MultiMeshInstance3D.new(); drops.multimesh = mm; drops.material_override = drop_mat; drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; drops.custom_aabb = AABB(Vector3(-30, -30, -30), Vector3(60, 60, 60)); drops.top_level = true; drops.visible = false; add_child(drops)
 	# the grey layer: a wide ring of sky at 1750 m that follows you (shaders/deck.gdshader)
@@ -143,6 +145,10 @@ func update(dt: float, cam: Vector3, me: PackedFloat64Array) -> void:
 	drop_mat.set_shader_parameter("u_pix", 1.7 * tan(deg_to_rad(fov) / 2.0) / maxf(float(get_viewport().size.y) * get_viewport().scaling_3d_scale, 300.0)); drop_mat.set_shader_parameter("u_in", 1.6 if inside else 0.3)
 	drops.visible = fall_now > 0.02; drops.global_position = cam; drops.multimesh.visible_instance_count = roundi(drop_n * clampf(0.25 + fall_now * 0.75, 0, 1))
 	var cover: float = W.get("cover", 0.0); deck.visible = cover > 0.0; deck.global_position = Vector3(cam.x, 1750.0, cam.z); deck_mat.set_shader_parameter("u_cov", (1.25 if cover >= 1.0 else 0.62) if cover > 0.0 else 0.0); deck_mat.set_shader_parameter("u_low", 1.0 if W.get("bolt", false) else 0.0)
+	# rain on the glass: what the air that blows over it does to the drops
+	var gv := Vector3(vel.x - wd[0], vel.y, vel.z - wd[2]).length(); glass.global_position = cam; glass.visible = inside and glassy and not snowing and fall_now > 0.02
+	if glass.visible:
+		carried = fmod(carried + dt * minf(5.0, 0.4 + gv * 0.036), 900.0); glass_mat.set_shader_parameter("drop", fall_now); glass_mat.set_shader_parameter("blow", Vector4(1 - _smooth(11, 27, gv), _smooth(9, 24, gv), _smooth(35, 230, gv), carried)); glass_mat.set_shader_parameter("seat", seat)
 	rain.global_position = cam + Vector3(0, 14, 0); snow.global_position = cam + Vector3(0, 6, 0)
 	rain.direction = Vector3(wd[0] / 28.0, -1, wd[2] / 28.0).normalized(); snow.direction = Vector3(wd[0] / 2.0, -1, wd[2] / 2.0).normalized()
 	flash = maxf(0.0, flash - dt * 4.5)

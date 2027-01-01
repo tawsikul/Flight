@@ -6,7 +6,7 @@ render_mode cull_back, depth_draw_opaque, fog_disabled, ambient_light_disabled;
 uniform sampler2D u_detail : repeat_enable;
 uniform sampler2D t_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D t_scan_n : filter_linear_mipmap_anisotropic, repeat_enable;      // real asphalt or concrete, its bumps (xy) and roughness (z)
 uniform sampler2D t_aer : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D t_aer_n : filter_linear_mipmap, repeat_enable;
-uniform sampler2D u_map : repeat_disable;        // red: paint, green: black tyre marks
+uniform sampler2D u_map : filter_linear_mipmap_anisotropic, repeat_disable;        // red: paint, green: black tyre marks
 uniform bool has_map = false;
 uniform bool slabs = false;
 uniform vec3 tint = vec3(0.100, 0.102, 0.106);
