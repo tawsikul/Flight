@@ -18,9 +18,15 @@ canvas { display: block; outline: none; touch-action: none; }
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
 <div id="wait"><b>Getting ready to fly</b><div id="word">Loading</div></div>
-<script src="$GODOT_URL"></script>
 <script>
-const C = $GODOT_CONFIG, word = document.getElementById('word'); if (location.search) C.args = ['--'].concat(location.search.slice(1).split('&').map(decodeURIComponent));
+// Two engines: "many" has helpers that work beside the game (map loading, music), "one" has not. Helpers need a page that is closed off from others; the web space
+// cannot say so itself, so apart.js says it for this folder. It is tried once; where it does not work the game starts with the other engine.
+const ALL = {"many": /*many*/null, "one": /*one*/null}, word = document.getElementById('word'), Q = location.search.slice(1).split('&').filter(Boolean).map(decodeURIComponent);
+let eng = window.crossOriginIsolated && !Q.includes('alone') ? 'many' : 'one', hold = null; try { if (localStorage.getItem('flight-one')) eng = 'one'; } catch {}
+if (!window.crossOriginIsolated && !Q.includes('alone') && navigator.serviceWorker && isSecureContext) hold = (async () => { try {
+  await Promise.race([navigator.serviceWorker.register('apart.js').then(() => navigator.serviceWorker.ready), new Promise((_, no) => setTimeout(no, 6000))]);
+  if (!sessionStorage.getItem('flight-apart')) { sessionStorage.setItem('flight-apart', '1'); location.reload(); await new Promise(() => {}); } } catch {} })();
+const C = ALL[eng]; if (Q.length) C.args = ['--'].concat(Q);
 // The parts of the game (.pck, packed with gzip). The list names every part with a fingerprint, so a part is fetched once and kept by the browser; old ones are thrown away.
 window.parts = (() => {
   const BASE = window.FLIGHT_BASE || 'parts/', KEEP = 'flight-parts', all = {}, wait = []; let running = 0;
@@ -45,9 +51,12 @@ window.parts = (() => {
       o.st = 1; if (c) try { const M = JSON.parse(this.manifest), good = new Set(Object.entries(M.groups).map(([k, g]) => new URL(BASE + k + '-' + plat + '-' + g.hash + '.pck.gz', location.href).href)); for (const q of await c.keys()) if (q.url.endsWith('.gz') && !good.has(q.url)) c.delete(q); } catch {}
     } };
 })();
-const engine = new Engine(C), fail = e => { console.error(e); word.textContent = 'This browser could not start the game. ' + (e && e.message || e || ''); };
-const miss = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
-if (miss.length) fail(miss.join(', ')); else engine.startGame({ onProgress: (a, b) => { if (b) word.textContent = 'Loading the engine, ' + Math.round(a / b * 100) + '%'; } }).then(() => document.getElementById('wait').remove(), fail);
+let engine; const fail = e => { console.error(e); word.textContent = 'This browser could not start the game. ' + (e && e.message || e || ''); };
+(async () => {
+  await hold; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = eng + '.js'; s.onload = ok; s.onerror = () => no('The engine could not be fetched'); document.head.append(s); });
+  engine = new Engine(C); const miss = Engine.getMissingFeatures({ threads: eng === 'many' }); if (miss.length) throw new Error(miss.join(', '));
+  await engine.startGame({ mainPack: 'one.pck', onProgress: (a, b) => { if (b) word.textContent = 'Loading the engine, ' + Math.round(a / b * 100) + '%'; } }); document.getElementById('wait').remove(); window.engineName = eng;
+})().catch(e => { if (eng === 'many') { try { localStorage.setItem('flight-one', '1'); } catch {} location.reload(); } else fail(e); });
 addEventListener('gesturestart', e => e.preventDefault()); addEventListener('contextmenu', e => e.preventDefault());
 </script>
 </body>

@@ -386,6 +386,7 @@ func _process(dt: float) -> void:
 	H.t.src.visible = globe.on and screen != "sheet"; clouds.update(cam.global_position); _hud(dt); _tags(); _sound(dt)
 	if shot_at >= 0:
 		if shot_n == 2 and "atlas" in OS.get_cmdline_user_args(): atlas.show_map(); atlas.choose(Globe.code("VGHS"), true)      # for a test picture of the world map
+		if earth_at != "" and globe.E.jobs and shot_n % 120 == 119: print("JOBS ", globe.E.took)
 		if earth_at != "":
 			if shot_n == 0 and not going: var eq := earth_at.split(","); visit(Globe.code(eq[0]), (true if eq[1] == "air" else eq[1]) if eq.size() > 1 else false)
 			if going and shot_n > 0: return
