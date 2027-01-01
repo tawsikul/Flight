@@ -10,9 +10,7 @@ uniform sampler2D u_cover : repeat_disable;
 uniform sampler2D u_detail : repeat_enable;
 uniform sampler2D t_gr : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D t_gr_n : filter_linear_mipmap, repeat_enable;      // a scan of real grass
 uniform sampler2D t_rk : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform sampler2D t_rk_n : filter_linear_mipmap, repeat_enable;      // and of real rock
-uniform sampler2D t_field : source_color, repeat_enable;
-uniform sampler2D t_wood : source_color, repeat_enable;
-uniform sampler2D t_rock : source_color, repeat_enable;
+uniform sampler2DArray t_far : source_color, repeat_enable;      // 0 fields, 1 woods, 2 rock. In one, because Safari and phones give a shader 16 picture slots, and the engine keeps four of them
 uniform float u_size = 36000.0;
 uniform float u_n = 768.0;
 uniform float u_wet = 0.0;
@@ -44,15 +42,15 @@ void fragment() {
 	float near_k = 1.0 - smoothstep(25.0, 220.0, dist), mid_k = 1.0 - smoothstep(300.0, 1800.0, dist);
 	float mix_n = smoothstep(0.42, 0.58, big.r * 0.6 + mid.g * 0.4);
 	float blk = smoothstep(0.47, 0.53, texture(u_detail, wp.xz / 9100.0).r);
-	vec3 field_c = mix(raw4(texture(t_field, wp.xz / 2300.0)).rgb, raw4(texture(t_field, wp.zx / 2750.0 + 0.37)).rgb, blk);
-	vec3 wood_c = mix(raw4(texture(t_wood, wp.xz / 1500.0)).rgb, raw4(texture(t_wood, wp.zx / 1130.0 + 0.21)).rgb, blk) * 0.85;
+	vec3 field_c = mix(raw4(texture(t_far, vec3(wp.xz / 2300.0, 0.0))).rgb, raw4(texture(t_far, vec3(wp.zx / 2750.0 + 0.37, 0.0))).rgb, blk);
+	vec3 wood_c = mix(raw4(texture(t_far, vec3(wp.xz / 1500.0, 1.0))).rgb, raw4(texture(t_far, vec3(wp.zx / 1130.0 + 0.21, 1.0))).rgb, blk) * 0.85;
 	float low_k = 1.0 - smoothstep(120.0, 900.0, dist);
 	wood_c = mix(wood_c, vec3(0.060, 0.066, 0.030) * (0.6 + 0.8 * mid.g) * (0.8 + 0.4 * big.r), low_k * 0.85);
 	field_c = mix(field_c, mix(vec3(0.17, 0.17, 0.065), vec3(0.23, 0.19, 0.10), mix_n) * (0.7 + 0.6 * mid.r), low_k * 0.45);
 	vec3 grass = mix(vec3(0.112, 0.150, 0.044), vec3(0.190, 0.196, 0.075), mix_n) * (0.78 + 0.44 * big.g); grass = mix(grass, field_c * 1.05, 0.28);
 	float dry = smoothstep(200.0, 900.0, wp.y); grass = mix(grass, vec3(0.205, 0.185, 0.095) * (0.7 + 0.6 * big.b), dry * 0.75);
 	vec2 ruv = abs(gn.x) > abs(gn.z) ? wp.zy : wp.xy;
-	vec3 rock_c = raw4(texture(t_rock, mix(wp.xz / 260.0, ruv / 260.0, step(gn.y, 0.72)))).rgb;
+	vec3 rock_c = raw4(texture(t_far, vec3(mix(wp.xz / 260.0, ruv / 260.0, step(gn.y, 0.72)), 2.0))).rgb;
 	{	// layers of stone lying across the cliffs, worn bright on the ledges and dark in the cracks
 		float tilt = (wp.x * 0.7 + wp.z * 0.4) * 0.12; vec2 su = vec2((wp.y + tilt) / 150.0 + (big.r - 0.5) * 1.6, (wp.x - wp.z) / 2600.0);
 		vec3 q = texture(u_detail, su).rgb; float st = q.r * 0.6 + q.g * 0.4; float steep = smoothstep(0.93, 0.62, gn.y);
