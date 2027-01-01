@@ -1,0 +1,58 @@
+# Builds the web version and opens it in real Safari. Only for the test branch godot-safari
+name: Web version in Safari
+on:
+  push:
+    branches: [godot-safari]
+permissions:
+  contents: write
+concurrency:
+  group: websafari
+  cancel-in-progress: true
+env:
+  GV: 4.8-stable
+  GD: 4.8.stable
+  BASE: https://github.com/godotengine/godot/releases/download/4.8-stable
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: game/.godot
+          key: imp-linux-${{ hashFiles('game/planes/**', 'game/tex/**', 'game/snd/**', 'game/project.godot') }}
+      - run: |
+          curl -sSL -o g.zip $BASE/Godot_v${GV}_linux.x86_64.zip && unzip -q g.zip && mv Godot_v${GV}_linux.x86_64 godot && chmod +x godot
+          curl -sSL -o t.tpz $BASE/Godot_v${GV}_export_templates.tpz
+          T=~/.local/share/godot/export_templates/$GD; mkdir -p $T && unzip -q -j t.tpz 'templates/version.txt' 'templates/web_release.zip' 'templates/web_nothreads_release.zip' -d $T && rm t.tpz
+          python3 tools/packs.py prepare game | tail -1
+          for i in 1 2 3; do timeout 300 ./godot --headless --path game --import > import.log 2>&1 && break; done; tail -2 import.log
+          tools/webbuild.sh game web $PWD/godot; ls -la web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: web
+          compression-level: 0
+  safari:
+    needs: page
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [mac]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: web
+      - run: sw_vers; python3 tools/websafari.py ${{ matrix.what }} || true
+      - if: always()
+        run: |
+          ls ~/Library/Logs/DiagnosticReports > out/crashes.txt 2>/dev/null || true
+          git config user.name "Claude"; git config user.email "noreply@anthropic.com"
+          git checkout --orphan res; git rm -rfq --cached . ; git add -f --sparse out; git commit -qm "Safari results"; git push -f origin HEAD:safari-results-godot-${{ matrix.what }}
