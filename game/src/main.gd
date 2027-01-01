@@ -37,6 +37,8 @@ const Ride := preload("res://src/ride.gd")
 var ride := Ride.new()
 const Port := preload("res://src/port.gd")
 var port: Port
+const Bump := preload("res://src/bump.gd")
+var bump := Bump.new()
 const Rooms := preload("res://src/rooms.gd")
 const Pit := preload("res://src/pit.gd")
 const Weather = preload("res://src/weather.gd")
@@ -72,7 +74,7 @@ var test_at := PackedFloat64Array(); var test_cab := PackedFloat64Array(); var t
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
-	nav.m = self; crew.setup(self); inside.setup(self); ride.setup(self)
+	nav.m = self; crew.setup(self); inside.setup(self); ride.setup(self); bump.m = self
 	guide.noticed = func(_n) -> void: _play("chime", 0.7, 1.0)
 	guide.settled = func(_id) -> void: oops = {}; say("Good. All sorted")
 	World.setup()
@@ -226,7 +228,7 @@ func start(where = false) -> void:
 	var a: Dictionary = World.AIRPORTS[home_i]; var L := Nav.ends_of(a); var E: Dictionary = nav.best(L, 0, 0, false)
 	for e in L:
 		if e.name == want_rw: E = e      # the runway end you chose on the home screen
-	stand = {}; pushed = false; tug = null; yard_for = null; yard_t = 0.0; yard.drive = null; rolling = false; ap_h = null; crew.reset(); flock.reset(where is String and where == "join"); arms.reset(); shock.clear(); calls.reset(); head0 = null
+	stand = {}; pushed = false; tug = null; yard_for = null; yard_t = 0.0; yard.drive = null; rolling = false; ap_h = null; crew.reset(); flock.reset(where is String and where == "join"); arms.reset(); shock.clear(); calls.reset(); bump.rest(); head0 = null
 	if where is String and where == "stand" and net != null:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
@@ -321,6 +323,8 @@ func _process(dt: float) -> void:
 		while owed >= DT:
 			Phys.step(s, inp, DT, World, weather.wind); owed -= DT
 			if s.crashed != "" and not H.over.visible: _crashed()
+	if screen == "fly" and not going and dt > 0 and not ride.on and not test_hold: bump.step(dt)
+	if dt > 0: bump.leaks(dt)
 	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = world.look()[7]; friends.fx = fx; friends.ride = ride; friends.sun_dir = world.sun.global_transform.basis.z; friends.update(dt)
 	atc.update(dt)
 	for id in net.peers:      # what friends say on the radio
@@ -395,7 +399,7 @@ func _apart(d: Dictionary) -> void:
 	if Vector2(d.f[0] - s.p[0], d.f[2] - s.p[2]).length() < P.length / 2 + 25 and net.luck > d.r: start(began)
 
 func _net_state() -> Dictionary:
-	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": ({"tw": 1} if port.work else {}).merged(flock.report()).merged(arms.report()).merged(ride.report()), "at": globe.at}
+	return {"s": s, "gd": (s.p[1] - World.height(s.p[0], s.p[2])) if s.wheels_down > 0 else null, "plane": P.id, "name": pilot, "mn": screen == "home", "tx": atc.sent(), "walk": crew.report(), "vh": yard.report(), "extra": ({"tw": 1} if port.work else {}).merged(flock.report()).merged(arms.report()).merged(ride.report()).merged(bump.report()), "at": globe.at}
 
 func _place(dt: float) -> void:
 	var k := owed      # the flight model is a little behind the picture: carry it forward so the picture is smooth

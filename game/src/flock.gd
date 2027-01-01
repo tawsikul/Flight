@@ -469,3 +469,10 @@ func press(k: String) -> void:
 		"bBoom": toggle_boom()
 		"bLeave": stop()
 		"bFill": fill = 1; m.say("The fuel truck is here. Stay where you are")
+
+## the leader, the tanker and my wingmen, as things one can bump into: [key, plane, place, way it is turned, speed, name]
+func solid() -> Array:
+	var L := []
+	if J != null and J.L != null and str(J.get("id") if J.get("id") != null else "") == "": L.append(["ai-lead", J.L.P.id, J.L.p, J.L.q, J.L.v, "the tanker" if J.kind == "fuel" else "the leader"])
+	if wings != null and wings.list != null: for i in wings.list.size(): var w = wings.list[i]; L.append(["ai-w%d" % i, w.P.id, w.p, w.q, w.v, "your wingman"])
+	return L

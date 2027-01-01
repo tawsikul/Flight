@@ -127,7 +127,7 @@ func step(dt: float) -> void:
 		var a := (v - was) / dt; s.g += (clampf(up.y + a.dot(up) / 9.81, -4, 10) - s.g) * minf(1, dt * 5); var b := Q.inverse() * (a + Vector3(0, 9.81, 0)); var k := minf(1, dt * 14)
 		for i in 3: s.feel[i] += (clampf(b[i], -40, 90) - s.feel[i]) * k
 	s.thr += (d.thr - s.thr) * e; s.gear = d.gear; s.ail = d.c[0]; s.el = d.c[1]; s.rud = d.c[2]; s.flap = d.c[3]; s.spoil = d.c[4]; s.burner = d.c[5]; s.rev = move_toward(s.rev, 1.0 if d.rv else 0.0, dt)
-	var A := Phys.air(s.p[1]); var l := Q.inverse() * v; var low: bool = s.p[1] - World.height(s.p[0], s.p[2]) < P.gearH + 0.3 and d.gear > 0.5; s.ias = v.length() * sqrt(A[0] / 1.225); s.mach = v.length() / A[1]; s.alpha = atan2(-l.y, -l.z) if v.length() > 15 else 0.0; s.wheels_down = 3 if low else 0; s.air_t = 0.0 if low else 1.0; s.stall = 0.0; s.crashed = ""
+	var A := Phys.air(s.p[1]); var l := Q.inverse() * v; var low: bool = s.p[1] - World.height(s.p[0], s.p[2]) < P.gearH + 0.3 and d.gear > 0.5; s.ias = v.length() * sqrt(A[0] / 1.225); s.mach = v.length() / A[2]; s.alpha = atan2(-l.y, -l.z) if v.length() > 15 else 0.0; s.wheels_down = 3 if low else 0; s.air_t = 0.0 if low else 1.0; s.stall = 0.0; s.crashed = ""
 	for i in s.on.size(): s.on[i] = 1 if low else 0
 	for i in 4: s.dmg[i] = d.dm[i] if d.dm != null else 0.0
 	m.owed = 0.0
