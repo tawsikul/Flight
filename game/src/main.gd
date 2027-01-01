@@ -363,7 +363,7 @@ func _process(dt: float) -> void:
 		if net_log <= 0:
 			for id in net.peers: print("friend ", id, " ", net.peers[id].plane, " '", net.peers[id].n, "' at ", friends.others[id].model.position.snapped(Vector3.ONE * 0.1), " delay ", snappedf(net.tracks[id].delay(Net.now()), 1))
 			print("net: up ", net.up, " friends ", net.friends.size(), " planes ", net.peers.size(), " me at ", Vector3(s.p[0], s.p[1], s.p[2]).snapped(Vector3.ONE * 0.1)); get_tree().quit()
-	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.is_night() else 0.0; weather.fov = cam.fov; weather.glassy = view == "pilot" and not crew.on; weather.seat = Basis(Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).inverse()) * cam.global_basis; weather.inside = view == "pilot" or crew.cab or (crew.on and rooms.inside(crew.x, crew.z)); weather.drop_n = 9000 if gfx == "high" else (5000 if gfx == "medium" else 2400); weather.update(dt, cam.global_position, s.p)
+	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.is_night() else 0.0; weather.fov = cam.fov; weather.glassy = view == "pilot" and not crew.on; weather.seat = Basis(Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).inverse()) * cam.global_basis; weather.inside = view == "pilot" or crew.cab or (crew.on and rooms.inside(crew.x, crew.z)); weather.near = 1.6 if view == "pilot" and not crew.on else (9.0 if crew.cab or weather.inside or port.where() > 0 else 0.3); weather.drop_n = 9000 if gfx == "high" else (5000 if gfx == "medium" else 2400); weather.update(dt, cam.global_position, s.p)
 	world.set_weather(weather.W.get("cover", 0.0), weather.W.get("light", 1.0), weather.murk, weather.wet_now, weather.snow_now, weather.flash, weather.W.get("low", 2400.0)); clouds.puffs = weather.W.get("puffs", 1.0); Air.put("g_cloud_p", Vector4(Clouds.WR / 2, Clouds.WR / 2, 1.0 / Clouds.WR, 0.0 if weather.W.get("cover", 0.0) > 0.9 else (0.36 if weather.id == "cloudy" else 0.72)))
 	# a wing tip ripping through the water: spray there, the rush of it, and a word about it
 	if "wetshow" in OS.get_cmdline_user_args(): s.wet = 1; s.wet_v = 70.0; s.wet_at = PackedFloat64Array([s.p[0] - 9, s.p[1] - 1.0, s.p[2] - 6]); s.v[2] = -0.001      # for a test picture
@@ -567,7 +567,7 @@ func _sound(dt: float) -> void:
 	var live := 0.0 if (screen == "home" or paused or going) else 1.0; sound.muted = muted; sound.ducked = radio.now() < radio.end_at or talk.quiet()
 	if live == 0: sound.hush_all(dt); return
 	var d := cam.global_position - model.position; var dist := d.length(); var side := d.dot(model.global_transform.basis.z) / dist if dist > 0.1 else 0.0; var inside: bool = view == "pilot" or crew.cab; var hall: bool = crew.on and rooms.inside(crew.x, crew.z); var dk = globe.deck(s.p[0], s.p[2]) if globe.on and s.wheels_down > 0 else null
-	music.update(dt); shock.step(dt); sound.rain(weather.fall_now, inside or hall)
+	music.update(dt); shock.step(dt); sound.rain(weather.fall_now, inside or hall or port.where() > 0)
 	sound.update(s, P, inside, side, dist, dt, {"live": 1.0, "place": 3 if hall else (1 if inside else 0), "hush": shock.hush, "pant": shock.strain, "run": sys.run, "power": sys.power(), "sys": sys, "flaps": inp.flaps, "ap": sys.ap.on, "want": inp.throttle, "rain": 0.7 if weather.wet_now > 0.3 else 0.0, "brake": maxf(inp.brake, inp.pedal), "paved": World.paved(s.p[0], s.p[2]), "deck": World.deck_k, "joint": dk.joint if dk != null else 1.0, "agl": s.p[1] - World.height(s.p[0], s.p[2])})
 	call_t -= dt
 	if call_t <= 0: _speak_up(0.1 - call_t); call_t = 0.1

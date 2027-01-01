@@ -27,7 +27,7 @@ static func _box(w: Vector3, c: Color, kd: int, at := Vector3.ZERO) -> ArrayMesh
 	for i in P.size(): P[i] += at
 	a[Mesh.ARRAY_VERTEX] = P; a[Mesh.ARRAY_COLOR] = C; a[Mesh.ARRAY_TANGENT] = null; var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); return m
 static func _mm(mesh: Mesh, n: int, custom := false) -> MultiMesh:
-	var q := MultiMesh.new(); q.transform_format = MultiMesh.TRANSFORM_3D; q.use_custom_data = custom; q.mesh = mesh; q.instance_count = n; return q
+	var q := MultiMesh.new(); q.transform_format = MultiMesh.TRANSFORM_3D; q.use_custom_data = custom; q.use_colors = custom; q.mesh = mesh; q.instance_count = n; return q
 func _many(q: MultiMesh, mat: String) -> MultiMeshInstance3D:
 	var g := MultiMeshInstance3D.new(); g.multimesh = q; add_child(g); _own(g, mat); return g
 
@@ -40,7 +40,7 @@ func setup(plane: String, model: Node3D) -> void:
 	H = JSON.parse_string(FileAccess.get_file_as_string("res://cabins/%s.json" % id)); var path := "res://cabins/%s.scn" % id
 	var S := ((ResourceLoader.load_threaded_get(path) if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE else load(path)) as PackedScene).instantiate()
 	floors = H.floors; seats = H.seats; blinds = H.blinds; decks = H.decks; D = H.D; F = H.F; pit = H.pit; pit_y = H.pitY; stairs = H.stairs
-	for f in [["main", "cabin"], ["both", "cabin_both"], ["port", "cabin_port"], ["door", "cabin_door"], ["pic", "cabin_pic"], ["glow", "cabin_pic"]]: _mat(f[0], f[1])
+	for f in [["main", "cabin"], ["both", "cabin_both"], ["port", "cabin_port"], ["door", "cabin_door"], ["pic", "cabin_pic"], ["glow", "cabin_pic"], ["man", "cabin_man"]]: _mat(f[0], f[1])
 	(mats.pic as ShaderMaterial).set_shader_parameter("u_page", load("res://cabins/%s.webp" % id)); (mats.pic as ShaderMaterial).render_priority = 1; (mats.glow as ShaderMaterial).set_shader_parameter("glow", true)
 	var mesh := func(i: int) -> Mesh: return (S.get_node("m%d" % i) as MeshInstance3D).mesh
 	for i in H.meshes.size():
@@ -111,6 +111,37 @@ func _doors(_dt: float) -> void:
 	# the door swings out a little and slides forward along the hull
 	var a := clampf(open / 0.3, 0, 1); var b := clampf((open - 0.22) / 0.78, 0, 1); var e := b * b * (3 - 2 * b); var T := Transform3D(Basis(Vector3.UP, 0.07 * a + 0.05 * e), Vector3(D.x - 0.26 * a - 0.02, D.y + 0.03 * a, D.z - (D.w + 0.12) * e))
 	door_in.transform = T; door_out.transform = T; door_in.visible = open > 0.002 or seen; door_out.visible = open > 0.002
+# ---------------------------------------------------------------- passengers: seven people, each sitting in two ways, in shirts of many colours
+const SHIRT := ["ffffff", "c9d6e6", "31425f", "8c2f33", "2f5d50", "d9b45a", "3a3a40", "b56b4a", "7f9a6a", "93a7c4", "e7d9c6", "5a4a78"]
+var pax := []; var taken := {}
+func seat_eye(o: Dictionary) -> Vector3:
+	var e: Array = o.eye; var f: float = o.face; var ex: float = e[0] * (o.s if o.s else 1.0); return Vector3(o.x + ex * cos(f) + e[2] * sin(f), o.y + e[1], o.z - ex * sin(f) + e[2] * cos(f))
+func people(full := 0.72) -> void:
+	if not ResourceLoader.exists("res://people/pax.glb"): return
+	var S := (load("res://people/pax.glb") as PackedScene).instantiate(); (mats.man as ShaderMaterial).set_shader_parameter("u_pax", load("res://people/tex/pax.webp")); var L := {}; var r := RandomNumberGenerator.new(); r.seed = hash(id) + 5; var last := -1
+	for i in seats.size():
+		var o: Dictionary = seats[i]
+		if not o.t in ["eco", "prem", "biz", "first"] or int(o.row) == 0 or r.randf() > full: continue
+		var k := r.randi() % 7
+		if k == last: k = (k + 1 + r.randi() % 5) % 7
+		last = k; var key := "p%d_%d" % [k, 0 if r.randf() < 0.55 else 1]; taken[i] = true
+		if not L.has(key): L[key] = []
+		var c := Color(SHIRT[r.randi() % SHIRT.size()]).srgb_to_linear(); L[key].append([Transform3D(Basis(Vector3.UP, o.face), seat_eye(o)), Color(c.r, c.g, c.b, r.randf()), int(o.d)])
+	for key in L:
+		var hi := _mm((S.get_node(key + "_hi") as MeshInstance3D).mesh, L[key].size(), true); var lo := _mm((S.get_node(key + "_lo") as MeshInstance3D).mesh, L[key].size(), true); 
+		for q in [hi, lo]: for i in q.instance_count: q.set_instance_color(i, Color.WHITE)      # the web engine takes black when none is given
+		pax.append({"L": L[key], "hi": hi, "lo": lo, "gh": _many(hi, "man"), "gl": _many(lo, "man")})
+	S.free()
+func _seat_people(deck: int, hole: bool) -> void:
+	for k in pax:
+		var a := 0; var b := 0
+		for s in k.L:
+			if s[2] != deck and not hole: continue
+			var T: Transform3D = s[0]; var to := T.origin - Vector3(0, 0.4, 0) - eye; var l := to.length()
+			if outside or l > 26.0 or (l > 1.3 and to.dot(dir) < l * 0.28): continue
+			if l < 3.6: (k.hi as MultiMesh).set_instance_transform(a, T); (k.hi as MultiMesh).set_instance_custom_data(a, s[1]); a += 1
+			else: (k.lo as MultiMesh).set_instance_transform(b, T); (k.lo as MultiMesh).set_instance_custom_data(b, s[1]); b += 1
+		(k.hi as MultiMesh).visible_instance_count = a; (k.lo as MultiMesh).visible_instance_count = b; k.gh.visible = a > 0; k.gl.visible = b > 0
 ## which seats are close enough to need every detail. Nothing behind your back is drawn
 func _sort() -> void:
 	var deck := deck_of(eye.y - 1.2); var hole := false; var out := 8.0 if deck else 3.0
@@ -133,6 +164,7 @@ func _sort() -> void:
 			if l < k.r: (k.hi as MultiMesh).set_instance_transform(a, T); a += 1
 			else: (k.lo as MultiMesh).set_instance_transform(b, T); b += 1
 		(k.hi as MultiMesh).visible_instance_count = a; (k.lo as MultiMesh).visible_instance_count = b; k.gh.visible = a > 0; k.gl.visible = b > 0
+	_seat_people(deck, hole)
 
 var was_eye := Vector3(1e6, 0, 0); var was_dir := Vector3.ZERO
 ## cam: how the eyes stand in the plane. from_out: they look in through the open door
@@ -151,7 +183,7 @@ func update(dt: float, cam: Transform3D, see: bool, from_out: bool) -> void:
 	for g in pics: g.visible = see and not from_out
 	if not see:
 		for q in still: q.g.visible = false
-		for k in inst: k.gh.visible = false; k.gl.visible = false
+		for k in inst + pax: k.gh.visible = false; k.gl.visible = false
 		for o in things: o.g.visible = false
 		_blinds(false); was_eye = Vector3(1e6, 0, 0); return
 	for o in things: o.g.visible = true

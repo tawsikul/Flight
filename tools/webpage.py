@@ -7,4 +7,6 @@ for n in ('many', 'one'):
     os.remove(os.path.join(W, n + '.html'))
 open(os.path.join(W, 'index.html'), 'w').write(t.replace('$GODOT_HEAD_INCLUDE', re.sub(r'many|one(?=\.)', 'one', head))); open(os.path.join(W, 'apart.js'), 'w').write(open(os.path.join(G, 'tools/apart.js')).read())
 if os.path.exists(os.path.join(W, 'many.pck')): os.remove(os.path.join(W, 'many.pck'))
+s = os.path.join(G, 'tools/shaders.gz')
+if os.path.exists(s): open(os.path.join(W, 'shaders.gz'), 'wb').write(open(s, 'rb').read())
 print('page ready')

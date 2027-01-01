@@ -12,7 +12,16 @@ vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), st
 float nz(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); vec2 u = (i.xy + f.xy + 0.5 + i.z * vec2(17.0, 37.0)) / 64.0; return mix(textureLod(u_gr, u, 0.0).r, textureLod(u_gr, u + vec2(17.0, 37.0) / 64.0, 0.0).r, f.z); }
 // is there a window where this ray leaves through the wall? soft: how blurred its edge is
 float pane2(vec3 q, vec4 B, vec4 Z, vec2 L, float wy, float soft) { if (q.z < L.x || q.z > L.y) return 0.0; vec4 dz = abs(vec4(q.z) - Z); if (min(min(dz.x, dz.y), min(dz.z, dz.w)) < 1.0) return 0.0; float a = (fract((q.z - B.z) / B.y + 0.5) - 0.5) * B.y, b = q.y - wy; float r = pow(pow(abs(a) / 0.135, 3.0) + pow(abs(b) / 0.195, 3.0), 0.3333); return 1.0 - smoothstep(1.0 - soft, 1.0 + soft, r); }
+#ifdef MAN
+// a passenger: clothes, skin and hair from one picture; INSTANCE_CUSTOM: the colour of the shirt, and where in the breath he or she is
+uniform sampler2D u_pax : source_color, filter_linear_mipmap_anisotropic; varying vec3 k_tint; varying vec4 k_part;
+#endif
 void vertex() {
+#ifdef MAN
+	float ph = INSTANCE_CUSTOM.a * 40.0; VERTEX.yz += vec2(0.0022, -0.0018) * sin(TIME * (1.2 + 0.4 * INSTANCE_CUSTOM.a) + ph) * smoothstep(-0.62, -0.30, VERTEX.y);      // breathing
+	{ float a = (0.16 * sin(TIME * 0.21 + ph) + 0.10 * sin(TIME * 0.37 + ph * 1.7)) * smoothstep(-0.24, -0.10, VERTEX.y), ca = cos(a), sa = sin(a); vec2 q = VERTEX.xz - vec2(0.0, 0.10); VERTEX.xz = vec2(ca * q.x + sa * q.y, ca * q.y - sa * q.x) + vec2(0.0, 0.10); NORMAL.xz = vec2(ca * NORMAL.x + sa * NORMAL.z, ca * NORMAL.z - sa * NORMAL.x); }
+	k_tint = INSTANCE_CUSTOM.rgb; k_part = COLOR; COLOR.a = COLOR.b > 0.5 ? 0.03 : 0.1;
+#endif
 	k_k = COLOR.a * 15.9375; k_o = VERTEX; k_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; k_q = mat3(MODEL_MATRIX) * NORMAL;
 	MODELVIEW_MATRIX = g_cab * MODEL_MATRIX; MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
 	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
@@ -27,7 +36,14 @@ void fragment() {
 #endif
 		DEPTH = dn; }
 #endif
-	vec3 c = lin(COLOR.rgb), n = normalize(k_q); if (!FRONT_FACING) n = -n; bool up = p.y > u_split && p.z > -24.09; vec4 A = up ? u_a[1] : u_a[0], B = up ? u_b[1] : u_b[0], Z = up ? u_z[1] : u_z[0]; vec2 LN = up ? u_len[1].xy : u_len[0].xy; vec3 o;
+#ifdef MAN
+	vec4 tx = raw4(texture(u_pax, UV)); if (k_part.g > 0.5 && tx.a < 0.28) discard; vec3 mc = tx.rgb * mix(vec3(1.0), k_tint * 1.3, k_part.r * clamp((0.99 - tx.a) * 2.1, 0.0, 1.0));
+	mc *= mix(vec3(0.10, 0.08, 0.07), vec3(1.0), k_part.a);      // the head under the hair
+	vec3 c = mc, n =
+#else
+	vec3 c = lin(COLOR.rgb), n =
+#endif
+		 normalize(k_q); if (!FRONT_FACING) n = -n; bool up = p.y > u_split && p.z > -24.09; vec4 A = up ? u_a[1] : u_a[0], B = up ? u_b[1] : u_b[0], Z = up ? u_z[1] : u_z[0]; vec2 LN = up ? u_len[1].xy : u_len[0].xy; vec3 o;
 	if (k == 6) o = c * mix(vec3(1.0), u_mood, 0.7) * (1.7 * u_lit * u_dim * u_dim + 0.05) + c * g_amb_up * 0.1;
 	else if (k == 12) o = c * (u_belt * 1.5 * u_lit + 0.05) + c * g_amb_up * 0.05;
 	else if (k == 14) o = c * (1.4 * u_lit + 0.04);

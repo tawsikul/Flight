@@ -23,7 +23,7 @@ func G() -> Transform3D: return m.model.global_transform
 static func _wrap(a: float) -> float: return atan2(sin(a), cos(a))
 func fetch() -> Cabin:
 	if C != null and (of != m.P.id or not is_instance_valid(C.door_out) or C.door_out.get_parent() != m.model): drop()
-	if C == null and Cabin.has(m.P.id): C = Cabin.new(); m.add_child(C); C.setup(m.P.id, m.model); of = m.P.id; C.page.add_child(Page.new(self))
+	if C == null and Cabin.has(m.P.id): C = Cabin.new(); m.add_child(C); C.setup(m.P.id, m.model); C.people(); of = m.P.id; C.page.add_child(Page.new(self))
 	return C
 func drop() -> void:
 	if C != null:
@@ -188,8 +188,9 @@ func gaze() -> void:
 		var f := 0.7 if l < 0.45 else (X * d.x + Z * d.z) / l / maxf(0.3, Vector2(d.x, d.z).length()); var k := (1 - f) * 0.9 + l * 0.28
 		if (f > 0.35 or l < 0.6) and k < b: b = k; near = o
 	b = 1.1
-	for o in c.seats:
-		if absf(o.y - y) > 0.5: continue
+	for i in c.seats.size():
+		var o: Dictionary = c.seats[i]
+		if absf(o.y - y) > 0.5 or c.taken.has(i): continue
 		var X: float = o.x - e.x; var Z: float = o.z + 0.05 - e.z; var Y: float = o.y + 0.75 - e.y; var l := Vector2(X, Z).length()
 		if l > 2.3 or absf(Z) > 1.5: continue
 		var f := (X * d.x + Y * d.y + Z * d.z) / Vector3(X, Y, Z).length(); var k := (1 - f) * 1.8 + l * 0.16
