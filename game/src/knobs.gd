@@ -40,7 +40,7 @@ const WHAT := [
 	["flood", "Flood light", "CB-int|GLRS|cockpit$|ovhd|flood|dome|aar|data-entry|nvis"], ["extl", "Outside lights", "ext-lighting|wing-lights|lighting/(nose|rwy)|formation"], ["panell", "Panel light", "norm$|bright|lighting/|elmu"],
 	["throttle", "Power", "engine\\[0\\]/throttle"], ["primer", "Primer", "Primer"], ["timer", "Timer", "et-knob|Timer|set-btn|clock"], ["horizon", "Horizon", "horizon-offset|caged"],
 	["oxy", "Oxygen", "oxy|obogs|o2|pbg"], ["door", "Cockpit door", "ockpit door|DOOR_Switch"], ["window", "Window", "Window|WHandle"], ["seat", "Seat", "seat|[Aa]rmrest"], ["tray", "Table", "tray"], ["blind", "Sun blind", "visor|Visor|Generic float"], ["box", "Glove box", "Glovebox|card|garmin"], ["yoke", "Yoke", "[Yy]oke"], ["starter", "Starter {s}", "Starter"], ["lever", "Lever", "."]]
-const ON := ["pump", "hyd", "bleed", "pack", "fan", "ice", "pitot", "glassheat", "eec", "law", "elec", "apugen", "radio", "breaker", "master", "valve", "nd:terr", "nd:arpt", "nd:wpt", "nd:traf", "nd:sta", "nd:ls", "smoke", "fd", "temp", "oxy", "rwr"]      # these are on in a plane that is ready to go
+const ON := ["pump", "hyd", "bleed", "pack", "fan", "ice", "pitot", "glassheat", "eec", "law", "elec", "apugen", "radio", "breaker", "master", "valve", "nd:terr", "nd:arpt", "nd:wpt", "nd:traf", "nd:sta", "nd:ls", "smoke", "fd", "temp", "oxy", "rwr", "inlet"]      # these are on in a plane that is ready to go
 const PAGES := ["pfd", "nd", "eng", "sys", "map"]; const PAGE_NAMES := {"pfd": "flying picture", "nd": "map", "eng": "engines", "sys": "systems", "map": "wide map", "fms": "flight data"}
 const SD := ["", "eng", "elec", "hyd", "fuel", "air", "door", "gear", "ctl", "apu", "stat", "list"]
 static var _re: Array = []
@@ -111,6 +111,7 @@ func press(w: Dictionary, v: float, dir: float) -> String:
 	elif w.k == "a": on[k] = v > float(w.lo) + 0.02 * (float(w.hi) - float(w.lo))
 	else: on[k] = not on.get(k, false)
 	_tally(); var o: bool = on[k]; var part := clampf((v - float(w.get("lo", 0.0))) / maxf(1e-3, float(w.get("hi", 1.0)) - float(w.get("lo", 0.0))), 0, 1) if w.k == "a" else (1.0 if o else 0.0)
+	if w.k == "t": dir = 3.0 if o else -3.0
 	match g:
 		"cover": return "Cover " + ("open" if o else "closed")
 		"breaker:ap":
@@ -164,6 +165,14 @@ func press(w: Dictionary, v: float, dir: float) -> String:
 			if str(w.get("prop", "")).contains("safety"): return "Ejection seat " + ("armed" if o else "safe")
 			return "The pin is in. You don't leave a plane that flies"
 		"starter": return sys.moved("start", 1.0, w, m.P, inp)
+		"inlet": return n + (" moves by itself" if o else " held by hand")
+		"chute":
+			if m.s.wheels_down == 0: return "The brake parachute is for the runway"
+			inp.chute = 0 if inp.chute else 1; return "Brake parachute " + ("out" if inp.chute else "let go")
+		"dumpall": return "Fuel dump open: fuel streams out" if o else "Fuel dump closed"
+		"parkb": m._tap("bPark"); return "Parking brake " + ("on" if m.parked else "off")
+		"nosejob": return n + (" moves only while you stand" if m.s.wheels_down == 0 else ": use the button outside")
+		"warn": return _warn(n)
 		"volx": return n + " %d%%" % roundi(part * 100)
 		"rwr": return say2(n, o)
 		"guard": return n + (" open" if o else " closed")
@@ -237,7 +246,18 @@ func press(w: Dictionary, v: float, dir: float) -> String:
 	if g.begins_with("sd:"): sd = "" if sd == g.substr(3) else g.substr(3); return n if sd != "" else "All systems"
 	if g.begins_with("breaker"): return say2(n, o)
 	return say2(n, o)
-func _digit(w: Dictionary) -> String: var r := RegEx.create_from_string("(\\d+)").search(str(w.prop).get_slice("/", str(w.prop).get_slice_count("/") - 1)); return r.get_string(1).right(1) if r != null else "0"
+func _warn(n: String) -> String:      # a warning plate pushed in: how is that thing?
+	var t := n.to_upper(); var s = m.s; var bad := ""
+	if t.contains("FUEL"): bad = "%d%% left" % roundi(m.sys.tank.kg / m.sys.full(m.P) * 100)
+	elif t.contains("HYD") and dead("hyd"): bad = "no pressure"
+	elif t.contains("GEN") and (not m.sys.gen or m.sys.run < 0.4): bad = "gives no power"
+	elif t.contains("ICE") and iced > 0.1: bad = "ice on the wings"
+	elif t.contains("CHUTE"): bad = "out" if s.chute > 0 else "packed"
+	elif t.contains("OIL") and m.sys.run < 0.3: bad = "no pressure, the engine stands"
+	return n.to_lower().capitalize() + ": " + (bad if bad != "" else "all is well")
+func _digit(w: Dictionary) -> String:
+	if w.has("digit"): return str(w.digit)
+	var r := RegEx.create_from_string("(\\d+)").search(str(w.prop).get_slice("/", str(w.prop).get_slice_count("/") - 1)); return r.get_string(1).right(1) if r != null else "0"
 func _box(w: Dictionary) -> int: return 1 if (str(w.prop) + str(w.label)).contains("2") or (str(w.prop)).contains("comm[1]") else 0
 func _baro() -> String: return "%d hPa" % roundi(baro * 33.8639) if flags.get("hpa", false) else "%.2f in" % baro
 func armed() -> bool: return not has.has("master") or _all("master") > 0
@@ -271,7 +291,8 @@ func step(dt: float) -> void:
 		else: keep.erase(q[0])
 	for q in ["beacon", "nav", "strobe", "land"]: if sys.L[q] and cut(q): sys.L[q] = 0
 	sys.starve = dead("pump") and s.p[1] * FT > 20000
-	if _all("dumparm") > 0 and _all("dump") > 0 and sys.tank.kg > sys.full(m.P) * 0.08: sys.tank.kg -= 45.0 * _all("dump") * dt; dumped = 1.0
+	var flow := 45.0 * _all("dump") if _all("dumparm") > 0 else (30.0 if _all("dumpall") > 0 else 0.0)
+	if flow > 0 and sys.tank.kg > sys.full(m.P) * 0.08: sys.tank.kg -= flow * dt; dumped = 1.0
 	else: dumped = 0.0
 	# ice grows in cold cloud where nothing keeps it off
 	var cold := _in_cold(); iced = clampf(iced + dt * (0.012 if cold and (dead("ice")) else -0.03), 0, 1)

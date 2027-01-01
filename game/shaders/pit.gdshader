@@ -49,6 +49,10 @@ void fragment() {
 		if (k > 0.0) { vec2 p = q * 820.0, i = floor(p), f = fract(p) - 0.5; float up = mod(i.x + i.y, 2.0); vec2 t = up > 0.5 ? vec2(f.x * 2.2, f.y * 0.8) : vec2(f.x * 0.8, f.y * 2.2); kg += t * 0.62 * k; float e = smoothstep(0.30, 0.5, up > 0.5 ? abs(f.x) : abs(f.y)); kd *= (1.0 - e * 0.42 * k) * (0.94 + 0.12 * k22(i).x); }
 		kg += kgr(q * 60.0) * 0.06; kr += 0.22;
 	} else if (s == 3.0) { vec2 p = q + kgr(q * 160.0) * 0.0016; kg += (kgr(p * 420.0) * 0.5 + kgr(p * 150.0) * 0.38 + kgr(p * 45.0) * 0.16) * (1.0 - smoothstep(0.0008, 0.004, px) * 0.7); kd *= 0.74 + 0.46 * (kn(p * 300.0) * 0.5 + kn(p * 110.0) * 0.5); kr += 0.30; }
+	else if (s == 4.0) {      // crinkled instrument paint: the grain of a scan, and the sheen of edges rubbed by gloves
+		vec2 u = q / 0.16; float far1 = 1.0 - smoothstep(0.0006, 0.0030, px); float h = dot(raw4(texture(t_hide, u)).rgb, vec3(0.333)) * 2.1; vec3 n3 = texture(t_hide_n, u).xyz; vec3 n4 = texture(t_hide_n, q / 0.035 + 0.37).xyz;
+		kd *= mix(1.0, h, 0.34) * (0.92 + 0.16 * kn(q * 7.0)); kg += (n3.xy * 2.0 - 1.0) * -0.30 * far1 + (n4.xy * 2.0 - 1.0) * -0.35 * far1; kr += 0.04 - 0.16 * smoothstep(0.62, 0.9, kn(q * 11.0 + 5.0));
+	}
 	else if (px < 0.0012) { float k = 1.0 - smoothstep(0.0003, 0.0012, px); kg += kgr(q * 620.0) * 0.055 * k; float sc = 1.0 - smoothstep(0.0, 0.012, abs(kn(vec2(q.x * 26.0 + q.y * 9.0, q.y * 310.0 - q.x * 70.0)) - 0.5)); kr += (kn(q * 34.0) - 0.5) * 0.14 - sc * 0.08 * k; }
 	c *= kd; ro = clamp(ro + kr, 0.08, 1.0);
 	vec3 d3 = an.y > 0.6 ? vec3(kg.x, 0.0, kg.y) : (an.x > an.z ? vec3(0.0, kg.y, kg.x) : vec3(kg.x, kg.y, 0.0)); vec3 vn = normalize(NORMAL - (g_pit * MODEL_MATRIX * vec4(d3, 0.0)).xyz); NORMAL = vn;

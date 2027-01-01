@@ -107,17 +107,21 @@ func _seat(who: Person, mem2: Dictionary, seat: int, at: Vector3, flies: bool, l
 # ---------------------------------------------------------------- fingers on switches and levers
 const LEVERS := {"thr": 0.0, "spoil": 0.0, "flaps": 0.0, "brake": 0.0, "trim": -1.0, "gear": 0.0}      # what a lever drives, and its lowest value
 const PANES := {"c172": [["Open/Close Left Window", [-0.31, -0.13, 0.06], 0.2], ["Open/Close Right Window", [0.73, -0.13, 0.06], 0.2]]}
+## the F-35's side panels are one printed piece: what its switches are and where they sit
+const SPOTS := {"f35": [["Flood light", "flood", [-0.392, -0.459, -0.459], 0.03], ["Oxygen", "oxy", [-0.3975, -0.582, -0.4565], 0.016], ["Panel light", "panell", [-0.3324, -0.4665, -0.504], 0.022], ["Ice protection", "ice", [-0.321, -0.558, -0.474], 0.016], ["Power bus", "elec", [-0.3195, -0.604, -0.459], 0.016], ["Test", "test", [-0.3165, -0.3216, -0.552], 0.022],
+	["Ejection seat", "eject", [0.333, -0.426, -0.490], 0.026], ["Weapons", "master", [0.409, -0.481, -0.484], 0.022], ["Flares", "flare", [0.409, -0.534, -0.4676], 0.02], ["Radio", "radio", [-0.289, -0.625, -0.386], 0.022], ["Ident", "ident", [-0.283, -0.625, -0.331], 0.02], ["Warnings cleared", "caution", [0.350, -0.603, -0.305], 0.02]]}
 var comp = null      # the flight computer (src/cdu.gd), when this plane has one
 var glass: Array = []; var levers := {}; var hudb := 1.0; var eyes := Transform3D.IDENTITY; var press: Array = []
 func _fingers(Sys) -> void:
 	for q in PANES.get(file, []): sw.append({"label": q[0], "c": q[1], "r": q[2], "k": "m", "prop": "", "now": 0.0, "to": 0.0, "mv": [], "pane": true})
+	for q in SPOTS.get(file, []): sw.append({"label": q[0], "c": q[2], "r": q[3], "k": "t" if q[1] != "test" and q[1] != "flare" and q[1] != "ident" and q[1] != "caution" else "m", "prop": "", "now": 0.0, "to": 0.0, "mv": [], "job": [q[1], q[0]]})
 	if comp != null:      # Airbus and 787: a tap on a line of the screen is the key beside it
 		for s in H.screens:
 			if s.page != "fms": continue
 			for sd in [-1, 1]:
 				for i in 6: var q: Vector3 = _v(s.c) + _v(s.r) * (sd * s.w * 0.36) + _v(s.u) * ((0.5 - (3 + i * 2) / 14.4) * s.h); sw.append({"label": "Btn side %s %d" % ["l" if sd < 0 else "r", i + 1], "c": [q.x, q.y, q.z], "r": 0.012, "k": "m", "prop": "", "now": 0.0, "to": 0.0, "mv": [], "pane": true})
 	for w in sw: w["cdu"] = Cdu.key_of(str(w.label)) if comp != null else ""
-	for w in sw: w["role"] = "" if w.cdu != "" else Sys.role(w, file == "a388"); w["at"] = Vector3(w.c[0], w.c[1], w.c[2]); w["n"] = 0
+	for w in sw: w["role"] = "" if w.cdu != "" or w.has("job") else Sys.role(w, file == "a388"); w["at"] = Vector3(w.c[0], w.c[1], w.c[2]); w["n"] = 0
 	for q in glass:      # a finger on a screen: its next page
 		if q.sc.hud or str(q.sc.page) in ["cdu", "fms", "ded", "tdi", "teb"] or str(q.sc.page).begins_with("num") or str(q.sc.page).begins_with("com"): continue
 		for h in ([-0.5, 0.5] if str(q.sc.page).begins_with("wide") else [0.0]): sw.append({"label": "MFD", "c": [q.at.x + q.across.x * h, q.at.y + q.across.y * h, q.at.z + q.across.z * h], "r": q.r * (0.5 if h else 0.62), "k": "m", "prop": "", "now": 0.0, "to": 0.0, "mv": [], "pane": true, "cdu": "", "role": "", "at": q.at + q.across * h, "n": 0})
@@ -256,7 +260,8 @@ func _mat(k: String, m: Dictionary, is_sw: bool) -> ShaderMaterial:
 	if m.map >= 0: s.set_shader_parameter("u_map", load("res://pits/%s_%d.webp" % [file, m.map])); s.set_shader_parameter("has_map", true)
 	if k == "decal": s.set_shader_parameter("letters", true); s.render_priority = 2
 	s.set_shader_parameter("u_col", Vector4(m.color[0], m.color[1], m.color[2], m.op)); s.set_shader_parameter("u_rough", m.rough); s.set_shader_parameter("u_metal", m.metal); s.set_shader_parameter("glow", k == "glow" and m.map < 0)
-	s.set_shader_parameter("t_hide", load("res://tex/s_hide_c.webp")); s.set_shader_parameter("t_hide_n", load("res://tex/s_hide_n.webp"))
+	var scan := "conc" if H.get("kit", 0) and k == "matt" else "hide"      # crinkled paint takes its grain from another scan
+	s.set_shader_parameter("t_hide", load("res://tex/s_%s_c.webp" % scan)); s.set_shader_parameter("t_hide_n", load("res://tex/s_%s_n.webp" % scan))
 	if is_sw: s.set_shader_parameter("has_sw", true); s.set_shader_parameter("t_sw", table)
 	s.set_shader_parameter("u_dome_at", Vector3(n[0][0], n[0][1], n[0][2])); s.set_shader_parameter("u_flood_a", Vector3(n[1][0], n[1][1], n[1][2])); s.set_shader_parameter("u_flood_b", Vector3(n[2][0], n[2][1], n[2][2])); mats.append(s)
 	if k in ["sheet", "decal", "glow"]: inks.append(s)

@@ -405,6 +405,7 @@ func _process(dt: float) -> void:
 		if shot_n == shot_at - 40 and "out" in OS.get_cmdline_user_args(): _tap("bOut")      # for a test picture of the pilot standing beside the plane
 		if shot_n == shot_at - (110 if "late" in OS.get_cmdline_user_args() else 12) and "boom" in OS.get_cmdline_user_args(): s.crashed = "A test crash"      # for a test picture of fire and smoke
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
+		if "bare" in OS.get_cmdline_user_args(): H.visible = false      # for a test picture without buttons
 		if shot_n == 4:
 			for ta in OS.get_cmdline_user_args():
 				if ta.begins_with("press=") and pit != null:      # for a test picture: press the first switch with that job
@@ -524,7 +525,7 @@ func _pit(dt: float) -> void:
 	if pit.file == "a388" and v.rev > 0: v.thr = -0.24 * v.rev
 	if P.get("dials", false): v.merge(_dials(a, run))
 	Air.put("g_pit_z", 1.0); pit.look(cams.head); pit.sync(v, dt); var se := int(Cameras.CAMS[cams.cur].get("seat", 0))
-	if not (inside.on and inside.stand): pit.sit(P.kind, se, cams.head.origin, not sys.ap.on, Vector2(look.x, -look.y - 0.1), inp.get("pedal", 0.0), dt)
+	if not (inside.on and inside.stand): pit.sit("fighter" if P.get("mil", false) else P.kind, se, cams.head.origin, not sys.ap.on, Vector2(look.x, -look.y - 0.1), inp.get("pedal", 0.0), dt)
 	pit.light(world.lit.get("ex", 1.0), {"dome": sys.dome, "flood": sys.flood, "panel": sys.panel}, sys.power() and not knobs.cut("screens"), dt); pit.hudb = knobs.hudb; weather.wipe = [1.0, 0.45, 0.28, 0.16][knobs.wipe]; agree_t -= dt
 	if agree_t < 0: agree_t = 0.4; pit.agree(sys, inp)
 	var q = nav.end() if not nav.dest.is_empty() else null; var hm: Dictionary = q if q != null else World.AIRPORTS[clampi(home_i, 0, World.AIRPORTS.size() - 1)]; var hx: float = hm.x - s.p[0]; var hz: float = hm.z - s.p[2]; var dv = nav.dev() if q != null and s.wheels_down == 0 else null; var ils = null
