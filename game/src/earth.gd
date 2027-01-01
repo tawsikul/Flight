@@ -51,7 +51,7 @@ func _ready() -> void:
 	for n in ["detail", "wood", "waves"]: _tex[n] = load("res://tex/%s.webp" % n)
 	_tex["gr"] = load("res://tex/s_grass_c.webp"); _tex["grn"] = load("res://tex/s_grass_n.webp")
 	for i in 6:
-		var h := HTTPRequest.new(); h.use_threads = true; h.timeout = 30.0; add_child(h); _http.append([h, null]); h.request_completed.connect(_arrived.bind(i))
+		var h := HTTPRequest.new(); h.use_threads = OS.has_feature("threads"); h.timeout = 30.0; add_child(h); _http.append([h, null]); h.request_completed.connect(_arrived.bind(i))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("tiles="): VT = a.substr(6) + "/vt/"; EOX = a.substr(6) + "/eox/"; USGS = a.substr(6) + "/usgs/"
 	if OS.has_feature("mobile"): cap = 84

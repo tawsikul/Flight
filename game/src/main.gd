@@ -23,6 +23,7 @@ const Globe = preload("res://src/globe.gd")
 const Atlas = preload("res://ui/atlas.gd")
 const Spray = preload("res://src/spray.gd")
 const Fx = preload("res://src/fx.gd")
+const Parts := preload("res://src/parts.gd")
 const WebMat := preload("res://src/webmat.gd")
 const Airport := preload("res://src/airport.gd")
 const Arms := preload("res://src/arms.gd")
@@ -144,7 +145,8 @@ func _ready() -> void:
 	home_i = clampi(int(cfg.get_value("game", "from", 0)), 0, World.AIRPORTS.size() - 1); start_at = cfg.get_value("game", "start", "stand"); muted = cfg.get_value("game", "muted", false); trip_to = clampi(int(cfg.get_value("game", "to", -1)), -1, World.AIRPORTS.size() - 1); want_rw = str(cfg.get_value("game", "rw", "")); guide.on = cfg.get_value("game", "steps", "off") == "on"; sys.tank.real = cfg.get_value("game", "fuel", "real") == "real"; _set_gfx(cfg.get_value("game", "gfx", "high"), false); H.mini_on = cfg.get_value("game", "mini", true); AudioServer.set_bus_mute(0, muted)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("gfx="): _set_gfx(a.substr(4), false)
-	set_plane(id if planes.has(id) and ORDER.has(id) else "c172", "air=1" in OS.get_cmdline_user_args())
+	if not planes.has(id) or not ORDER.has(id) or not Parts.have(id): id = ORDER.filter(Parts.have)[0]
+	set_plane(id, "air=1" in OS.get_cmdline_user_args())
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("at="): var q := a.substr(3).split(","); s = Phys.spawn(P, float(q[0]), float(q[1]), float(q[2]), World); cam_fresh = true      # for tests: stand anywhere
 		if a.begins_with("job="):      # for tests: job=form,right  job=fuel  job=range  job=lock (the first target)
@@ -163,7 +165,18 @@ func _ready() -> void:
 		for i in int(ahead * 120): _auto(DT); Phys.step(s, inp, DT, World)
 		cam_fresh = true; print("after ", ahead, " s: ", s.p, " ias ", s.ias * KT, " kt  ", s.crashed)
 
-func set_plane(id: String, in_air = false) -> void:
+func set_plane(id: String, in_air = false) -> void: with_plane(id, func() -> void: _set_plane(id, in_air))
+## do this once the plane is here. On the web page a plane is fetched the first time somebody flies it; the apps have them all
+func with_plane(id: String, what: Callable) -> void:
+	if Parts.have(id): what.call(); return
+	var n: String = planes[id].short; H.trip_show("Getting the " + n); var mine := Parts.want + 1; Parts.want = mine; var box := [0]
+	Parts.fetch(id, func(ok: bool) -> void: box[0] = 1 if ok else 2)
+	while box[0] == 0: H.trip_bar.value = Parts.step(id) * H.trip_bar.max_value; await get_tree().process_frame
+	if Parts.want != mine: return      # another plane was picked meanwhile
+	H.trip_hide()
+	if box[0] == 1: what.call()
+	else: say("The %s could not be fetched. Check the internet" % n, 5)
+func _set_plane(id: String, in_air = false) -> void:
 	ride.on = false; cams.crowd = false; fit(id); _save("plane", id); start(in_air)
 func fit(id: String) -> void:
 	inside.reset()
@@ -550,9 +563,9 @@ func _range_menu() -> void:
 	if globe.on: H.open_menu("bRange", [["Only on the island", "Choose the island on the main menu, then the range", false, func() -> void: pass]]); return
 	H.open_menu("bRange", Arms.LOAD.keys().map(func(id: String) -> Array: return [planes[id].short, "%d missiles" % Arms.LOAD[id], id == P.id, _to_range.bind(id)]))
 func _to_range(id: String) -> void:
-	_fade(func() -> void:
-		if P.id != id: set_plane(id)
-		start("range"); _show("fly"))
+	with_plane(id, func() -> void: _fade(func() -> void:
+		if P.id != id: _set_plane(id)
+		start("range"); _show("fly")))
 func _song_menu() -> void: music.scan(); H.open_menu("bSong", music.menu(func() -> void: _song_menu.call_deferred()))
 func _speak_up(dt: float) -> void:
 	var a: Vector3 = Phys.attitude(s); var kt: float = s.ias * KT; var vs: float = s.v[1] * FT * 60; var agl: float = (s.p[1] - World.height(s.p[0], s.p[2])) * FT; var closing := false; var ground: bool = s.wheels_down > 0
@@ -775,7 +788,7 @@ func _about() -> void:
 func _plane_items(after: Callable) -> Array:
 	var out := []
 	for id in ORDER:
-		var Q: Dictionary = planes[id]; out.append([Q.name, Q.get("note", ""), id == P.id, func() -> void: set_plane(id, began if screen != "home" else "stand"); after.call(), true])
+		var Q: Dictionary = planes[id]; out.append([Q.name, Q.get("note", ""), id == P.id, func() -> void: with_plane(id, func() -> void: _set_plane(id, began if screen != "home" else "stand"); after.call()), true])
 	if screen != "home" and not ride.on:
 		var hurt := false; for v in s.dmg: if v > 0: hurt = true
 		if hurt and s.crashed == "" and s.wheels_down > 0 and Vector3(s.v[0], s.v[1], s.v[2]).length() < 2: out.append(["Repair this plane", "Make it whole again", false, func() -> void:

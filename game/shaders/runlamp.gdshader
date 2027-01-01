@@ -21,5 +21,8 @@ void vertex() {
 void fragment() {
 	float r = length(UV - 0.5) * 2.0; float a = 1.0 - smoothstep(0.1, 1.0, r);
 	ALBEDO = glow * (a * a + 1.6 * pow(a, 6.0)); ALPHA = 1.0;
+#ifdef WEB
+	ALBEDO *= mix(0.16, 1.0, dark);      // the web page lays light on a finished picture: by day it would be far too much
+#endif
 	ALBEDO = web3(ALBEDO);
 }

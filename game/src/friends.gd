@@ -1,6 +1,7 @@
 extends Node3D
 ## The planes of the friends in the same sky (drawOthers in game.js): each one stands where its track says, and moves its
 ## flaps, wheels and rudders as its pilot does.
+const Parts := preload("res://src/parts.gd")
 const PlaneModel = preload("res://src/plane.gd")
 const World = preload("res://src/world.gd")
 const Phys = preload("res://src/phys.gd")
@@ -18,7 +19,9 @@ func update(dt: float) -> void:
 		var d: Dictionary = net.peers[id]; var o = others.get(id)
 		if o != null and o.type != d.plane: o.model.queue_free(); others.erase(id); o = null
 		if o == null:
-			var Q: Dictionary = planes.get(d.plane, planes.c172); var m := PlaneModel.new(); add_child(m); m.setup(Q)
+			var Q: Dictionary = planes.get(d.plane, planes.c172)
+			if not Parts.have(Q.id): Parts.fetch(Q.id); continue      # the web page fetches it now; the friend appears when it is here
+			var m := PlaneModel.new(); add_child(m); m.setup(Q)
 			o = {"model": m, "c": (d.c as Array).duplicate(), "type": d.plane, "P": Q, "name": Q.name, "rig": fx.make_rig(m, Q) if fx != null else null}; others[id] = o
 		var T = net.tracks.get(id); var g: PlaneModel = o.model
 		if T == null or T.last == null: continue

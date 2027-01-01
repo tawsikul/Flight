@@ -1,9 +1,9 @@
 extends RefCounted
-## Only for the web page: gives every plain material of the engine (StandardMaterial3D) a twin that lights like the rest of the web version (shaders/std.gdshaderinc).
+## Gives every plain material of the engine (StandardMaterial3D) a twin that is lit like everything else: the browser game's own sky light and haze (shaders/std.gdshaderinc).
 ## The game goes on working with the plain ones; of() hands out the twin where a mesh gets its material, and sync(), once in every picture, carries changes over.
-## On the apps of() gives back what it got.
+## Test argument "plain": without the twins.
 static var on := false; static var twins := {}; static var codes := {}
-static func start() -> void: on = RenderingServer.get_current_rendering_method() == "gl_compatibility"
+static func start() -> void: on = not "plain" in OS.get_cmdline_user_args()
 static func of(m: Material) -> Material:
 	if not on or not m is StandardMaterial3D: return m
 	var s := m as StandardMaterial3D

@@ -50,7 +50,9 @@ func leave() -> void:
 	changed.emit()
 
 func _open() -> void:
-	_ws = WebSocketPeer.new(); _ws.handshake_headers = PackedStringArray(["Origin: " + HOME]); _ws.inbound_buffer_size = 1 << 20; _ws.max_queued_packets = 4096
+	_ws = WebSocketPeer.new()
+	if not OS.has_feature("web"): _ws.handshake_headers = PackedStringArray(["Origin: " + HOME])
+	_ws.inbound_buffer_size = 1 << 20; _ws.max_queued_packets = 4096
 	if _ws.connect_to_url(relay.trim_suffix("/") + "/room/" + _topic) != OK: _ws = null
 
 func _say(o: Dictionary) -> void:

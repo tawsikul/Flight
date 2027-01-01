@@ -1,4 +1,4 @@
-// The web page's own copy of the engine's plain material (StandardMaterial3D), for what the planes, people, airports and trees are painted with. See web.gdshaderinc and src/webmat.gd.
+// The game's own copy of the engine's plain material (StandardMaterial3D), for what the planes, people, airports and trees are painted with. See web.gdshaderinc and src/webmat.gd.
 uniform vec4 u_col = vec4(1.0); uniform sampler2D u_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable; uniform bool has_map = false; uniform float u_vc = 0.0;
 uniform sampler2D u_nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable; uniform float u_ns = 0.0; uniform float u_ro = 0.6; uniform float u_me = 0.0; uniform float u_sp = 0.5; uniform vec3 u_em = vec3(0.0); uniform vec3 u_back = vec3(0.0);
 uniform float u_cut = 0.0; uniform vec2 u_fade = vec2(0.0);

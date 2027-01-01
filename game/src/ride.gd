@@ -1,6 +1,7 @@
 extends RefCounted
 ## Sharing a plane (game.js, crew.js): sit with a friend, look out of their windows, ask for the controls and hand them back; the pilots you see
 ## through the glass; and typed messages that everybody on the radio hears read out loud.
+const Parts := preload("res://src/parts.gd")
 const Net := preload("res://src/net.gd")
 const Phys := preload("res://src/phys.gd")
 const World := preload("res://src/world.gd")
@@ -64,6 +65,7 @@ func board(k: String) -> void:
 	var n := seats_of(d.plane).size(); var sit := -1
 	for i in range(1, n + 1): if sit < 0 and not (i % n) in taken: sit = i % n
 	if sit < 0: m.say("No free seat in that plane"); return
+	if not Parts.have(d.plane): m.with_plane(d.plane, board.bind(k)); return
 	m._fade(func() -> void:
 		var mine: String = own if on else m.P.id
 		if m.screen != "fly": m._show("fly")

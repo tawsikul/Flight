@@ -1,6 +1,6 @@
 extends Node3D
 ## Flying together (flock.js): formation with a leader or a friend, wingmen, coloured smoke, and taking fuel in the air behind a tanker with a boom. The sums are in wing.gd.
-const Wing := preload("res://src/wing.gd"); const World := preload("res://src/world.gd"); const Phys := preload("res://src/phys.gd"); const Solid := preload("res://src/solid.gd"); const Airport := preload("res://src/airport.gd"); const PlaneModel := preload("res://src/plane.gd"); const Systems := preload("res://src/systems.gd"); const Fx := preload("res://src/fx.gd"); const Rooms := preload("res://src/rooms.gd"); const Yard := preload("res://src/yard.gd")
+const Parts := preload("res://src/parts.gd"); const Wing := preload("res://src/wing.gd"); const World := preload("res://src/world.gd"); const Phys := preload("res://src/phys.gd"); const Solid := preload("res://src/solid.gd"); const Airport := preload("res://src/airport.gd"); const PlaneModel := preload("res://src/plane.gd"); const Systems := preload("res://src/systems.gd"); const Fx := preload("res://src/fx.gd"); const Rooms := preload("res://src/rooms.gd"); const Yard := preload("res://src/yard.gd")
 const KT := 1.94384; const DEG := PI / 180.0
 # where the boom hangs under the tanker's tail, how long the pipe is, and how far the inner pipe comes out when all is right (12 feet)
 const PIVOT := Vector3(0, -1.75, 27.4); const PIPE := 9.6; const OUT := 3.66; const DOWN := 30.0 * DEG; const FLOW := 44.6
@@ -221,9 +221,11 @@ func _escort(W: Dictionary, dt: float, on: bool, p: Vector3, q: Quaternion, v: V
 
 # ---------------------------------------------------------------- planes that the computer flies: what you see
 func _bird(key: String, P: Dictionary, boom := false, name := "") -> Dictionary:
-	if birds.has(key) and birds[key].P.id != P.id: _gone(key)
+	if birds.has(key) and (birds[key]["for"] != P.id or (birds[key].P.id != P.id and Parts.have(P.id))): _gone(key)
 	if not birds.has(key):
-		var g := PlaneModel.new(); add_child(g); g.setup(P); var b := {"P": P, "g": g, "rig": m.fx.make_rig(g, P), "boom": null, "name": name}
+		var real: String = P.id
+		if not Parts.have(real): Parts.fetch(real); P = m.P      # the web page is still fetching that plane: yours stands in for it
+		var g := PlaneModel.new(); add_child(g); g.setup(P); var b := {"for": real, "P": P, "g": g, "rig": m.fx.make_rig(g, P), "boom": null, "name": name}
 		if boom: b.boom = Boom.new(); g.add_child(b.boom)
 		birds[key] = b
 	birds[key]["used"] = true; return birds[key]
@@ -438,7 +440,7 @@ func fuel_menu(done: Callable) -> Array:
 			if d.bd: L.append([_named(d) + "'s 777", "Your friend is the tanker", false, go.call(join.bind("fuel", id))])
 	else:
 		if P.id == "b77w": L.append(["Pull the boom in" if boom_down else "Be the tanker", "No more fuel for friends" if boom_down else "The boom comes down once you fly. Friends in fighters can take your fuel", boom_down, go.call(toggle_boom)])
-		for id in MOUTH: L.append(["In the " + m.planes[id].short, "Only fighters take fuel in the air", false, go.call(func() -> void: m.set_plane(id); begin("fuel"))])
+		for id in MOUTH: L.append(["In the " + m.planes[id].short, "Only fighters take fuel in the air", false, go.call(func() -> void: m.with_plane(id, func() -> void: m._set_plane(id); begin("fuel")))])
 	return L
 func toggle_boom() -> void:
 	boom_down = not boom_down

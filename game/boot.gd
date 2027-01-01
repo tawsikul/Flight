@@ -13,7 +13,8 @@ var plat := ""
 func _ready() -> void:
 	# one screen point is one point of the browser game, whatever the screen's own dots are (the game does the same)
 	var w := get_window(); var k := 1.0
-	if OS.has_feature("ios") or OS.has_feature("android"): k = maxf(1.0, DisplayServer.screen_get_scale())
+	if OS.has_feature("web"): k = maxf(1.0, DisplayServer.screen_get_scale())
+	elif OS.has_feature("ios") or OS.has_feature("android"): k = maxf(1.0, DisplayServer.screen_get_scale())
 	else: k = maxf(1.0, roundf(DisplayServer.screen_get_dpi() / 96.0 * 4) / 4)
 	w.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED; w.content_scale_factor = k
 	_screen()
@@ -21,8 +22,11 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("base="): base = a.substr(5)
 	if FileAccess.file_exists("res://build.json"): built = JSON.parse_string(FileAccess.get_file_as_string("res://build.json"))
+	if OS.has_feature("web") and not built.has("whole"):
+		if not await _web(): return
 	await _update()
 	await get_tree().process_frame
+	if Engine.has_meta("parts"): get_tree().current_scene = null; visible = false      # the web page: this one stays, it fetches more parts later
 	get_tree().change_scene_to_file("res://main.tscn")
 
 func _screen() -> void:
@@ -96,7 +100,7 @@ func _clean(man: Dictionary) -> void:
 			if not keep.has(f): d.remove(f)
 
 func _update() -> void:
-	if plat == "" or OS.get_cmdline_user_args().has("noupdate"): return
+	if plat == "" or OS.has_feature("web") or OS.get_cmdline_user_args().has("noupdate"): return
 	DirAccess.make_dir_recursive_absolute("user://packs")
 	var cfg := ConfigFile.new(); cfg.load("user://boot.cfg")
 	# an update that made the game stop at the start is left out the next time
@@ -122,3 +126,41 @@ func _update() -> void:
 	for t in _parts(man):
 		if not ProjectSettings.load_resource_pack("user://packs/" + t[1], true): sub.text = "A part of the update could not be read."; return
 	say.text = "Starting"
+
+# ---------------------------------------------------------------- the web page: nothing but this screen is in the page itself; the game comes in parts
+## web/shell.html fetches the parts (window.parts): they are packed small, and the browser keeps them
+var man := {}; var got := {}; const INSIDE := {"a359": "a388"}
+func groups_of(id: String) -> Array: return ["plane-" + id, "pit-" + str(INSIDE.get(id, id)), "cabin-" + id].filter(func(g: String) -> bool: return man.groups.has(g))
+func has_all(L: Array) -> bool: return L.all(func(g: String) -> bool: return got.has(g))
+func _js(code: String) -> Variant: return JavaScriptBridge.eval(code, true)
+## fetch these parts and hang them in; false when one cannot be fetched
+func bring(L: Array) -> bool:
+	var todo := L.filter(func(g: String) -> bool: return not got.has(g))
+	for g in todo: var e: Dictionary = man.groups[g]; _js("window.parts.get(%s, %d)" % [JSON.stringify("%s-%s-%s.pck" % [g, plat, e.hash]), int(e.size[plat])])
+	for g in todo:
+		var n := "%s-%s-%s.pck" % [g, plat, man.groups[g].hash]; var st := 0
+		while st == 0: await get_tree().process_frame; st = int(_js("window.parts.state(%s)" % JSON.stringify(n)))
+		if st < 0: return false
+		if got.has(g): continue
+		if not ProjectSettings.load_resource_pack("/parts/" + n, true): return false
+		got[g] = true
+	return true
+func step(L: Array) -> float:
+	var a := 0.0; var b := 0.0
+	for g in L: var e: Dictionary = man.groups[g]; var z := float(e.size[plat]); b += z; a += z if got.has(g) else z * float(_js("window.parts.part(%s)" % JSON.stringify("%s-%s-%s.pck" % [g, plat, e.hash])))
+	return a / maxf(b, 1.0)
+func _web() -> bool:
+	Engine.set_meta("parts", self); plat = str(_js("window.parts.plat")); say.text = "Loading"; var st := 0; _js("window.parts.list()")
+	while st == 0: await get_tree().process_frame; st = int(_js("window.parts.state('manifest.json')"))
+	var j = JSON.parse_string(str(_js("window.parts.manifest"))) if st > 0 else null
+	if not j is Dictionary or not j.has("groups"): say.text = "The game could not be fetched. Check the internet and open the page again"; return false
+	man = j; var id := "c172"; var cfg := ConfigFile.new(); cfg.load("user://flight.cfg"); id = str(cfg.get_value("game", "plane", id))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("plane="): id = a.substr(6)
+	if groups_of(id).is_empty(): id = "c172"
+	var L: Array = man.order.filter(func(g: String) -> bool: return not (g.begins_with("plane-") or g.begins_with("pit-") or g.begins_with("cabin-"))) + groups_of(id)
+	var box := [0]; (func() -> void: box[0] = 1 if await bring(L) else 2).call()
+	while box[0] == 0: say.text = "Loading, %d%%" % roundi(step(L) * 100); await get_tree().process_frame
+	if box[0] == 2: say.text = "A part of the game could not be fetched. Check the internet and open the page again"; return false
+	say.text = "Starting"; await get_tree().process_frame; await get_tree().process_frame
+	return true
