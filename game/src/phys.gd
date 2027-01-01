@@ -15,6 +15,7 @@ const GRAV := 9.81
 const P_DEFAULTS := {"reverse": 0.0, "reheat": 0.0, "ram": 0.0, "chute": null, "cobra": 0.0, "pedal": 0.0, "autoFlap": false, "fixedGear": false, "turnComp": false,
 	"thrust": 0.0, "thrustAB": 0.0, "machMax": 0.0, "vmo": 0.0, "protect": 1.0, "pmax": 0.0, "rollLag": 0.5, "power": 0.0, "propEff": 0.0, "staticThrust": 0.0, "engines": 1, "delta": false}
 
+static var full_pull := true      # false: as the browser game flies, to compare the two
 static func prepare(P: Dictionary) -> Dictionary:
 	for k in P_DEFAULTS:
 		if not P.has(k): P[k] = P_DEFAULTS[k]
@@ -243,7 +244,10 @@ static func step(s: State, inp: Dictionary, dt: float, env, wind = null) -> void
 		if on_ground:
 			var pitch_now := asin(clampf(2 * (q[3] * q[0] - q[1] * q[2]), -1, 1))
 			ease = (clampf(-qr * 5, 0, 0.7) if s.wheels_down < 3 else 0.0) + minf(0, (0.06 - qr) * 8) + minf(0, ((P.tailStrike - 2) * DEG - pitch_now) * 8)
-		el_cmd = lerpf(clampf(inp.pitch + ease, -1, 1), -(P.Cma * a_cmd) / P.Cme, s.air_t)
+		if full_pull and s.g > P.gmax and inp.pitch > 0: a_cmd -= minf((s.g - P.gmax) * W / qS / P.CLa * 1.5, a_cmd - a_trim)      # never past the limit for long
+		# the air also holds back a nose that turns. Without this share of elevator a full pull stopped at two thirds of the limit
+		var turn: float = (((CL0 + P.CLa * a_cmd) * qS / W - n0) * 9.81 / maxf(V, P.vmin) * P.chord / (2 * maxf(V, P.vmin))) * P.Cmq * 0.9 if full_pull else 0.0
+		el_cmd = lerpf(clampf(inp.pitch + ease, -1, 1), -(P.Cma * a_cmd + turn) / P.Cme, s.air_t)
 		# roll: the stick asks for a roll rate
 		s.pc += (inp.roll * P.pmax - s.pc) * minf(1, dt / P.rollLag)
 		var p_cmd := s.pc; var p_air: float = P.Cla / -P.Clp * 2 * maxf(V, P.vmin) / P.span

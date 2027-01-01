@@ -85,7 +85,17 @@ const WINGS := {
 	"f35": [[1.75, -2.1, 3.0, 0.4], [2.11, -1.75, 2.9, 0.39], [2.63, -1.4, 2.75, 0.37], [3.66, -0.7, 2.63, 0.37], [4.7, 0.0, 2.2, 0.36], [5.15, 0.3, 2.05, 0.35]]}
 const THIN := {"conc": 0.42, "sr71": 0.5}
 class Rig:
-	static var HEATX := 2.5      # how strong the shimmer is next to the browser game's (1): he wanted it easier to see. A test picture may raise it
+	static var HOT: Array = []      # the jets of this moment, for the last pass over the picture
+	## once the camera stands where it stays: the four nearest jets as the camera sees them
+	static func bend(mat: ShaderMaterial, cam: Camera3D, size: Vector2, time: float) -> void:
+		var L: Array = HOT; HOT = []; L = L.filter(func(q) -> bool: return is_instance_valid(q.n)); L.sort_custom(func(a, b) -> bool: return a.d < b.d); L = L.slice(0, 4); mat.set_shader_parameter("jets", L.size())
+		if L.is_empty(): return
+		var A := PackedVector4Array(); var D := PackedVector4Array(); var Z := PackedVector4Array(); var inv := cam.global_transform.orthonormalized().affine_inverse(); var f := tan(deg_to_rad(cam.fov) / 2)
+		for i in 4:
+			if i >= L.size(): A.append(Vector4.ZERO); D.append(Vector4.ZERO); Z.append(Vector4.ZERO); continue
+			var q: Dictionary = L[i]; var p: Vector3 = inv * q.n.global_position; var u: Vector3 = (inv.basis * q.n.global_basis.z).normalized(); A.append(Vector4(p.x, p.y, p.z, q.r)); D.append(Vector4(u.x, u.y, u.z, q.k)); Z.append(Vector4(q.L, q.z0, q.v, HEATX))
+		mat.set_shader_parameter("hA", A); mat.set_shader_parameter("hD", D); mat.set_shader_parameter("hL", Z); mat.set_shader_parameter("tv", Vector2(f * size.x / maxf(size.y, 1), f)); mat.set_shader_parameter("time", fmod(time, 200.0))
+	static var HEATX := 1.5      # how strong the shimmer is next to the browser game's (1): he wanted it easier to see. A test picture may raise it
 	static var tubes := {}
 	## a tube of radius 1 from z = 0 to z = 1, closed at both ends
 	static func _tube(n: int) -> ArrayMesh:
@@ -110,7 +120,10 @@ class Rig:
 		plane.add_child(grp); var fighter := id.begins_with("f") or id == "mig29" or id == "su35"; var fire := fighter or id == "sr71" or id == "conc"
 		if kind != "prop" and not OS.has_feature("web"):      # hot air behind every jet engine (the first four, as in the browser game)
 			for j in JETS.get(id, []).slice(0, 4):
-				var hm := MeshInstance3D.new(); hm.mesh = _tube(16); var hs := ShaderMaterial.new(); hs.shader = load("res://shaders/heat.gdshader"); hs.render_priority = 5; hm.material_override = hs; hm.position = Vector3(j[0], j[1], j[2]); hm.visible = false; hm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; hm.extra_cull_margin = 60.0; grp.add_child(hm); heat.append({"m": hm, "j": j})
+				var hq: Array = []
+				for path in ["res://shaders/heat.gdshader", "res://shaders/heat_less.gdshader"]:
+					var hm := MeshInstance3D.new(); hm.mesh = _tube(16); var hs := ShaderMaterial.new(); hs.shader = load(path); hs.render_priority = 5; hm.material_override = hs; hm.position = Vector3(j[0], j[1], j[2]); hm.visible = false; hm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; hm.extra_cull_margin = 60.0; grp.add_child(hm); hq.append(hm)
+				heat.append({"m": hq, "j": j})
 		if not fire: return
 		for j in JETS.get(id, []):
 			var f := MeshInstance3D.new(); f.mesh = _tube(20); var fm := ShaderMaterial.new(); fm.shader = load("res://shaders/flame.gdshader"); fm.render_priority = 11; f.material_override = fm; f.position = Vector3(j[0], j[1], j[2] - 0.35); f.scale = Vector3(j[3], j[3], 6); f.visible = false; f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; f.extra_cull_margin = 40.0; grp.add_child(f)
@@ -129,11 +142,19 @@ class Rig:
 		var cam: Camera3D = grp.get_viewport().get_camera_3d() if grp.is_inside_tree() else null; var thr: float = c.get("thr", 0.0)
 		var hot: float = Ribbon.Fx_smooth(0.12, 0.85, c.get("run", 1.0)) if (c.get("seen", true) and cam != null) else 0.0; var hk: float = hot * (0.22 + 0.78 * pow(maxf(thr, c.get("rev", 0.0) * 0.5), 1.2))
 		for e in heat:
-			var hm: MeshInstance3D = e.m; var j: Array = e.j; var dist: float = cam.global_position.distance_to(hm.global_position) if cam != null else 1e9; hm.visible = hk > 0.01 and dist < 420
-			if not hm.visible: continue
-			var r0: float = j[3] * 1.05; var L: float = j[3] * (7 + 30 * thr + 26 * b); var rmax := r0 + 0.13 * L; hm.scale = Vector3(rmax, rmax, L); var hs: ShaderMaterial = hm.material_override; var tf := tan(deg_to_rad(cam.fov) / 2); var vs: Vector2 = grp.get_viewport().get_visible_rect().size
-			hs.set_shader_parameter("k", hk); hs.set_shader_parameter("t", fmod(t, 200.0)); hs.set_shader_parameter("r0n", r0 / rmax); hs.set_shader_parameter("z0", b * j[3] * 13 / L); hs.set_shader_parameter("speed", 12 + 46 * thr); hs.set_shader_parameter("size_m", Vector2(rmax, L))
-			var a := r0 * 0.25 / (maxf(dist, 2.0) * tf) * HEATX; hs.set_shader_parameter("amp", Vector2(a * vs.y / maxf(vs.x, 1.0), a))
+			var h0: MeshInstance3D = e.m[0]; var j: Array = e.j; var dist: float = cam.global_position.distance_to(h0.global_position) if cam != null else 1e9; var on := hk > 0.01 and dist < 420
+			# seen from behind or from the side the finished picture is bent (film.gdshader). From in front the hull may hide the jet: there the volume does it, which knows what stands before it
+			var front := Ribbon.Fx_smooth(0.05, 0.35, -(h0.global_basis.orthonormalized().inverse() * (cam.global_position - h0.global_position) / maxf(dist, 1)).z) if on else 0.0
+			for hm in e.m: hm.visible = on and front > 0.01
+			if not on: continue
+			var r0: float = j[3] * 1.05; var L: float = j[3] * (7 + 30 * thr + 26 * b); var rmax := r0 + 0.13 * L; var z0: float = b * j[3] * 13; var go := 12 + 46 * thr
+			if front < 0.99: HOT.append({"n": h0, "r": r0, "L": L, "z0": z0, "v": go, "k": hk * (1 - front), "d": dist})
+			if front <= 0.01: continue
+			var tf := tan(deg_to_rad(cam.fov) / 2); var vs: Vector2 = grp.get_viewport().get_visible_rect().size; var a := r0 * 0.25 / (maxf(dist, 2.0) * tf) * HEATX
+			for hm in e.m:
+				hm.scale = Vector3(rmax, rmax, L); var hs: ShaderMaterial = hm.material_override
+				hs.set_shader_parameter("k", hk); hs.set_shader_parameter("t", fmod(t, 200.0)); hs.set_shader_parameter("r0n", r0 / rmax); hs.set_shader_parameter("z0", z0 / L); hs.set_shader_parameter("speed", go); hs.set_shader_parameter("size_m", Vector2(rmax, L))
+				hs.set_shader_parameter("amp", Vector2(a * vs.y / maxf(vs.x, 1.0), a)); hs.set_shader_parameter("ahead", front)
 		for e in fl:
 			var f: MeshInstance3D = e.f; var j: Array = e.j; f.visible = b > 0.02; var wide: float = j[3] * (0.82 + 0.18 * c.get("noz", 1.0)); var ln := 6 + 11 * b; f.scale = Vector3(wide, wide, ln * wide)
 			var fm: ShaderMaterial = f.material_override; fm.set_shader_parameter("len", ln); fm.set_shader_parameter("on", Ribbon.Fx_smooth(0, 0.25, b)); fm.set_shader_parameter("t", fmod(t, 50.0)); fm.set_shader_parameter("bright", bright)

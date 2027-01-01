@@ -23,7 +23,7 @@ func inputs(P: Dictionary, s: Phys.State, t: float, kind: String) -> Dictionary:
 	return inp
 
 func _init() -> void:
-	var W = World; World.setup()
+	var W = World; World.setup(); Phys.full_pull = false
 	var PL: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/planes.json"))
 	var ref: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tools/phys_ref.json"))
 	var dt := 1.0 / 120.0; var worst := 0.0; var bad := 0; var t0 := Time.get_ticks_msec(); var steps := 0

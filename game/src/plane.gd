@@ -33,7 +33,7 @@ var stand := [0.0, 0.0, 0.0]
 var roll := {}
 var nose := 0.0; var n1 := 0.21; var prop_a := 0.0; var shut_d := 1.0; var gear_k := 1.0
 var ajar := {}
-var body: Node3D
+var body: Node3D; var bay := 0.0      # the B-2's bomb doors, 0 shut .. 1 open
 var eye := Vector3.ZERO
 var lamp_mm: MultiMesh; var lamp_mat: ShaderMaterial; var lamp_at := {}      # where the lamps sit: tip, tail, fin, low
 static var lamp_cache := {}
@@ -197,6 +197,7 @@ func from_inside(on: bool) -> void:
 			was_cast[mi] = [mi.cast_shadow, mi.visible]
 			if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON and mi is MeshInstance3D: mi.visible = false
 		elif was_cast.has(mi): mi.cast_shadow = was_cast[mi][0]; mi.visible = was_cast[mi][1]
+		if on and P.id == "b2" and str(mi.name).begins_with("body__"): mi.visible = false      # its windows are painted on the shell: the cockpit has its own frames
 	if not on: was_cast.clear()
 	# the big planes' own window frames and walls are left out near the eyes: the cockpit has its own
 	if P.id in ["a388", "a359", "b77w", "b789", "conc", "a225"]:
@@ -230,6 +231,13 @@ func pose(c: Dictionary, dt: float) -> void:
 	var down: bool = c.get("down", false); var speed: float = c.get("speed", 0.0); var run: float = c.get("run", 1.0)
 	if id == "c172":
 		turn("ailL", ail); turn("ailR", -ail); turn("flap", fl); _slide("flap", cf * 0.08, -cf * 0.06); turn("elev", el); turn("rud", rud)
+	elif id == "b2":      # no tail: edges at the back do everything. Both halves of an outer edge open like a book to brake that side, and that turns the nose
+		var A: float = c.get("ail", 0.0) * 22; var E: float = -c.get("el", 0.0) * 20; var R: float = c.get("rud", 0.0); var base: float = cf * 24 + sp * (62 if down else 38); var l := clampf(base + maxf(0, -R) * 34, 0, 66); var r := clampf(base + maxf(0, R) * 34, 0, 66)
+		turn("elAL", E * 0.8 + A * 0.25); turn("elAR", E * 0.8 - A * 0.25); turn("elBL", E + A * 0.7); turn("elBR", E - A * 0.7); turn("elCL", E * 0.7 + A); turn("elCR", E * 0.7 - A); turn("tail", E * 0.4 - clampf(c.get("alpha", 0.0) * 57 - 4, 0, 10) * 0.6)
+		turn("rudLu", -l * 0.72); turn("rudLd", l * 0.72); turn("rudRu", -r * 0.72); turn("rudRd", r * 0.72)
+		bay += ((1.0 if c.get("bay", false) else 0.0) - bay) * (1 - exp(-dt * 2.2))
+		for k in ["bayL1", "bayL2", "bayR1", "bayR2"]: turn(k, -84 * bay)
+		for k in ["roomL", "roomR"]: _show(k, bay > 0.01)
 	elif P.delta:      # no tailplane: the edges at the back of the wing are elevator and aileron in one
 		for kq in [["L", 1.0], ["R", -1.0]]:
 			turn("elO" + kq[0], el + ail * kq[1]); turn("elM" + kq[0], el + ail * kq[1]); turn("elI" + kq[0], el * 0.9 + ail * 0.5 * kq[1])

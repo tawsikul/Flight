@@ -61,7 +61,7 @@ static func _rs() -> float: return randf() * 2 - 1
 func setup(main, under: CanvasLayer) -> void:
 	m = main; eyes = ColorRect.new(); eyes.set_anchors_preset(Control.PRESET_FULL_RECT); eyes.mouse_filter = Control.MOUSE_FILTER_IGNORE; em = ShaderMaterial.new(); em.shader = load("res://shaders/eyes.gdshader"); eyes.material = em; eyes.visible = false; under.add_child(eyes); under.move_child(eyes, 0)
 func clear() -> void:
-	for T in trails.values(): T.L.clear(); T.hit.clear(); if T.tear != null: T.tear.end(); T.tear.n = 0
+	for T in trails.values(): T.L.clear(); T.hit.clear(); T.sup = false; if T.tear != null: T.tear.end(); T.tear.n = 0
 	kick = 0; lid = 0; low1 = 0; red = 0; strain = 0; body = [0.0, 0.0, 0.0]
 func move(by: Vector2) -> void:      # the middle of the flat map moved
 	old.x += by.x; old.z += by.y
@@ -73,10 +73,13 @@ func _trail(k: String) -> Trail:
 	return trails[k]
 func _mark(T: Trail, P: Dictionary, p: Vector3, vel: Vector3, thr: float, burn: float, dt: float) -> void:
 	var V := vel.length(); var mach := V / Phys.air(p.y)[2]; var sup: bool = mach >= 1 and P.kind != "prop"; T.P = P; T.V = V; T.mach = mach
-	if sup and not T.sup: T.ep += 1; T.next = 0
+	if sup and not T.sup:
+		T.ep += 1; T.next = 0
+		if T.L.is_empty(): T.hit[T.ep] = 2      # first seen when it was already that fast (started up there): its bang is long past
 	T.sup = sup; T.next -= dt; var L := T.L
 	if not L.is_empty() and Vector3(p.x - L[-1][1], p.y - L[-1][2], p.z - L[-1][3]).length() > 400 + V * 0.6:
 		L.clear(); T.hit.clear()
+		if sup: T.hit[T.ep] = 2
 		if T.tear != null: T.tear.end()
 	if T.next <= 0 or L.is_empty():
 		T.next = 0.05 if V > 180 else 0.12; L.append([t, p.x, p.y, p.z, thr, burn, T.ep if sup else 0, V])
@@ -94,11 +97,12 @@ func _listen(T: Trail, me: bool) -> Dictionary:
 	if T.sup and not L.is_empty(): var q: Array = L[-1]; open = Vector3(q[1] - ear.x, q[2] - ear.y, q[3] - ear.z).length() > 6 and not (best.has(T.ep) and best[T.ep][0] <= 0)
 	for k in best:
 		var b: Array = best[k]
-		if b[0] > 0: T.hit[k] = 0
+		if b[0] > 0:      # the edge of the cone trembles over a camera that flies along: that is one bang, not a hundred. A friend's cone may sweep over you again when it has really been away
+			if not (me and not m.crew.on) and (b[0] > 1.5 or not T.hit.has(k)) and T.hit.get(k, 0) != 2: T.hit[k] = 0
 		elif T.hit.get(k, 0) == 0:
 			T.hit[k] = 1
 			if b[0] > -0.18 and not (me and m.cams.inside()): bang(T.P, b[1], b[2], me)
-	for k in T.hit.keys(): if not best.has(k): T.hit.erase(k)
+	for k in T.hit.keys(): if not best.has(k) and k != T.ep: T.hit.erase(k)
 	return {"now": now, "quiet": open}
 ## the pilot under g: grey, then a tunnel; a fighter pilot strains against it and pants, but does not pass out
 func _heavy(dt: float) -> void:
@@ -151,7 +155,7 @@ func step(dt: float) -> void:
 	old = ear; var T0 := _trail("me"); T0.seen = t; var p := Vector3(s.p[0], s.p[1], s.p[2]); var v := Vector3(s.v[0], s.v[1], s.v[2])
 	if s.crashed == "": _mark(T0, m.P, p, v, s.thr * m.sys.run, s.burner, dt); rumble = _tear(T0, m.P, p, v, s.wheels_down > 0, dt)
 	elif T0.tear != null: T0.tear.end()
-	_heavy(dt); var M0 := _listen(T0, true); hush += ((1.0 if M0.quiet and not m.cams.inside() else 0.0) - hush) * (1 - exp(-dt * 30)); var heard: Array = []; var right: Vector3 = m.cam.global_transform.basis.x
+	_heavy(dt); var M0 := _listen(T0, true); hush += ((1.0 if M0.quiet and not m.cams.inside() and (m.crew.on or ear.distance_to(Vector3(m.s.p[0], m.s.p[1], m.s.p[2])) > 150) else 0.0) - hush) * (1 - exp(-dt * 12)); var heard: Array = []; var right: Vector3 = m.cam.global_transform.basis.x
 	for id in m.net.peers:
 		var d = m.net.peers[id]
 		if not m.friends.others.has(id) or d.far or d.rd != 0 or d.down: continue

@@ -7,7 +7,7 @@ const MiniMap = preload("res://ui/minimap.gd")
 const BigMap = preload("res://ui/bigmap.gd")
 const GLASS := Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.46); const LINE := Color(1, 1, 1, 0.5); const WARM := Color("ff8a2a"); const BAD := Color("ff5448")
 const PAPER := Color("dbe8f0"); const INK2 := Color("14212c"); const RULE := Color("8ba3b3"); const GREY := Color("3c5363"); const DARK := Color("1a1206")
-var BAR := 40.0; var BTN := 40.0; var COL := 96.0; var STICK := 126.0; var BASE := 15.0      # smaller on a low screen (a phone on its side), as in the browser game
+var BAR := 40.0; var BTN := 40.0; var COL := 96.0; var STICK := 138.0; var BASE := 15.0      # smaller on a low screen (a phone on its side), as in the browser game
 
 signal tap(id: String)
 var F := {}                       # the game's letters: Barlow Semi Condensed in three weights
@@ -87,14 +87,14 @@ func build() -> void:
 	feet = HBoxContainer.new(); feet.add_theme_constant_override("separation", 8); feet.alignment = BoxContainer.ALIGNMENT_CENTER; feet.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(feet); pin(feet, 0.5, 1, 0.5, 1, -200, -(BAR + 12 + BTN), 200, -(BAR + 12))
 	var bo := button("bOut", "Get out", "", "", "feet"); bo.visible = false; feet.add_child(bo)
 	var bm := button("bMusic", "Music", "tMusic", "pick a song", "feet"); bm.visible = false; feet.add_child(bm)
-	for q in [["bNose", "Nose", "tNose", ""], ["bTalk", "Talk", "tTalk", "hold"], ["bText", "Text", "tText", "read out loud"], ["bSmoke", "Smoke", "tSmoke", "off"], ["bHelp", "Help", "tHelp", "on"], ["bGoIn", "Take me there", "", ""], ["bLetGo", "Let go", "", ""], ["bBoomV", "Boom view", "", ""], ["bBoom", "Boom down", "", ""], ["bLeave", "Leave", "", ""], ["bFill", "Fill the tanks", "", ""], ["bFlare", "Flares", "", ""], ["bShoot", "Shoot", "", ""], ["bLock", "Lock a target", "", ""], ["bSee", "See the target", "", ""], ["bLoad", "Load weapons", "", ""]]: var bf := button(q[0], q[1], q[2], q[3], "feet"); bf.visible = false; feet.add_child(bf)
+	for q in [["bNose", "Nose", "tNose", ""], ["bTalk", "Talk", "tTalk", "hold"], ["bText", "Text", "tText", "read out loud"], ["bSmoke", "Smoke", "tSmoke", "off"], ["bHelp", "Help", "tHelp", "on"], ["bGoIn", "Take me there", "", ""], ["bLetGo", "Let go", "", ""], ["bBoomV", "Boom view", "", ""], ["bBoom", "Boom down", "", ""], ["bLeave", "Leave", "", ""], ["bFill", "Fill the tanks", "", ""], ["bFlare", "Flares", "", ""], ["bShoot", "Shoot", "", ""], ["bBomb", "Drop a bomb", "", ""], ["bLock", "Lock a target", "", ""], ["bSee", "See the target", "", ""], ["bLoad", "Load weapons", "", ""]]: var bf := button(q[0], q[1], q[2], q[3], "feet"); bf.visible = false; feet.add_child(bf)
 	for q in [["bVeh", "Drive the tug"], ["bHook", "Hook on"], ["bDown", "Go down"], ["bBus", "Ride to the terminal"], ["bLift", "Take the lift up"], ["bWork", "Work as the tower"], ["bCtl", ""], ["bUp", "Get up"], ["bDoor", "Open the door"], ["bSitC", "Sit down"], ["bBlind", "Blind down"], ["bTable", "Table down"], ["bLamp", "Reading light"]]: var bq := button(q[0], q[1], "", "", "feet"); bq.visible = false; feet.add_child(bq)
 	var bs2 := button("bSeat", "Change seat", "", "", "feet"); bs2.visible = false; feet.add_child(bs2); var bl2 := button("bLit", "Lights", "tLit", "panel", "feet"); bl2.visible = false; feet.add_child(bl2); var bcd := button("bCdu", "MCDU", "", "", "feet"); bcd.visible = false; feet.add_child(bcd)
 	var ph := button("bPush", "Push back", "", "", "feet"); ph.visible = false; feet.add_child(ph)
 	# ---- the numbers along the bottom
 	bar = PanelContainer.new(); var bs := box(Color(12 / 255.0, 18 / 255.0, 26 / 255.0, 0.72), Color(1, 1, 1, 0.18), 0, 0, 8, 0); bs.border_width_top = 1; bar.add_theme_stylebox_override("panel", bs); bar.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(bar); pin(bar, 0, 1, 1, 1, 0, -BAR, 0, 0)
 	bar_row = HBoxContainer.new(); bar_row.alignment = BoxContainer.ALIGNMENT_CENTER; bar_row.mouse_filter = Control.MOUSE_FILTER_IGNORE; bar.add_child(bar_row)
-	for q in [["vSpd", "0 kt", "Airspeed", ""], ["vAlt", "0 ft", "Altitude", ""], ["vHdg", "000°", "Heading", ""], ["vVs", "0", "Climb ft/min", ""], ["vPwr", "0%", "Power", ""], ["vFuel", "100%", "Fuel", "w"], ["vG", "1.0", "G", "w"], ["vRwy", "", "To runway", "w"]]:
+	for q in [["vSpd", "0 kt", "Airspeed", ""], ["vTas", "0 kt", "True speed", ""], ["vAlt", "0 ft", "Altitude", ""], ["vHdg", "000°", "Heading", ""], ["vVs", "0", "Climb ft/min", ""], ["vPwr", "0%", "Power", ""], ["vFuel", "100%", "Fuel", "w"], ["vG", "1.0", "G", "w"], ["vRwy", "", "To runway", "w"]]:
 		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_theme_constant_override("separation", -5); v.mouse_filter = Control.MOUSE_FILTER_IGNORE; bar_row.add_child(v); v.set_meta("wide", q[3] == "w")
 		var n := lab(q[1], 16, 700); n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(n); t[q[0]] = n
 		var s := lab(q[2], 11.5, 500, Color.WHITE, 0.75); s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(s)
@@ -290,6 +290,38 @@ func _build_menu() -> void:
 func shut_menu() -> void:
 	menu.visible = false; menu_for = ""
 
+## Buttons you can slide on, as in Infinite Flight: put the thumb on it, the choices open beside it, slide up or down to one and let go.
+## A short tap still opens the list and leaves it open.
+signal slid(id: String, way: float)      # one that has no list: how far the finger has moved up since the last time
+var _sl := {}
+func slides(id: String, free := false) -> void:
+	var k: Tap = b[id]; k.slide = true
+	k.down.connect(func(at: Vector2) -> void:
+		var was: bool = menu.visible and menu_for == id; _sl = {"id": id, "y": at.y, "y0": at.y, "go": false, "pick": -1, "was": was, "free": free}
+		if not was and not free: tap.emit(id))
+	k.moved.connect(func(at: Vector2) -> void:
+		if _sl.get("id", "") != id: return
+		if not _sl.go and absf(at.y - _sl.y0) < 9 and absf(at.x - k.size.x / 2) < k.size.x: return
+		if free: _sl.go = true; slid.emit(id, _sl.y - at.y); _sl.y = at.y; return
+		if not (menu.visible and menu_for == id): return
+		var L: Array = menu.get_node("V").get_children(); var cur := 0
+		for i in L.size(): if L[i].get_meta("cur", false): cur = i
+		_sl.go = true; var p: Vector2 = k.get_global_transform() * at; var n := clampi(cur + roundi((at.y - _sl.y0) / 34.0), 0, L.size() - 1)
+		if menu.get_global_rect().grow(6).has_point(p):      # the finger is on the list itself: what lies under it
+			for i in L.size(): if p.y < (L[i] as Control).get_global_rect().end.y + 2: n = i; break
+		if n != _sl.pick:
+			_sl.pick = n
+			for i in L.size(): (L[i] as Tap).add_theme_stylebox_override("panel", box(Color(1, 138 / 255.0, 42 / 255.0, 0.55), WARM, 2, 7, 12, 6) if i == n else (L[i] as Tap).st.normal))
+	k.up.connect(func() -> void:
+		if _sl.get("id", "") != id: return
+		var q := _sl; _sl = {}
+		if q.go and q.pick >= 0 and menu.visible and menu_for == id:
+			var L: Array = menu.get_node("V").get_children()
+			if q.pick < L.size(): (L[q.pick].get_meta("go") as Callable).call()
+			shut_menu()
+		elif not q.go and free: tap.emit(id)
+		elif q.was and not q.go: shut_menu())
+
 ## items: [label, note, is it chosen, what to do, keep open]
 func open_menu(anchor_id: String, items: Array) -> void:
 	if menu_for == anchor_id and menu.visible:
@@ -302,7 +334,7 @@ func open_menu(anchor_id: String, items: Array) -> void:
 		var k := Tap.new(); k.looks(box(GLASS, LINE, 1, 7, 12, 6), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 12, 6)); if q[2]: k.looks(box(GLASS, WARM, 2, 7, 12, 6), box(Color(1, 1, 1, 0.28), LINE, 1, 7, 12, 6))
 		k.custom_minimum_size = Vector2(120, BTN); v.add_child(k); var c := VBoxContainer.new(); c.alignment = BoxContainer.ALIGNMENT_CENTER; c.add_theme_constant_override("separation", -3); c.mouse_filter = Control.MOUSE_FILTER_IGNORE; k.add_child(c); c.add_child(lab(q[0], 15, 600))
 		if q[1] != "": var s := lab(q[1], 12.5, 500, Color.WHITE, 0.85); s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; s.custom_minimum_size.x = minf(250, q[1].length() * 6.2); c.add_child(s)
-		var go: Callable = q[3]; var stay: bool = q.size() > 4 and q[4]
+		var go: Callable = q[3]; var stay: bool = q.size() > 4 and q[4]; k.set_meta("cur", bool(q[2])); k.set_meta("go", go)
 		k.tapped.connect(func() -> void:
 			go.call()
 			if not stay: shut_menu())

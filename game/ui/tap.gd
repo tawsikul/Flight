@@ -24,12 +24,29 @@ func set_off(v: bool) -> void: off = v; modulate.a = 0.5 if v else 1.0
 func _apply() -> void:
 	if st.is_empty(): return
 	add_theme_stylebox_override("panel", st.down if _touch >= 0 else (st.on if on else st.normal))
+var slide := false           # a button you can also slide on (spoilers, flaps, trim): it answers the press itself, see Hud.slides()
+var _rolls := false          # inside a list that scrolls a moving finger means scrolling, not tapping
+func _ready() -> void:
+	set_process_input(false); var q := get_parent()
+	while q != null and not _rolls: _rolls = q is ScrollContainer; q = q.get_parent()
+func _let_go(tell: bool) -> void:
+	if _touch < 0: return
+	_touch = -1; set_process_input(false); _apply()
+	if tell: up.emit()
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_VISIBILITY_CHANGED and _touch >= 0: _touch = -1; _apply()
+	# a row that is laid out anew hides and shows its buttons within one moment: the finger stays on it then
+	if what == NOTIFICATION_VISIBILITY_CHANGED and _touch >= 0: _gone.call_deferred()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED: _let_go(true)
+func _gone() -> void:
+	if not is_inside_tree() or not is_visible_in_tree(): _let_go(true)
 func _gui_input(e: InputEvent) -> void:
-	if e is InputEventScreenTouch:
-		if e.pressed and _touch < 0 and not off: _touch = e.index; _at = e.position; _apply(); down.emit(e.position)
-		elif not e.pressed and e.index == _touch:
-			_touch = -1; _apply(); up.emit()
-			if e.position.distance_to(_at) < 16: tapped.emit(); accept_event()
-	elif e is InputEventScreenDrag and e.index == _touch: moved.emit(e.position)
+	if e is InputEventScreenTouch and e.pressed and _touch < 0 and not off:
+		_touch = e.index; _at = get_global_transform_with_canvas() * e.position; set_process_input(true); _apply(); down.emit(e.position)
+## from here on the finger itself is followed, wherever it goes, so letting go is never missed
+func _input(e: InputEvent) -> void:
+	if e is InputEventScreenDrag and e.index == _touch: moved.emit(get_global_transform_with_canvas().affine_inverse() * e.position)
+	elif e is InputEventScreenTouch and e.index == _touch:
+		if e.pressed: return
+		var p: Vector2 = e.position; var far := p.distance_to(_at); var hit := far < 16 if _rolls else (far < 24 or Rect2(Vector2(-14, -14), size + Vector2(28, 28)).has_point(get_global_transform_with_canvas().affine_inverse() * p))
+		_let_go(true)
+		if hit and not slide and not e.canceled: tapped.emit()
