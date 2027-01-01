@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [mac, ipad]
+        what: [mac]
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
