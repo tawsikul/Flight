@@ -46,11 +46,13 @@ func level(px: float, pz: float) -> float:
 	if m.test_float > -1e8: return m.test_float
 	if cab: var q = m.inside.C.floor_at(px, pz, y); return q if q != null else -1e6
 	var g := World.height(px, pz)
-	for f in [m.rooms.floor_at(px, pz, y), m.yard.floor_at(px, pz, y), m.port.floor_at(px, pz, y)]: if f != null: g = maxf(g, f)
+	for f in [m.rooms.floor_at(px, pz, y), m.yard.floor_at(px, pz, y), m.port.floor_at(px, pz, y), m.nose.floor_at(px, pz, y)]: if f != null: g = maxf(g, f)
 	return g
 func blocked(px: float, pz: float) -> bool:
 	if cab: return m.inside.C.shut(px, pz, y)
 	if World.is_water(px, pz): return true
+	var inn = m.nose.shut(px, pz, y, 0.2)      # the hold of the An-225
+	if inn != null: return inn
 	if m.yard.shut(px, pz, y, 0.27) or m.port.shut(px, pz, y, 0.2): return true
 	var R = m.rooms
 	if R.ready_ and R.hall != null:

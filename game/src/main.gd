@@ -41,6 +41,8 @@ var cdu: Cdu
 var cdubox: CduBox
 const Talk := preload("res://src/talk.gd"); const Lines := preload("res://src/lines.gd")
 var talk := Talk.new(); var lines := Lines.new()
+const Nose := preload("res://src/nose.gd")
+var nose := Nose.new()
 const Meet := preload("res://src/meet.gd")
 var meet := Meet.new()
 const Ride := preload("res://src/ride.gd")
@@ -84,7 +86,7 @@ var test_at := PackedFloat64Array(); var test_cab := PackedFloat64Array(); var t
 const ORDER := ["c172", "b77w", "a388", "a359", "b789", "a225", "conc", "f16", "f22", "f35", "mig29", "su35", "sr71"]
 
 func _ready() -> void:
-	nav.m = self; crew.setup(self); inside.setup(self); ride.setup(self); bump.m = self
+	nav.m = self; crew.setup(self); inside.setup(self); ride.setup(self); bump.m = self; nose.m = self
 	guide.noticed = func(_n) -> void: _play("chime", 0.7, 1.0)
 	guide.settled = func(_id) -> void: oops = {}; say("Good. All sorted")
 	World.setup()
@@ -253,7 +255,7 @@ func start(where = false) -> void:
 		if e.name == want_rw: E = e      # the runway end you chose on the home screen
 	stand = {}; pushed = false; tug = null; yard_for = null; yard_t = 0.0; yard.drive = null; rolling = false; ap_h = null; crew.reset(); flock.reset(where is String and where == "join"); arms.reset()
 	if not (where is String and where == "meet"): meet.stop(true)
-	shock.clear(); calls.reset(); bump.rest(); head0 = null
+	nose.reset(); shock.clear(); calls.reset(); bump.rest(); head0 = null
 	if where is String and where == "stand" and net != null:
 		stand = Stands.pick(a, home_i, P, func(x: float, z: float) -> bool: return not _taken(x, z, P.span / 2 + 35))
 		if stand.is_empty(): where = false
@@ -350,7 +352,7 @@ func _process(dt: float) -> void:
 			if s.crashed != "" and not H.over.visible: _crashed()
 	if screen == "fly" and not going and dt > 0 and not ride.on and not test_hold: bump.step(dt)
 	if dt > 0: bump.leaks(dt)
-	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = world.look()[7]; friends.fx = fx; friends.ride = ride; friends.sun_dir = world.sun.global_transform.basis.z; friends.update(dt)
+	sim_t += dt * 1000.0; net.poll(); net.tick(sim_t, _net_state); friends.night = world.look()[7]; friends.fx = fx; friends.ride = ride; friends.nose = nose; friends.sun_dir = world.sun.global_transform.basis.z; friends.update(dt)
 	atc.update(dt)
 	for id in net.peers:      # what friends say on the radio
 		var d: Dictionary = net.peers[id]
@@ -361,7 +363,7 @@ func _process(dt: float) -> void:
 		if net_log <= 0:
 			for id in net.peers: print("friend ", id, " ", net.peers[id].plane, " '", net.peers[id].n, "' at ", friends.others[id].model.position.snapped(Vector3.ONE * 0.1), " delay ", snappedf(net.tracks[id].delay(Net.now()), 1))
 			print("net: up ", net.up, " friends ", net.friends.size(), " planes ", net.peers.size(), " me at ", Vector3(s.p[0], s.p[1], s.p[2]).snapped(Vector3.ONE * 0.1)); get_tree().quit()
-	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.is_night() else 0.0; weather.fov = cam.fov; weather.inside = view == "pilot" or crew.cab or (crew.on and rooms.inside(crew.x, crew.z)); weather.drop_n = 9000 if gfx == "high" else (5000 if gfx == "medium" else 2400); weather.update(dt, cam.global_position, s.p)
+	weather.sun_up = maxf(0.0, world.sun.global_transform.basis.z.y); weather.night = 1.0 if world.is_night() else 0.0; weather.fov = cam.fov; weather.glassy = view == "pilot" and not crew.on; weather.seat = Basis(Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).inverse()) * cam.global_basis; weather.inside = view == "pilot" or crew.cab or (crew.on and rooms.inside(crew.x, crew.z)); weather.drop_n = 9000 if gfx == "high" else (5000 if gfx == "medium" else 2400); weather.update(dt, cam.global_position, s.p)
 	world.set_weather(weather.W.get("cover", 0.0), weather.W.get("light", 1.0), weather.murk, weather.wet_now, weather.snow_now, weather.flash, weather.W.get("low", 2400.0)); clouds.puffs = weather.W.get("puffs", 1.0); Air.put("g_cloud_p", Vector4(Clouds.WR / 2, Clouds.WR / 2, 1.0 / Clouds.WR, 0.0 if weather.W.get("cover", 0.0) > 0.9 else (0.36 if weather.id == "cloudy" else 0.72)))
 	# a wing tip ripping through the water: spray there, the rush of it, and a word about it
 	if "wetshow" in OS.get_cmdline_user_args(): s.wet = 1; s.wet_v = 70.0; s.wet_at = PackedFloat64Array([s.p[0] - 9, s.p[1] - 1.0, s.p[2] - 6]); s.v[2] = -0.001      # for a test picture
@@ -400,6 +402,7 @@ func _process(dt: float) -> void:
 		if shot_n == shot_at - 40 and "out" in OS.get_cmdline_user_args(): _tap("bOut")      # for a test picture of the pilot standing beside the plane
 		if shot_n == shot_at - (110 if "late" in OS.get_cmdline_user_args() else 12) and "boom" in OS.get_cmdline_user_args(): s.crashed = "A test crash"      # for a test picture of fire and smoke
 		if shot_n == out_at: s.v = PackedFloat64Array([0, 0, 0]); print("out: ", crew.out(), " ", crew.why())      # for a test picture: on foot
+		if "noseopen" in OS.get_cmdline_user_args(): nose.bow_up = true; nose.bow = 1.0      # for a picture: the An-225 with its nose open
 		if "towerwork" in OS.get_cmdline_user_args() and shot_n == 30: port.set_work(true)      # for a picture: working in the tower
 		if test_cdu != "" and shot_n == 45 and screen == "fly": var q9 := test_cdu.split(","); nav.go({"i": 1}); cdu.go(q9[0]); cdu.pad = "KLAX"; test_cdu = ""; cdubox.toggle(q9.size() > 1); print("cdu ", cdubox.position, cdubox.size, H.size, airliner())
 		if test_at.size() == 5 and shot_n >= 30 and shot_n < shot_at:      # for a test picture: on foot, measured from the tower: right, in, up, then degrees left and up
@@ -444,7 +447,7 @@ func _place(dt: float) -> void:
 	var cold: bool = sys.want_run(P) < 0.4 and sys.run < 0.05      # parked with the engines off: only the steady lamps
 	model.lights(sim_t / 1000.0, world.look()[7], {"nav": float(sys.L.nav), "beacon": 0.0 if cold else float(sys.L.beacon), "strobe": 0.0 if cold else float(sys.L.strobe)})
 	model.pose({"rev": s.rev, "thr": s.thr, "gear": s.gear, "burner": s.burner, "ail": s.ail, "el": s.el, "rud": s.rud, "flap": s.flap, "spoil": s.spoil, "alpha": 0.0 if s.wheels_down else s.alpha, "steer": s.nose if s.wheels_down else 0.0,
-		"speed": Vector2(s.v[0], s.v[2]).length(), "touch": s.on, "down": s.wheels_down > 0, "comp": s.comp, "sq": s.sq, "run": sys.run}, dt)
+		"speed": Vector2(s.v[0], s.v[2]).length(), "touch": s.on, "down": s.wheels_down > 0, "comp": s.comp, "sq": s.sq, "run": sys.run}.merged(nose.step(dt)), dt)
 
 var swing := {"winL": 0.0, "winR": 0.0, "doorL": 0.0, "doorR": 0.0}; var agree_t := 0.0
 # a finger in the cockpit: on a lever (grab) or a switch (knob)
@@ -859,6 +862,7 @@ func _tap(id: String) -> void:
 		"bWork": port.work_menu(); hud_t = 0.0
 		"bCtl": ride.controls(); hud_t = 0.0
 		"bText": H.type_box(ride)
+		"bNose": nose.tap()
 		"bUp", "bDoor", "bSitC", "bBlind", "bTable", "bLamp": inside.act(id); hud_t = 0.0
 		"bVeh":
 			if yard.drive != null: var to: Vector3 = yard.leave(); crew.put(to)
@@ -1548,7 +1552,7 @@ func _hud(dt: float) -> void:
 	if cdubox.visible and (screen != "fly" or not airliner()): cdubox.toggle(false)
 	H.b.bCtl.visible = screen == "fly" and not afoot and (ride.on or not L3.is_empty())
 	if H.b.bCtl.visible: H.txt("bCtl", ("Hand the controls back" if ride.have else "Ask for the controls") if ride.on else ("Take the controls" if ride.gave else "Give " + ride.called(L3[0]) + " the controls"))
-	H.b.bText.visible = net.peers.size() > 0 and screen == "fly"; H.b.bTalk.visible = H.b.bText.visible; lines.tick()
+	H.b.bText.visible = net.peers.size() > 0 and screen == "fly"; H.b.bTalk.visible = H.b.bText.visible; lines.tick(); nose.hud()
 	inside.buttons(func(id: String, on: bool, text: String) -> void:
 		H.b[id].visible = on and screen == "fly"
 		if on and text != "": H.txt(id, text))

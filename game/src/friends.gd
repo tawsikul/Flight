@@ -11,7 +11,7 @@ var net: Net
 var planes: Dictionary
 var others := {}            # id -> {model, c, type, P, name}
 var night := 0.0
-var ride = null; var fx = null; var sun_dir := Vector3.UP      # the effects (fx.gd), for the flames of their engines
+var ride = null; var nose = null; var fx = null; var sun_dir := Vector3.UP      # the effects (fx.gd), for the flames of their engines
 
 func update(dt: float) -> void:
 	var now := Net.now()
@@ -34,7 +34,7 @@ func update(dt: float) -> void:
 		var c: Array = o.c; var f: Array = d.f; var sp := Vector2(f[3], f[5]).length(); var agl: float = f[1] - World.height(f[0], f[2])
 		var bn: float = c[5] if (o.P.get("kind", "") == "fighter" or o.P.get("reheat", false)) else 0.0
 		g.pose({"rev": 1.0 if d.rv else 0.0, "thr": 0.0 if d.down else d.thr, "gear": d.gear, "burner": bn, "ail": c[0], "el": c[1], "rud": c[2], "flap": c[3], "spoil": c[4], "speed": sp,
-			"steer": c[2] * Phys.nose_angle(o.P, sp) if agl < o.P.gearH + 0.6 else 0.0, "down": agl < 7, "comp": [0.0, 0.0, 0.0], "sq": [0.0, 0.0, 0.0], "run": 1.0}, dt)
+			"steer": c[2] * Phys.nose_angle(o.P, sp) if agl < o.P.gearH + 0.6 else 0.0, "down": agl < 7, "comp": [0.0, 0.0, 0.0], "sq": [0.0, 0.0, 0.0], "run": 1.0}.merged(nose.pal(id, sp, d.gear, d.gdu or d.gd == null, dt) if nose != null and o.P.get("reheat", 0) and o.P.kind == "airliner" else {}), dt)
 		g.lights(now / 1000.0, night, {"nav": 1.0, "beacon": 1.0, "strobe": 1.0}, not d.down)
 		if o.rig != null: o.rig.pose({"thr": 0.0 if d.down else d.thr, "burner": bn}, dt, night, fx.lit, sun_dir)      # their afterburner flames
 	for id in others.keys():
