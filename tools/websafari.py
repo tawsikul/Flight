@@ -13,17 +13,19 @@ w('texStorage2D',(o,a)=>{st.tex++;const C=a[2],bpp=(C===0x8058||C===0x8C43||C===
 w('texImage2D',(o,a)=>{st.tex++;if(a.length>=9)st.texMB+=a[3]*a[4]*4/1e6;return o(...a)});w('compressedTexImage2D',(o,a)=>{st.tex++;st.texMB+=a[3]*a[4]/1e6;return o(...a)});
 w('bufferData',(o,a)=>{st.bufMB+=(typeof a[1]==='number'?a[1]:(a[4]||a[1]&&a[1].byteLength||0))/1e6;return o(...a)});
 w('checkFramebufferStatus',(o,a)=>{const r=o(...a);if(r!==36053){st.fb++;if(st.fb<6)L.push('FB '+r.toString(16))}return r})}return g};
-const raf=window.requestAnimationFrame.bind(window);window.requestAnimationFrame=f=>raf(t=>{f(t);if(G&&window.engineName&&performance.now()-last>9000){last=performance.now();try{const e=G.getError();if(e){err++;if(err<5)L.push('GLERR '+e)}const W=G.drawingBufferWidth,H=G.drawingBufferHeight,rb=G.getParameter(G.READ_FRAMEBUFFER_BINDING),pb=G.getParameter(G.PIXEL_PACK_BUFFER_BINDING);G.bindFramebuffer(G.READ_FRAMEBUFFER,null);G.bindBuffer(G.PIXEL_PACK_BUFFER,null);const d=new Uint8Array(W*H*4);G.readPixels(0,0,W,H,G.RGBA,G.UNSIGNED_BYTE,d);G.bindFramebuffer(G.READ_FRAMEBUFFER,rb);G.bindBuffer(G.PIXEL_PACK_BUFFER,pb);
-const w=W>>1,h=H>>1,k=document.createElement('canvas');k.width=w;k.height=h;const c=k.getContext('2d'),I=c.createImageData(w,h);let s=0,al=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=((H-1-y*2)*W+x*2)*4,j=(y*w+x)*4;I.data[j]=d[i];I.data[j+1]=d[i+1];I.data[j+2]=d[i+2];I.data[j+3]=255;s+=d[i+1];al+=d[i+3]}c.putImageData(I,0,0);shot=[k.toDataURL('image/jpeg',.75),[W,H,'green',s/(w*h)|0,'alpha',al/(w*h)|0]]}catch(e){L.push('SHOT '+e)}}});
+const raf=window.requestAnimationFrame.bind(window);window.requestAnimationFrame=f=>raf(t=>{f(t);if(G&&window.engineName&&performance.now()-last>20000){last=performance.now();try{const e=G.getError();if(e){err++;if(err<5)L.push('GLERR '+e)}const W=G.drawingBufferWidth,H=G.drawingBufferHeight,rb=G.getParameter(G.READ_FRAMEBUFFER_BINDING),pb=G.getParameter(G.PIXEL_PACK_BUFFER_BINDING);G.bindFramebuffer(G.READ_FRAMEBUFFER,null);G.bindBuffer(G.PIXEL_PACK_BUFFER,null);const d=new Uint8Array(W*H*4);G.readPixels(0,0,W,H,G.RGBA,G.UNSIGNED_BYTE,d);G.bindFramebuffer(G.READ_FRAMEBUFFER,rb);G.bindBuffer(G.PIXEL_PACK_BUFFER,pb);
+const w=W>>1,h=H>>1,k=document.createElement('canvas');k.width=w;k.height=h;const c=k.getContext('2d'),I=c.createImageData(w,h);let s=0,al=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=((H-1-y*2)*W+x*2)*4,j=(y*w+x)*4;I.data[j]=d[i];I.data[j+1]=d[i+1];I.data[j+2]=d[i+2];I.data[j+3]=255;s+=d[i+1];al+=d[i+3]}c.putImageData(I,0,0);let b='';const q=I.data;for(let i=0;i<q.length;i+=4)b+=String.fromCharCode(q[i],q[i+1],q[i+2]);shot=[btoa(b),[w,h,W,H,'green',s/(w*h)|0,'alpha',al/(w*h)|0]]}catch(e){L.push('SHOT '+e)}}});
 const who=new URLSearchParams(location.search).get('who');setInterval(()=>{const b=JSON.stringify({who,t:performance.now()/1000|0,frames:n,longest:mx|0,engine:window.engineName||null,apart:window.crossOriginIsolated,plat:window.parts&&parts.plat,word:(document.getElementById('word')||{}).textContent,log:L.splice(0,40),st:JSON.stringify(st),shot});shot=null;n=0;mx=0;fetch('/log',{method:'POST',body:b}).catch(()=>{})},5000)})()</script>'''
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(s, *a, **k): super().__init__(*a, directory='web', **k)
     def log_message(s, *a): pass
     def do_POST(s):
         j = json.loads(s.rfile.read(int(s.headers['content-length']))); last[j['who']] = time.time(); g = [x for x in j.pop('log') if 'AudioContext' not in x]; h = j.pop('shot', None);
-        if h: open(f"out/{j['who']}-canvas-{j['t']:03d}.jpg", 'wb').write(base64.b64decode(h[0].split(',')[1])); j['canvas'] = h[1]
+        if h: open(f"out/{j['who']}-canvas-{j['t']:03d}.ppm", 'wb').write(b'P6 %d %d 255\n' % (h[1][0], h[1][1]) + base64.b64decode(h[0])); j['canvas'] = h[1]
         log(json.dumps(j)); [log('   ', x) for x in g[:12]]; s.send_response(204); s.end_headers()
     def do_GET(s):
+        if s.path == '/control':
+            b = b'''<!DOCTYPE html><body style="margin:0;background:#33472f;color:#fff;font:20px sans-serif"><canvas id=a width=300 height=300></canvas> <canvas id=b width=300 height=300></canvas> <canvas id=c width=300 height=300></canvas><p>2d red, webgl green, webgl kept blue</p><script>const A=a.getContext('2d');A.fillStyle='red';A.fillRect(0,0,300,300);for(const [n,o,k] of [['b',{},[0,1,0,1]],['c',{preserveDrawingBuffer:true,alpha:false},[0,0,1,1]]]){const g=document.getElementById(n).getContext('webgl2',o);(function f(){g.clearColor(...k);g.clear(16384);requestAnimationFrame(f)})()}</script>'''; s.send_response(200); s.send_header('content-type', 'text/html'); s.send_header('content-length', str(len(b))); s.end_headers(); s.wfile.write(b); return
         if s.path.split('?')[0] in ('/', '/index.html'):
             b = open('web/index.html').read().replace('<head>', '<head>' + SPY, 1).encode(); s.send_response(200); s.send_header('content-type', 'text/html'); s.send_header('content-length', str(len(b))); s.end_headers(); s.wfile.write(b); return
         super().do_GET()
@@ -40,9 +42,10 @@ B = 'http://localhost:8123/index.html?'
 WHAT = sys.argv[1:]
 if 'mac' in WHAT:
     mac = lambda u: sh(f"open -a Safari '{u}'"); S = 'screencapture -x -t jpg NAME'
-    for n, q in [('home', 'x=1'), ('low', 'noupdate&dots=1&shot=900000&plane=c172&gfx=low&wx=clear'), ('one', 'noupdate&dots=1&shot=900000&plane=c172&gfx=low&wx=clear&alone')]:
-        run(n, B + 'who=' + n + '&' + q, mac, S, 4); sh('pkill Safari'); time.sleep(4)
-        log(sh("log show --last 3m --style compact --predicate '(process CONTAINS \"WebKit\" OR process == \"Safari\" OR process == \"kernel\") AND (eventMessage CONTAINS[c] \"context lost\" OR eventMessage CONTAINS[c] \"WebGL\" OR eventMessage CONTAINS[c] \"command buffer\" OR eventMessage CONTAINS[c] \"GPU process\" OR eventMessage CONTAINS[c] \"jetsam\" OR eventMessage CONTAINS[c] \"Metal\")' 2>/dev/null | cut -c1-330 | tail -25"))
+    log(sh('system_profiler SPDisplaysDataType | head -20'))
+    run('control', 'http://localhost:8123/control', mac, S, 1); sh('pkill Safari'); time.sleep(4)
+    for n, q in [('home', 'x=1'), ('dhaka', 'noupdate&dots=1&shot=900000&plane=b77w&gfx=medium&wx=clear&webm&earth=VGHS,stand'), ('night', 'noupdate&dots=1&shot=900000&plane=c172&gfx=medium&wx=clear&time=night')]:
+        run(n, B + 'who=' + n + '&' + q, mac, S, 3); sh('pkill Safari'); time.sleep(4)
 if 'ipad' in WHAT:
     L = json.loads(sh('xcrun simctl list devices available -j')); D = [d for k, v in L['devices'].items() if 'iOS' in k for d in v if 'iPad' in d['name']]; log([d['name'] for d in D][:8]); d = D[-1]['udid']; log(D[-1]['name'], sh(f'xcrun simctl boot {d}; xcrun simctl bootstatus {d} -b | tail -1', 400))
     sim = lambda u: log(sh(f"xcrun simctl openurl {d} '{u}'")); S = f'xcrun simctl io {d} screenshot --type=jpeg NAME'
