@@ -1,11 +1,21 @@
 # Opens the web version in real Safari on a Mac and in Safari on an iPad simulator, and writes down what the page says. Only for the test branch godot-safari
 import http.server, base64, threading, json, subprocess, time, os, sys
 os.makedirs('out', exist_ok=True); LOG = open('out/log.txt', 'w'); T0 = time.time(); last = {}
-def log(*a): s = f'{time.time()-T0:7.1f} ' + ' '.join(str(x) for x in a); print(s[:400], flush=True); LOG.write(s + '\n'); LOG.flush()
+def log(*a): s = f'{time.time()-T0:7.1f} ' + ' '.join(str(x) for x in a); print(s[:600], flush=True); LOG.write(s + '\n'); LOG.flush()
 SPY = '''<script>(()=>{const L=[];for(const k of ['log','warn','error']){const o=console[k];console[k]=(...a)=>{L.push(k+' '+a.map(String).join(' ').slice(0,300));o.apply(console,a)}}
 addEventListener('error',e=>L.push('ERR '+e.message));addEventListener('unhandledrejection',e=>L.push('REJ '+e.reason));let n=0,mx=0,l=performance.now();(function f(){const t=performance.now();n++;mx=Math.max(mx,t-l);l=t;requestAnimationFrame(f)})();
-let shot=null,last=0;const raf=window.requestAnimationFrame.bind(window);window.requestAnimationFrame=f=>raf(t=>{f(t);const c=document.getElementById('canvas');if(c&&c.width>9&&window.engineName&&performance.now()-last>12000){last=performance.now();try{const k=document.createElement('canvas');k.width=480;k.height=Math.round(480*c.height/c.width);const g=k.getContext('2d',{willReadFrequently:true});g.drawImage(c,0,0,k.width,k.height);const d=g.getImageData(0,0,k.width,k.height).data;let s=0;for(let i=0;i<d.length;i+=40)s+=d[i+1];if(s>0||!shot)shot=[k.toDataURL('image/jpeg',.7),[c.width,c.height,c.clientWidth,c.clientHeight,getComputedStyle(c).display,s/(d.length/40)|0]]}catch(e){L.push('SHOT '+e)}}});
-const who=new URLSearchParams(location.search).get('who');setInterval(()=>{const b=JSON.stringify({who,t:performance.now()/1000|0,frames:n,longest:mx|0,engine:window.engineName||null,apart:window.crossOriginIsolated,plat:window.parts&&parts.plat,word:(document.getElementById('word')||{}).textContent,log:L.splice(0,40),shot});shot=null;n=0;mx=0;fetch('/log',{method:'POST',body:b}).catch(()=>{})},5000)})()</script>'''
+let shot=null,last=0,G=null,err=0;const st={prog:0,progms:0,tex:0,texMB:0,bufMB:0,fb:0};
+const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(k,o){const g=gc.call(this,k,o);if(g&&/webgl/.test(k)&&this.id==='canvas'&&!G){G=g;L.push('GL '+JSON.stringify(g.getContextAttributes())+' '+g.getParameter(7937)+' maxtex '+g.getParameter(3379));
+this.addEventListener('webglcontextlost',e=>{L.push('LOST at '+(performance.now()/1000|0)+' '+(e.statusMessage||'')+' '+JSON.stringify(st));e.stopImmediatePropagation()},true);
+const P=Object.getPrototypeOf(g),w=(n,f)=>{const o=g[n].bind(g);g[n]=(...a)=>f(o,a)},tm=(n)=>w(n,(o,a)=>{const t=performance.now(),r=o(...a);st.progms+=performance.now()-t;if(n==='linkProgram')st.prog++;return r});
+tm('linkProgram');tm('getProgramParameter');tm('compileShader');tm('getShaderParameter');
+w('texStorage2D',(o,a)=>{st.tex++;const C=a[2],bpp=(C===0x8058||C===0x8C43||C===0x8C3A||C===0x8059)?32:C===0x881A?64:C===0x8814?128:(C>=0x9270||C===0x83F3||C===0x8E8C||C>0x93AF)?8:(C===0x83F1||C===0x83F0)?4:16;st.texMB+=a[3]*a[4]*bpp/8e6*1.33;return o(...a)});
+w('texImage2D',(o,a)=>{st.tex++;if(a.length>=9)st.texMB+=a[3]*a[4]*4/1e6;return o(...a)});w('compressedTexImage2D',(o,a)=>{st.tex++;st.texMB+=a[3]*a[4]/1e6;return o(...a)});
+w('bufferData',(o,a)=>{st.bufMB+=(typeof a[1]==='number'?a[1]:(a[4]||a[1]&&a[1].byteLength||0))/1e6;return o(...a)});
+w('checkFramebufferStatus',(o,a)=>{const r=o(...a);if(r!==36053){st.fb++;if(st.fb<6)L.push('FB '+r.toString(16))}return r})}return g};
+const raf=window.requestAnimationFrame.bind(window);window.requestAnimationFrame=f=>raf(t=>{f(t);if(G&&window.engineName&&performance.now()-last>9000){last=performance.now();try{const e=G.getError();if(e){err++;if(err<5)L.push('GLERR '+e)}const W=G.drawingBufferWidth,H=G.drawingBufferHeight,rb=G.getParameter(G.READ_FRAMEBUFFER_BINDING),pb=G.getParameter(G.PIXEL_PACK_BUFFER_BINDING);G.bindFramebuffer(G.READ_FRAMEBUFFER,null);G.bindBuffer(G.PIXEL_PACK_BUFFER,null);const d=new Uint8Array(W*H*4);G.readPixels(0,0,W,H,G.RGBA,G.UNSIGNED_BYTE,d);G.bindFramebuffer(G.READ_FRAMEBUFFER,rb);G.bindBuffer(G.PIXEL_PACK_BUFFER,pb);
+const w=W>>1,h=H>>1,k=document.createElement('canvas');k.width=w;k.height=h;const c=k.getContext('2d'),I=c.createImageData(w,h);let s=0,al=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=((H-1-y*2)*W+x*2)*4,j=(y*w+x)*4;I.data[j]=d[i];I.data[j+1]=d[i+1];I.data[j+2]=d[i+2];I.data[j+3]=255;s+=d[i+1];al+=d[i+3]}c.putImageData(I,0,0);shot=[k.toDataURL('image/jpeg',.75),[W,H,'green',s/(w*h)|0,'alpha',al/(w*h)|0]]}catch(e){L.push('SHOT '+e)}}});
+const who=new URLSearchParams(location.search).get('who');setInterval(()=>{const b=JSON.stringify({who,t:performance.now()/1000|0,frames:n,longest:mx|0,engine:window.engineName||null,apart:window.crossOriginIsolated,plat:window.parts&&parts.plat,word:(document.getElementById('word')||{}).textContent,log:L.splice(0,40),st:JSON.stringify(st),shot});shot=null;n=0;mx=0;fetch('/log',{method:'POST',body:b}).catch(()=>{})},5000)})()</script>'''
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(s, *a, **k): super().__init__(*a, directory='web', **k)
     def log_message(s, *a): pass
@@ -30,8 +40,9 @@ B = 'http://localhost:8123/index.html?'
 WHAT = sys.argv[1:]
 if 'mac' in WHAT:
     mac = lambda u: sh(f"open -a Safari '{u}'"); S = 'screencapture -x -t jpg NAME'
-    run('mac-island', B + 'who=mac-island&noupdate&dots=1&shot=900000&plane=b77w&gfx=low&wx=clear', mac, S)
-    run('mac-dhaka', B + 'who=mac-dhaka&noupdate&dots=1&shot=900000&plane=c172&gfx=low&wx=clear&webm&earth=VGHS,stand', mac, S); sh('pkill Safari')
+    for n, q in [('home', 'x=1'), ('low', 'noupdate&dots=1&shot=900000&plane=c172&gfx=low&wx=clear'), ('one', 'noupdate&dots=1&shot=900000&plane=c172&gfx=low&wx=clear&alone')]:
+        run(n, B + 'who=' + n + '&' + q, mac, S, 4); sh('pkill Safari'); time.sleep(4)
+        log(sh("log show --last 3m --style compact --predicate '(process CONTAINS \"WebKit\" OR process == \"Safari\" OR process == \"kernel\") AND (eventMessage CONTAINS[c] \"context lost\" OR eventMessage CONTAINS[c] \"WebGL\" OR eventMessage CONTAINS[c] \"command buffer\" OR eventMessage CONTAINS[c] \"GPU process\" OR eventMessage CONTAINS[c] \"jetsam\" OR eventMessage CONTAINS[c] \"Metal\")' 2>/dev/null | cut -c1-330 | tail -25"))
 if 'ipad' in WHAT:
     L = json.loads(sh('xcrun simctl list devices available -j')); D = [d for k, v in L['devices'].items() if 'iOS' in k for d in v if 'iPad' in d['name']]; log([d['name'] for d in D][:8]); d = D[-1]['udid']; log(D[-1]['name'], sh(f'xcrun simctl boot {d}; xcrun simctl bootstatus {d} -b | tail -1', 400))
     sim = lambda u: log(sh(f"xcrun simctl openurl {d} '{u}'")); S = f'xcrun simctl io {d} screenshot --type=jpeg NAME'
