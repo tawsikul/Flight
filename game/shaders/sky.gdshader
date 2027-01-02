@@ -22,7 +22,7 @@ void sky() {
 		if (v > 0.002 && v < 0.998) { vec2 q = vec2(atan(n.z, n.x) * 0.15915494 + 0.75 - g_sky_turn, v); vec4 b = mix(textureLod(t_b0, q, 0.0), textureLod(t_b1, q, 0.0), bank_k); float al = b.a * bank.x * smoothstep(bank.y - 0.05, bank.y + 0.05, b.b);
 			if (al > 0.004) { float h = el * 0.0174 * b.b * 100000.0 / 9000.0; vec3 hz = sky_at(normalize(vec3(n.x, 0.03, n.z)));
 				vec3 k = g_sun_c * b.r * b.r * (0.34 + 1.2 * pow(max(m, 0.0), 6.0) + 3.0 * pow(max(m, 0.0), 60.0)) + (sky_at(vec3(0.0, 1.0, 0.0)) * 0.95 + hz * 0.22) * b.g * b.g * 0.8;
-				float f = exp(-b.b * (0.38 + 1.25 * exp(-max(h, 0.0) * 5.0))); c = mix(c, mix(hz * 0.97, k, f), al); } } }
+				float f = exp(-b.b * (0.38 + 1.25 * exp(-max(h, 0.0) * 5.0))); c = mix(c, mix(c, k, f), al); } } }
 	float ft = n.y < -0.0005 ? 0.0 : fog_t(n * min(9e5, g_fog.y * 8.0 / max(n.y, 0.001)), POSITION.y); if (g_fog.x <= 0.0) ft = 1.0;
 	COLOR = mix(g_fog_c, c, ft);
 	COLOR = web3(COLOR);

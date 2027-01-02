@@ -51,13 +51,15 @@ func _clear(el: float, moon: bool) -> PackedFloat32Array:
 	for q in ra.size(): r[q] = ra[q] + (rb[q] - ra[q]) * k
 	return r
 ## the low sky towards an evening sun is gold and rose, not lemon and green
-static func _gold(r: PackedFloat32Array, k: float) -> PackedFloat32Array:
-	if k < 0.01: return r
+static func _gold(r: PackedFloat32Array, k: float, late := 0.0) -> PackedFloat32Array:
+	if k < 0.01 and late < 0.01: return r
 	r = r.duplicate()
 	for j in HH:
 		var low := k * (1.0 - smoothstep(0.25, 0.85, float(j) / HH))
 		for i in W:
 			var c := cos((float(i) / W - 0.25) * TAU) * 0.5 + 0.5; var q := (j * W + i) * 3; var w := low * (0.35 + 0.65 * c); r[q] *= 1.0 + 0.06 * w; r[q + 1] *= 1.0 - 0.21 * w; r[q + 2] *= 1.0 - (0.20 * c - 0.14) * w
+			if late > 0.0:      # after sunset the side away from the sun is mauve, never sea green
+				var g: float = r[q + 1]; var most := lerpf(g, minf(g, lerpf((r[q] + r[q + 2]) * 0.5, r[q + 2], 0.25) * 0.93), late * (1.0 - c * c)); r[q] = lerpf(r[q], maxf(r[q], most * 1.12), late * (1.0 - c) * (1.0 - smoothstep(0.1, 0.6, float(j) / HH))); r[q + 1] = most
 	return r
 ## skyTexture(): dims and greys the clear sky; sets sky_avg and sky_top; returns the picture's numbers when asked
 func _compose(raw: PackedFloat32Array, grey: float, down: Vector3, dim: float, make: bool) -> PackedFloat32Array:
@@ -105,7 +107,7 @@ func apply(T: Dictionary, cover: float, light: float, fog: bool, flash := 0.0) -
 	var low := clampf((T.el + 1.5) / 4.0, 0, 1); var open := pow(1.0 - cover, 1.6) * (0.5 if fog else 1.0); var k := "%.3f %.3f %.3f %s" % [T.el, cover, light, moon]
 	var ex: float = T.exp * (pow(light, -0.5) if cover > 0 else 1.0)
 	if k != key:
-		key = k; var raw := _gold(_clear(T.el, moon), gold); var pic := _compose(raw, 0.0, Vector3.ZERO, M, cover <= 0.0); clear_avg = sky_avg; clear_top = sky_top
+		key = k; var raw := _gold(_clear(T.el, moon), gold, clampf((2.0 - T.el) / 3.0, 0, 1) * clampf((T.el + 7.0) / 3.0, 0, 1) if not moon else 0.0); var pic := _compose(raw, 0.0, Vector3.ZERO, M, cover <= 0.0); clear_avg = sky_avg; clear_top = sky_top
 		var dn := (s * 5.2 * low * maxf(0.0, d.y) + sky_avg * PI) * light * Vector3(0.97, 1.0, 1.05) / PI
 		if cover > 0.0: pic = _compose(raw, cover, dn, M, true)
 		var im := Image.create_from_data(W, HH * 2, false, Image.FORMAT_RGBAF, pic.to_byte_array()); im.convert(Image.FORMAT_RGBAH)

@@ -47,6 +47,9 @@ void fragment() {
 		rn *= 0.16 * (1.0 - dist / 45.0); }
 	vec2 bn = sn1 * (1.0 - t_pud) * (1.0 - g_sn * 0.6) * (1.0 - t_paint * 0.4); NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(bn.x + (f.r - 0.5) * 0.12 * k * (1.0 - t_pud) + rn.x, 1.0, bn.y + (f.g - 0.5) * 0.12 * k * (1.0 - t_pud) + rn.y)), 0.0)).xyz);
 	EMISSION = sky_light(ALBEDO, 0.0, ROUGHNESS, normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz), -rel / max(dist, 0.001));
+	if (g_sun_dir.y > -0.02 && g_sun_dir.y < 0.36) {      // a low sun lies on the tar like on water: a long golden streak towards you
+		vec3 vd = -rel / max(dist, 0.001), hv = normalize(vd + g_sun_dir); float a2 = mix(0.030, 0.004, max(u_wet, t_pud)), q = hv.y * hv.y * (a2 - 1.0) + 1.0, fr = 0.03 + 0.97 * pow(1.0 - clamp(dot(vd, hv), 0.0, 1.0), 4.0);
+		EMISSION += min(g_sun_e * cloud_shade(wp) * (a2 / (3.1416 * q * q)) * fr * 0.50 * smoothstep(0.36, 0.14, g_sun_dir.y) * (0.75 + 0.5 * low_s) * (1.0 - g_sn), vec3(6.0)); }
 	AIR_ONLY
 	WEB_LIT
 }

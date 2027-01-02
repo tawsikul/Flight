@@ -18,9 +18,9 @@ uniform float drop = 0.0; uniform vec4 blow = vec4(1.0, 0.0, 0.0, 0.0);
     f.x-=(h.x-0.5)*0.6;float w=fat*(0.55+0.75*h.z)*(1.0-0.45*blow.z),l=w*(1.8+16.0*blow.z);vec2 e=vec2(f.x*6.2832/n*wide,f.y/k)/vec2(w,l);e.x/=clamp(0.72+0.38*e.y,0.3,1.0);return step(h.y,den)*lens(e);}
   // d: where you look, in the plane's axes. bend: how the view is moved (to the right, up). e: where in the drop you look, -1 to 1
   void water(vec3 d,float t,out vec2 bend,out vec2 e){bend=e=vec2(0.0);vec2 u=vec2(atan(d.x,-d.z)*max(0.3,sqrt(1.0-d.y*d.y)),asin(clamp(d.y,-1.0,1.0)))+3.0;
-    if(blow.x>0.01){vec2 a=sit(u,24.0,t*0.035,drop*0.34,0.10,0.25),b=sit(u+0.37,46.0,t*0.05,drop*0.42,0.10,0.24),c=sit(u+0.71,88.0,t*0.09,drop*0.40,0.12,0.26),r=fallers(u,t);bend+=(a*0.014+b*0.009+c*0.005+r*0.011)*blow.x;e+=(a+b*0.9+c*0.7+r)*blow.x;}
+    if(blow.x>0.01){vec2 a=sit(u+0.13,11.0,t*0.03,drop*0.42,0.10,0.24)*1.7+sit(u,24.0,t*0.035,drop*0.34,0.10,0.25),b=sit(u+0.37,46.0,t*0.05,drop*0.42,0.10,0.24),c=sit(u+0.71,88.0,t*0.09,drop*0.40,0.12,0.26),r=fallers(u,t);bend+=(a*0.014+b*0.009+c*0.005+r*0.011)*blow.x;e+=(a+b*0.9+c*0.7+r)*blow.x;}
     if(blow.y>0.01){const vec3 A=vec3(0.0,-0.5505,-0.8349),U=vec3(0.0,0.8349,-0.5505);float ca=dot(d,A),th=acos(clamp(ca,-1.0,1.0)),sn=max(0.05,sqrt(1.0-ca*ca)),ph=atan(d.x,dot(d,U)),less=1.0-0.93*blow.z;
-      vec2 v=blown(vec2(ph,th),sn,84.0,4.2,drop*0.42*less,0.0036)+blown(vec2(ph+1.3,th),sn,150.0,7.0,drop*0.50*less,0.0024)*0.8,o=vec2(d.x,dot(d,U))/sn;v=vec2(v.x*o.y+v.y*o.x,v.y*o.y-v.x*o.x);
+      vec2 v=blown(vec2(ph+2.1,th),sn,34.0,1.9,drop*0.50*less,0.0125)*1.6+blown(vec2(ph,th),sn,84.0,4.2,drop*0.42*less,0.0052)+blown(vec2(ph+1.3,th),sn,150.0,7.0,drop*0.50*less,0.0024)*0.8,o=vec2(d.x,dot(d,U))/sn;v=vec2(v.x*o.y+v.y*o.x,v.y*o.y-v.x*o.x);
       vec2 s=sit(u,74.0,t*1.6,drop*0.22*less,0.08,0.20);bend+=(v*0.008+s*0.004)*blow.y;e+=(v+s*0.6)*blow.y;}}
 bool beyond(vec2 u) { return texture(deep, u).r < 0.02; }      // the cockpit is always drawn in the front part of the depth
 void vertex() { POSITION = vec4(VERTEX.xy * 2.0, 1.0, 1.0); }
