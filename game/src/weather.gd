@@ -6,7 +6,7 @@ extends Node3D
 const World = preload("res://src/world.gd")
 const Rng = preload("res://src/rng.gd")
 const WEATHER := {
-	"clear": {"name": "Clear", "note": "Hardly a cloud", "puffs": 0.2, "wind": [2.0, 0.2, 20.0]},
+	"clear": {"name": "Clear", "note": "Blue sky, big clouds far away", "puffs": 0.2, "wind": [2.0, 0.2, 20.0]},
 	"fair": {"name": "Fair", "note": "White clouds, good for flying", "puffs": 1.0, "wind": [3.0, 0.5, 30.0]},
 	"cloudy": {"name": "Cloudy", "note": "A grey layer with gaps", "cover": 0.72, "light": 0.5, "puffs": 0.5, "see": 32000.0, "low": 2600.0, "wind": [5.0, 1.0, 40.0]},
 	"rain": {"name": "Rain", "note": "Steady rain, wet runway", "cover": 1.0, "light": 0.3, "puffs": 0.0, "see": 11000.0, "low": 2400.0, "rain": 0.6, "wet": 0.7, "wind": [7.0, 1.6, 40.0]},

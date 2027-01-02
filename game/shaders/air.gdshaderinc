@@ -4,7 +4,7 @@ global uniform sampler2D g_sky : filter_linear, repeat_enable;
 global uniform sampler2D g_cloud : filter_linear, repeat_enable;
 global uniform highp sampler2D g_sun_h : filter_linear, repeat_disable;
 global uniform float g_sky_turn; global uniform float g_ex; global uniform float g_fill; global uniform float g_night; global uniform float g_sun_k; global uniform float g_mist;
-global uniform vec3 g_sun_dir; global uniform vec3 g_sun_e; global uniform vec3 g_sun_col; global uniform vec3 g_fog_c; global uniform vec3 g_amb_up; global uniform vec3 g_amb_dn;
+global uniform vec3 g_sun_dir; global uniform vec3 g_sun_e; global uniform vec3 g_sun_col; global uniform vec3 g_sun_c; global uniform vec3 g_fog_c; global uniform vec3 g_amb_up; global uniform vec3 g_amb_dn;
 global uniform vec4 g_haze; global uniform vec4 g_fog; global uniform vec4 g_cloud_p; global uniform vec4 g_sun_hp; global uniform vec4 g_cam;      // g_cam.x: the height of the ground under the camera
 // the colour of the sky in a direction
 vec3 sky_at(vec3 d) { float v = d.y >= 0.0 ? 0.5 + 0.5 * sqrt(d.y) : 0.5 - 0.5 * sqrt(-d.y); return textureLod(g_sky, vec2(atan(d.z, d.x) * 0.15915494 + 0.5 - g_sky_turn, clamp(v, 0.004, 0.996)), 0.0).rgb * g_ex; }
@@ -18,7 +18,7 @@ void air(vec3 rel, float cam_y, out vec3 thr, out vec3 add) {
 	vec3 through = exp(-tau * vec3(0.82, 1.0, 1.22)); vec3 h = sky_at(normalize(vec3(d.x, max(d.y, 0.0) * 0.6 + 0.015 + g_haze.z, d.z)));
 	float mu = dot(d, g_sun_dir); vec3 sc = g_sun_e * 0.07955;
 	// the sun's own light caught in the haze: a glow round the sun (the browser game's sunbeam pass, without its shadows)
-	thr = through; add = h * (1.0 - through) + sc * (0.62 * (hg_phase(mu, 0.74) * 0.8 + 0.25) * (1.0 - exp(-g_haze.x * exp(-max(cam_y, 0.0) / g_haze.y) * min(dist, 16000.0))));
+	thr = through; add = h * (1.0 - through) + sc * (mix(0.34, 0.62, smoothstep(0.08, 0.30, g_sun_dir.y)) * (hg_phase(mu, 0.74) * 0.8 + 0.25) * (1.0 - exp(-g_haze.x * exp(-max(cam_y, 0.0) / g_haze.y) * min(dist, 16000.0))));
 	// mist lying in the low places, some twenty metres deep (the browser game walks through it step by step; here it is one sum over flat ground)
 	if (g_mist > 0.0) { float e_up = max(cam_y - g_cam.x, 0.0), p_up = max(e_up + rel.y, 0.0), km = (p_up - e_up) / 26.0; float f = abs(km) < 0.001 ? exp(-min(e_up / 26.0, 60.0)) : (exp(-min(e_up / 26.0, 60.0)) - exp(-min(p_up / 26.0, 60.0))) / km;
 		float tm = exp(-g_mist * 0.40 * smoothstep(420.0, 40.0, g_cam.x) * min(dist, 9000.0) * max(f, 0.0)); thr *= tm; add = add * tm + (sc * (hg_phase(mu, 0.62) * 0.8 + 0.28) + g_amb_up * 0.3183) * (1.0 - tm); }

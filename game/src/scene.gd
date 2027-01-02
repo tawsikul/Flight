@@ -89,7 +89,7 @@ func set_time(id: String) -> void:
 	if lamps: lamps.set_dark(dark_k); Airport.isle_dark(dark_k)
 	# the sky, the haze and the light on land, sea, trees and clouds: the browser game's own sums (air.gd)
 	var T: Dictionary = Air.daylight(sun0.el, sun0.az) if live else Air.TIMES[id]
-	var lit_n: int = lit.get("n", 0) + 1; lit = air.apply(T, wx.cover * (1.0 if wx.cover >= 1.0 else 0.86), light, wx.murk > 0.002, wx.flash); Air.put("g_fog", Vector4(wx.murk if wx.murk > 2e-6 else 0.0, fog_low, 0, 0)); lit["n"] = lit_n; env.fog_sky_affect = 0.0      # the sky's own shader lays the fog over it
+	var lit_n: int = lit.get("n", 0) + 1; lit = air.apply(T, wx.cover * (1.0 if wx.cover >= 1.0 else 0.86), light, wx.murk > 0.002, wx.flash); far_clouds(T.el, clampf(1.6 - 1.7 * wx.cover, 0, 1), bank_from); Air.put("g_fog", Vector4(wx.murk if wx.murk > 2e-6 else 0.0, fog_low, 0, 0)); lit["n"] = lit_n; env.fog_sky_affect = 0.0      # the sky's own shader lays the fog over it
 	if mobile:      # what keeps the engine's own light (planes, buildings, people) follows the same sums under cloud and in fog
 		var cv: float = wx.cover * (1.0 if wx.cover >= 1.0 else 0.86); var ak: Vector3 = lit.amb_k; var ac: Color = k[8]
 		sun.light_energy = k[3] * lit.open * (pow(light, -0.5) if cv > 0 else 1.0); var al: float = Vector3(ak.x, ak.y, ak.z).dot(Vector3(0.2126, 0.7152, 0.0722)) * lerpf(1.0, 1.18, cv); var an: float = ac.get_luminance(); env.ambient_light_color = ac.lerp(Color(an, an, an * 1.03), cv) * al; env.ambient_light_energy = k[4] + 2.5 * wx.flash
@@ -110,8 +110,17 @@ static func _stars() -> ImageTexture:
 		star_tex = ImageTexture.create_from_image(im)
 	return star_tex
 
+## the far cloud towers for a sun this high: the two pictures nearest to it, mixed
+const BANK := [0.7, 5.5, 24.0, 56.0]
+var bank_i := -1; var bank_from := 0.0      # on a clear day only the farthest ones
+func far_clouds(el: float, much: float, from: float) -> void:
+	var i := 0
+	while i < 2 and el > BANK[i + 1]: i += 1
+	if i != bank_i: bank_i = i; sky_mat.set_shader_parameter("t_b0", load("res://tex/bank%d.webp" % i)); sky_mat.set_shader_parameter("t_b1", load("res://tex/bank%d.webp" % (i + 1)))
+	sky_mat.set_shader_parameter("bank_k", clampf((el - BANK[i]) / (BANK[i + 1] - BANK[i]), 0, 1)); sky_mat.set_shader_parameter("bank", Vector2(much, from))
+
 func _sky() -> void:
-	air = Air.new(); sky_mat = ShaderMaterial.new(); sky_mat.shader = load("res://shaders/sky.gdshader")
+	air = Air.new(); sky_mat = ShaderMaterial.new(); sky_mat.shader = load("res://shaders/sky.gdshader"); sky_mat.set_shader_parameter("t_ci", load("res://tex/cirrus.webp")); far_clouds(5.5, 1.0, 0.0)
 	var sky := Sky.new(); sky.sky_material = sky_mat; sky.radiance_size = Sky.RADIANCE_SIZE_128; sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env = Environment.new(); env.background_mode = Environment.BG_SKY; env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.62; env.ambient_light_sky_contribution = 0.45; env.ambient_light_color = Color(0.80, 0.80, 0.78); env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY

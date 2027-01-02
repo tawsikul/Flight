@@ -20,8 +20,18 @@ vec2 bend(vec2 uv) {
 	}
 	sh = clamp(sh / (2.0 * tv), vec2(-0.02), vec2(0.02)); return uv + vec2(sh.x, -sh.y);
 }
+// the camera swings round to follow a plane: everything but the plane streaks, as on film. turn: from this picture's axes to the last one's
+uniform float blur = 0.0; uniform mat3 turn = mat3(1.0); uniform vec4 sharp = vec4(0.5, 0.5, 0.1, 1.0);      // where the plane is, how big, and the picture's shape
+float keep(vec2 uv) { vec2 d = (uv - sharp.xy) * vec2(sharp.w, 1.0); return smoothstep(sharp.z * 1.25, sharp.z * 0.75, length(d)); }
+vec3 swing(vec2 uv) {
+	vec3 rd = vec3((uv.x * 2.0 - 1.0) * tv.x, (1.0 - uv.y * 2.0) * tv.y, -1.0), q = turn * rd; vec2 was = vec2(q.x / (-q.z * tv.x), -q.y / (-q.z * tv.y)) * 0.5 + 0.5; vec2 go = clamp((uv - was) * blur, vec2(-0.16), vec2(0.16));
+	vec3 mid = texture(screen, uv).rgb; float k = (1.0 - keep(uv)) * smoothstep(0.0015, 0.008, length(go)); if (k < 0.01) return mid;
+	float jit = fract(52.98 * fract(dot(uv * 1900.0, vec2(0.0671, 0.00584)))) - 0.5; vec3 sum = mid * 0.5; float w = 0.5;
+	for (int i = 0; i < 10; i++) { vec2 at = uv + go * ((float(i) + jit) / 9.0 - 0.5); float e = 1.0 - keep(at); e = e * e + 0.001; sum += texture(screen, at).rgb * e; w += e; }
+	return mix(mid, sum / w, k);
+}
 void fragment() {
-	vec3 s = texture(screen, jets > 0 ? bend(SCREEN_UV) : SCREEN_UV).rgb;
+	vec3 s = blur > 0.0 ? swing(SCREEN_UV) : texture(screen, jets > 0 ? bend(SCREEN_UV) : SCREEN_UV).rgb;
 	vec3 c = mix(s / 12.92, pow((s + 0.055) / 1.055, vec3(2.4)), step(0.04045, s));
 	vec2 e = SCREEN_UV - 0.5; c *= 1.0 - dot(e, e) * 0.34;
 	float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, 1.12);                                   // a little richer

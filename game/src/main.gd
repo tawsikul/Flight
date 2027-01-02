@@ -68,6 +68,7 @@ var model: PlaneModel
 var fx: Fx; var rig = null
 var world: IslandScene
 var forest: Forest
+const Xray := preload("res://src/xray.gd"); var xray: Xray
 var clouds: Clouds
 var cam: Camera3D
 var inp := {"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "throttle": 0.0, "brake": 1.0, "flaps": 0, "gear": 1, "spoilers": 0, "trim": 0.0, "rev": 0.0, "chute": 0, "pedal": 0.0, "cobra": 0}
@@ -322,6 +323,7 @@ func _controls(dt: float) -> void:
 	var e := 1 - exp(-dt * 24); hand.y += (_curve(stick_r.y) - hand.y) * e; hand.x += (_curve(stick_r.x) - hand.x) * e; hand.z += (rud_touch - hand.z) * e      # a hand, not a switch
 	if test_thr >= 0: inp.throttle = test_thr; inp.brake = 1.0
 	inp.pitch = clampf(hand.y + kb.y, -1, 1); inp.roll = clampf(hand.x + kb.x, -1, 1); inp.yaw = clampf(hand.z + kb.z, -1, 1)
+	if arms.fight.on and not OS.has_feature("mobile"): arms.fight.key_gun(Input.is_key_pressed(KEY_SPACE) and screen == "fly")
 	inp.pedal += (maxf(foot, 1.0 if Input.is_key_pressed(KEY_SPACE) else 0.0) - inp.pedal) * (1 - exp(-dt * 9))
 	if inp.pedal < 0.01: inp.pedal = 0.0
 	inp.brake = 1.0 if parked else 0.0
@@ -385,7 +387,8 @@ func _process(dt: float) -> void:
 	if test_eye.size() == 6: _eye()
 	elif screen == "fly" and shock != null: flock.eye(cam); shock.eye(dt, cam)
 	flock.draw(fdt); arms.draw(fdt, cam)
-	if not world.compat: Fx.Rig.bend(film_mat, cam, get_viewport().get_visible_rect().size, Time.get_ticks_msec() / 1000.0)
+	if xray != null: xray.draw(fdt, cam)
+	if not world.compat: Fx.Rig.bend(film_mat, cam, get_viewport().get_visible_rect().size, Time.get_ticks_msec() / 1000.0); _swing(dt)
 	fx.set_light(world.sun.light_color * world.sun.light_energy, world.env.ambient_light_color * world.env.ambient_light_energy); fx.draw(fdt, cam); globe.draw(); world.mirror(cam, gfx != "low" and not world.compat); WebMat.sync(); Air.put("g_cam", Vector4(World.height(cam.global_position.x, cam.global_position.z), 0, 0, 0))
 	if globe.on:
 		globe.E.set_weather(weather.wet_now, weather.snow_now); globe.set_dark(world.dark_k)
@@ -554,6 +557,34 @@ func _eye() -> void:
 		var P2: Array = []
 		for i in [0, 3]: var v := Globe.Terminal.at(b.term, test_eye[i], -test_eye[i + 1]); P2.append(Vector3(b.ox + v.x * b.sc, b.term.y + test_eye[i + 2], b.oz + v.y * b.sc))
 		cam.global_position = P2[0]; cam.look_at(P2[1]); cam.fov = 62
+## the camera lock: which friend the camera stays on
+var watch := ""; var film_q := Quaternion.IDENTITY; var film_cam := ""
+func _can_watch() -> Array:
+	return friends.others.keys().filter(func(id) -> bool: return friends.others[id].model.visible and net.peers.has(id))
+func _watched() -> Dictionary:
+	if watch == "" or not _can_watch().has(watch): return {}
+	var o: Dictionary = friends.others[watch]; var d: Dictionary = net.peers[watch]; var q: Quaternion = o.model.quaternion; return {"p": o.model.position, "P": o.P, "name": d.n if d.n != "" else "your friend", "s": {"q": [q.x, q.y, q.z, q.w], "v": [d.f[3], d.f[4], d.f[5]], "gear": d.gear}}
+## one tap: the next friend; after the last one, off
+func watch_next() -> void:
+	var L := _can_watch(); var i := L.find(watch) + 1
+	if L.is_empty(): say("No friend is in the sky with you yet"); return
+	if i >= L.size(): watch_off(); return
+	watch = L[i]; look = Vector2.ZERO; cams.zoom = 1.0; cams.fresh = true; cams.watching = true; var w := _watched(); _play("click", 0.6, 1.5)
+	if not crew.on and not Cameras.CAMS[cams.cur].has("watch"): watch_from = cams.id; cams.pick("w_both")
+	say("Camera locked on " + str(w.name))
+var watch_from := "chase"
+func watch_off() -> void:
+	watch = ""; cams.watching = false; look = Vector2.ZERO; cams.zoom = 1.0
+	if not crew.on and Cameras.CAMS[cams.cur].has("watch"): cams.pick(watch_from if cams.fits(watch_from) else "chase")
+	say("Camera back to you")
+## streaks behind a plane that the camera follows from one place (film.gdshader)
+func _swing(dt: float) -> void:
+	var c: Dictionary = Cameras.CAMS[cams.cur]; var W := _watched(); var on: bool = dt > 0 and (c.has("world") or c.get("watch", "") is String and c.get("watch", "") == "zoom" or (view == "walk" and not W.is_empty())); var q := cam.global_transform.basis.orthonormalized().get_rotation_quaternion(); var key: String = cams.cur + watch
+	if not on or key != film_cam or q.angle_to(film_q) > 0.5: film_mat.set_shader_parameter("blur", 0.0)
+	else:
+		var at: Vector3 = W.p if not W.is_empty() and (c.has("watch") or view == "walk") else model.position; var PP: Dictionary = W.P if not W.is_empty() and (c.has("watch") or view == "walk") else P; var z := get_viewport().get_visible_rect().size; var sc := cam.unproject_position(at) / z if not cam.is_position_behind(at) else Vector2(-9, -9); var f := tan(deg_to_rad(cam.fov) / 2)
+		film_mat.set_shader_parameter("turn", Basis(film_q.inverse() * q)); film_mat.set_shader_parameter("tv", Vector2(f * z.x / maxf(z.y, 1), f)); film_mat.set_shader_parameter("sharp", Vector4(sc.x, sc.y, maxf(PP.span, PP.length) * 0.5 / maxf(cam.global_position.distance_to(at), 1) / (2 * f), z.x / maxf(z.y, 1))); film_mat.set_shader_parameter("blur", clampf(0.022 / maxf(dt, 0.004), 0.2, 1.6))
+	film_q = q; film_cam = key
 func _camera(dt: float) -> void:
 	if test_zoom != 1.0: look = test_look; cams.dist_k = test_zoom
 	if cam_fresh: cams.fresh = true; cam_fresh = false
@@ -566,8 +597,18 @@ func _camera(dt: float) -> void:
 	for id in net.peers: yard.friend(id, null if net.peers[id].far else net.peers[id].vh, dt)
 	for id in yard.others.keys(): if not net.peers.has(id): yard.friend(id, null, dt)
 	if crew.on and pit != null: pit.visible = false
-	if crew.on: cam.near = crew.foot(dt if screen == "fly" else 0.0, cam); cam.fov = Cameras._zoomed(66, cams.zoom); view = "walk"; inside.draw(dt, cam, crew.head if crew.cab else null); return
-	cams.look = look; cams.update(dt, cam, s, P, model.position, model.eye); view = "pilot" if cams.inside() else cams.cur
+	var W := _watched(); cams.watching = not W.is_empty()
+	if W.is_empty():
+		if watch != "": watch = ""; say("The friend is gone")
+		if Cameras.CAMS[cams.cur].has("watch"): cams.pick("chase")
+	if crew.on:
+		cam.near = crew.foot(dt if screen == "fly" else 0.0, cam); cam.fov = Cameras._zoomed(66, cams.zoom); view = "walk"
+		if not W.is_empty() and not crew.cab and not rooms.inside(crew.x, crew.z): cams.aim_at(dt, cam, cam.global_position, W.p, maxf(W.P.span, W.P.length), 0.0, 0.0); cams.fresh = false
+		inside.draw(dt, cam, crew.head if crew.cab else null); return
+	cams.look = look; cams.mine = model.position; cams.mine_size = maxf(P.span, P.length)
+	if not W.is_empty() and Cameras.CAMS[cams.cur].has("watch"): cams.update(dt, cam, W.s, W.P, W.p, Vector3.ZERO)
+	else: cams.update(dt, cam, s, P, model.position, model.eye)
+	view = "pilot" if cams.inside() else cams.cur
 	if inside.on and cams.cur != Cameras.SEAT_CAMS[inside.my_seat]: inside.on = false      # another camera was picked
 	if inside.on and pit != null:
 		var hd: Transform3D = inside.roam(dt if screen == "fly" else 0.0)
@@ -720,7 +761,7 @@ func _show(m: String) -> void:
 	hud_t = 0.0
 
 func _home() -> void:
-	var fl: Array = facts.facts.get(P.id, []); H.txt("hFact", fl[0][0] if fl.size() else ""); H.b.hFact.visible = fl.size() > 0; H.b.hFact.reset_size()
+	var fl: Array = facts.facts.get(P.id, []); H.txt("hFact", fl[0][0] if fl.size() else ""); H.b.hFact.visible = fl.size() > 0; H.b.hFact.reset_size(); H.b.hLook.visible = P.id == "sr71"; H.b.hLook.position = H.b.hFact.position + Vector2(0, 62)
 	H.cell("Plane", P.short); var isles := _isles()
 	H.cell("From", Globe.town(from_p) if from_p != null else str(isles[_plan_i()].name), _code(from_p) if from_p != null else "The island")
 	H.cell("To", Globe.town(to_p) if to_p != null else (str(isles[trip_to].name) if (trip_to >= 0 and from_p == null) else "Anywhere"), _gap2(from_p, to_p) if to_p != null else (_gap(_plan_i(), trip_to) if (trip_to >= 0 and from_p == null) else "Just fly around"))
@@ -955,6 +996,7 @@ func _tap(id: String) -> void:
 		"bPlane": H.open_menu("bPlane", _plane_items(func() -> void: H.shut_menu()))
 		"bForm", "bAirFuel": _fly_menu(id)
 		"bSmoke", "bHelp", "bGoIn", "bLetGo", "bBoomV", "bBoom", "bLeave", "bFill": flock.press(id); hud_t = 0.0
+		"bEye": watch_next(); hud_t = 0.0
 		"bFlare", "bLock", "bShoot", "bSee", "bLoad": arms.press(id); hud_t = 0.0
 		"bRange": _range_menu()
 		"bSong": _song_menu.call_deferred()
@@ -1033,6 +1075,9 @@ func _tap(id: String) -> void:
 		"palsX": H.hide_pals()
 		"hFact", "bAbout": H.shut_pick(); _about()
 		"factsX": H.hide_facts()
+		"hLook":
+			if xray == null: xray = Xray.new(); xray.m = self; add_child(xray)
+			xray.open()
 
 # ---- the autopilot (autopilot, holdLevel in game.js; steer in nav.gd): it flies until you take the stick
 ## a blink of black while you change places
@@ -1359,6 +1404,10 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_G: _tap("bGear")
+			KEY_T: if arms.fight.on: arms.fight.lock_next()
+			KEY_E: if arms.fight.on: arms.shoot()
+			KEY_Q: if arms.fight.on: arms.flare()
+			KEY_L: watch_next()
 			KEY_F: inp.flaps = clampi(int(inp.flaps) + 1, 0, P.flaps.size() - 1)
 			KEY_V: inp.flaps = clampi(int(inp.flaps) - 1, 0, P.flaps.size() - 1)
 			KEY_B: _tap("bPark")
@@ -1391,7 +1440,7 @@ func _tags() -> void:
 	if screen != "home":
 		for id in friends.others:
 			var o: Dictionary = friends.others[id]
-			if o.model.visible: one.call(o.model.position + Vector3(0, 6, 0), o.name, 60.0, true)
+			if o.model.visible and not (arms.fight.on and arms.fight.visible) and id != watch: one.call(o.model.position + Vector3(0, 6, 0), o.name, 60.0, true)
 		if arms.R != null and Arms.LOAD.has(P.id) and not globe.on and arms.T == null: one.call(Vector3(arms.R.x, arms.R.y + 40, arms.R.z), "Range", 2500.0, false)
 		for q in flock.tags(): one.call(q[0], q[1], 60.0, true)
 		for a in World.AIRPORTS: one.call(Vector3(a.x, a.elev + 30, a.z), a.name, 2500.0, false)
@@ -1606,7 +1655,8 @@ func _hud(dt: float) -> void:
 	for w in [flock, arms]: w.buttons(func(id: String, on: bool, text: String) -> void:
 		H.b[id].visible = on and (not afoot or id == "bFill" or id == "bLoad")
 		if on and text != "": H.txt(id, text))
-	H.b.bMusic.visible = screen == "fly" and not afoot; H.b.bMusic.on = music.on; H.txt("tMusic", ("on, slowed" if music.slowed else "on") if music.on else ("off" if music.has() else "pick a song"))
+	var eyes := _can_watch(); H.b.bEye.visible = screen == "fly" and not eyes.is_empty() and not inside.on; H.b.bEye.on = watch != ""; H.txt("tEye", ("on " + str(_watched().get("name", "a friend"))) if watch != "" else "on a friend")
+	H.b.bMusic.visible = screen == "fly" and not afoot and not (arms.fight.on and H.size.x < 1000); H.b.bMusic.on = music.on; H.txt("tMusic", ("on, slowed" if music.slowed else "on") if music.on else ("off" if music.has() else "pick a song"))
 	H.b.bRev.visible = P.get("reverse", 0) > 0 and not afoot; H.b.bPed.visible = not afoot; H.b.bRev.on = inp.rev > 0
 	H.txt("tAP", sys.ap_text()); H.b.bAP.on = sys.ap.on; H.ap_draw(sys.ap, nav)
 	H.txt("tEng", sys.text(P)); H.b.bEng.on = sys.want_run(P) < 0.99

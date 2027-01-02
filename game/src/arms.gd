@@ -1,5 +1,6 @@
 extends Node3D
-const WebMat := preload("res://src/webmat.gd")
+const WebMat := preload("res://src/webmat.gd"); const Fight := preload("res://src/fight.gd")
+var fight = null; var from = null      # the fighting screen; where the missile that comes for me is now
 ## Missiles and things to aim at (arms.js): a practice range on the island and target drones in the sky. A game: you pick a target, the plane turns to it by itself, and you tap Shoot.
 const World := preload("res://src/world.gd"); const Phys := preload("res://src/phys.gd"); const Wing := preload("res://src/wing.gd"); const Fx := preload("res://src/fx.gd"); const Solid := preload("res://src/solid.gd"); const Yard := preload("res://src/yard.gd"); const Airport := preload("res://src/airport.gd")
 const KT := 1.94384; const G := 9.81; const DRAG := 0.00012
@@ -19,7 +20,7 @@ func setup(main) -> void:
 	m = main; m.H.b.bBomb.down.connect(func(_p) -> void: bombs(true)); m.H.b.bBomb.up.connect(func() -> void: bombs(false)); ME.name = "you"; ME.i = -9; ME.me = true
 	for i in 3: var d := Target.new(); d.name = "Drone %d" % (i + 1); d.i = 10 + i; d.r = 2600 + i * 900; d.h = [1500.0, 2300.0, 3200.0][i]; d.om = [0.062, -0.05, 0.043][i]; d.a = i * 2.1; D.append(d)
 	var H = m.H; box = PanelContainer.new(); box.visible = false; box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; box.add_theme_stylebox_override("panel", H.box(Color(0.05, 0.09, 0.13, 0.62), Color.TRANSPARENT, 0, 10, 12, 7)); box.custom_minimum_size.x = 270; var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 0); box.add_child(v); var hd := HBoxContainer.new(); hd.add_theme_constant_override("separation", 16); v.add_child(hd); h1 = H.lab("", 15, 700); h1.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h2 = H.lab("", 14, 600); hd.add_child(h1); hd.add_child(h2); cue = H.lab("", 18, 700, Color("ffcf87")); v.add_child(cue); H.topc.add_child(box); H.topc.move_child(box, 3)
-	alarm = H.lab("", 20, 700, Color("ff6a50")); alarm.visible = false; alarm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; H.topc.add_child(alarm); H.topc.move_child(alarm, 4); frame = Frame.new(); frame.a = self; frame.set_anchors_preset(Control.PRESET_FULL_RECT); frame.mouse_filter = Control.MOUSE_FILTER_IGNORE; frame.visible = false; H.add_child(frame); H.move_child(frame, 0)
+	alarm = H.lab("", 20, 700, Color("ff6a50")); alarm.visible = false; alarm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; H.topc.add_child(alarm); H.topc.move_child(alarm, 4); fight = Fight.new(); fight.setup(self)
 func _say(k: String, always := false) -> void: if always or m.radio.now() > m.radio.end_at - 0.4: m.radio.play("com", k, "Weapons")
 func _pos() -> Vector3: var s = m.s; return Vector3(s.p[0], s.p[1], s.p[2])
 func _vel() -> Vector3: var s = m.s; return Vector3(s.v[0], s.v[1], s.v[2])
@@ -177,7 +178,7 @@ func _add(b: Shot) -> void:
 ## a friend's plane as a target: where it is right now, or null when it cannot be one
 func foe(id: String) -> Target:
 	var d = m.net.peers.get(id); var o = m.friends.others.get(id)
-	if d == null or o == null or d.far or d.rd != 0 or d.down or d.nt or d.mn: return null
+	if d == null or o == null or d.far or d.rd != 0 or d.down or d.mn: return null
 	if not foes.has(id): var t := Target.new(); t.id = id; t.i = tag_of(d.r); foes[id] = t
 	var q: Target = foes[id]; q.name = d.n if d.n != "" else "Your friend"; q.p = o.model.position; q.v = Vector3(d.f[3], d.f[4], d.f[5]); q.u = q.v; q.fl = d.fl; q.air = d.f[1] - World.height(d.f[0], d.f[2]) > 25; return q
 func _by_index(i: int) -> Target:
@@ -203,7 +204,7 @@ func _fly(dt: float) -> void:
 			var k: int = flares if b.tg.me else b.tg.fl; var tp: Vector3 = _pos() if b.tg.me else b.tg.p; var d: float = tp.distance_to(b.p)
 			if b.fl0 < 0: b.fl0 = k
 			if k > b.fl0: b.fl0 = k; if d > 250 and d < 3500 and _fooled(b.id, k): b.tg = null; b.lost = true
-			if b.tg != null and b.tg.me and d < 9000: coming = [d, Time.get_ticks_msec()]
+			if b.tg != null and b.tg.me and d < 9000: coming = [d, Time.get_ticks_msec()]; from = b.p
 		b.t += dt; var q: Target = b.tg if b.tg != null and b.tg.down <= 0 else null; var V: float = b.v.length()
 		if b.k == 1:      # a bomb falls; its fins steer it the last bit to the target
 			b.v *= 1 - DRAG * V * dt; b.v.y -= G * dt
@@ -252,7 +253,7 @@ func lock(q: Target, all: Array = []) -> void:
 	if m.flock.J != null: m.flock.stop(true)
 	m.inp.gear = 0; m.radio.load_voices(["com"]); m._play("chime", 0.7, 1.4); _say("turn" if big else "lock", true); m.say("Locked: " + q.name + (". The plane does the rest" if big else ". The plane turns to it by itself"))
 func _plan(nm: String, alt: float, all: Array) -> Dictionary:
-	return {"name": nm, "all": all, "st": "go", "alt": alt, "mine": 0.0, "out": 0.0, "stuck": 0.0, "ready": false, "why": "", "dist": 0.0, "eta": 0.0, "told": {}, "salvo": 0, "togo": 0, "next": 0.0, "fell": 0, "got": {}, "near": 1e9, "aims": [], "scored": false, "wait": 0.0, "hdg": 0.0}
+	return {"name": nm, "all": all, "st": "go", "alt": alt, "mine": 0.0, "out": 0.0, "stuck": 0.0, "ready": false, "why": "", "dist": 0.0, "eta": 0.0, "told": {}, "salvo": 0, "togo": 0, "next": 0.0, "fell": 0, "got": {}, "near": 1e9, "aims": [], "scored": false, "wait": 0.0, "hdg": 0.0, "lk": 0.0}
 func unlock(quiet := false) -> void:
 	if T == null: return
 	T = null; run = {}
@@ -386,17 +387,44 @@ func _attack(dt: float, lag: float) -> void:
 	if T.ground or cone or dist >= 5000: run.stuck = 0.0
 	if dist < 1500 and T.ground and absf(off) > 0.8: run.out = 5.0
 	if run.out > 0: run.out -= dt
-	if not free: var ld := atan2(r.x + T.v.x * dist / 330, -(r.z + T.v.z * dist / 330)) if T.id != "" else brg; _steer(dt, lag, here if run.out > 0 else ld, run.alt, clampf(T.v.length() * KT * sqrt(exp(-s.p[1] / 9300)) + 70, 300, 620) if T.id != "" else 380.0)
-	run.why = "No missiles left" if left <= 0 else ("Flying out, then back in" if run.out > 0 else ("Turning to the target" if not cone else ("Too far: get closer" if dist >= 9000 else ("Too close" if dist <= 700 and T.ground else "In range: tap Shoot"))))
+	var near: bool = not T.ground and T.p.distance_to(_pos()) < 2600 and run.out <= 0 and _safe()
+	if near and not free: _chase(dt)
+	if near and run.out <= 0: run.alt = s.p[1]
+	if not free and not near: var ld := atan2(r.x + T.v.x * dist / 330, -(r.z + T.v.z * dist / 330)) if T.id != "" else brg; _steer(dt, lag, here if run.out > 0 else ld, run.alt, clampf(T.v.length() * KT * sqrt(exp(-s.p[1] / 9300)) + 70, 300, 620) if T.id != "" else 380.0)
+	run.lk = clampf(run.get("lk", 0.0) + (dt / 1.1 if ready else -dt / 0.8), 0, 1)
+	if ready and run.lk < 1:      # the seeker closes on it, quicker and quicker beeps
+		ready = false; beep -= dt
+		if beep <= 0: beep = lerpf(0.26, 0.09, run.lk); m._play("click", 0.45, 2.1)
+	run.why = "No missiles left" if left <= 0 else ("Flying out, then back in" if run.out > 0 else ("Turning to the target" if not cone else ("Too far: get closer" if dist >= 9000 else ("Too close" if dist <= 700 and T.ground else ("In range: shoot" if ready else "Locking")))))
 	if going: ready = false; run.why = "Missile on its way"
 	if ready and not run.ready: _say("rdy", true); m._play("chime", 0.6, 1.7)
 	run.ready = ready
+## room under me to pull the nose about
+func _safe() -> bool:
+	var s = m.s
+	for q in [0.0, 2.5, 5.0]: if s.p[1] + minf(0, s.v[1]) * q < World.height(s.p[0] + s.v[0] * q, s.p[2] + s.v[2] * q) + 420: return false
+	return s.ias > 75
+## close in: the nose goes onto the spot where the gun would hit, the lift turned towards it, as a fighter pilot pulls
+func _chase(dt: float) -> void:
+	var s = m.s; var inp: Dictionary = m.inp; var c := _pos(); var aim: Vector3 = fight.lead(T) if T.p.distance_to(c) < 1900 else T.p + T.v * minf(3.0, T.p.distance_to(c) / 900.0); var d := (_quat().inverse() * (aim - c)).normalized(); var ex := atan2(d.x, -d.z); var ey := atan2(d.y, -d.z); var err := Vector3(0, 0, -1).angle_to(d)
+	var up := _quat().inverse() * Vector3.UP; var bank := atan2(-up.x, up.y)      # the way I lean: right is plus
+	var roll_to := atan2(d.x, d.y + 0.02); var far := smoothstep(0.05, 0.16, err)
+	var q := _quat(); var dq := cq.inverse() * q; cq = q; if dq.w < 0: dq = -dq
+	rr = lerpf(rr, clampf(-2.0 * dq.z / maxf(dt, 0.001), -6, 6), 1 - exp(-dt * 20)); var pr := clampf(2.0 * dq.x / maxf(dt, 0.001), -2, 2)      # how fast I roll and pitch already
+	var want_r := clampf(roll_to * 0.55 - rr * 0.30, -1, 1) * far + clampf(ex * 4.5 - bank * 0.12 - rr * 0.30, -0.6, 0.6) * (1 - far); var want_p := clampf(err * 2.6 * maxf(0.0, cos(roll_to)), 0, 1) * far + clampf(ey * 6.0 + ei - pr * 0.25, -0.5, 1.0) * (1 - far)
+	ei = clampf(ei + ey * dt * 3.0, -0.2, 0.9) if far < 0.5 else ei * exp(-dt)
+	if absf(roll_to) > 2.2 and err < 0.5: want_r = clampf(ex * 2.0, -0.4, 0.4); want_p = clampf(ey * 2.0, -0.45, 0)      # a little below me: push, do not roll upside down
+	var e := 1 - exp(-dt * 14); ch.x += (want_r - ch.x) * e; ch.y += (want_p - ch.y) * e; inp.roll = ch.x; inp.pitch = ch.y; inp.yaw = clampf(ex * 2.2, -0.4, 0.4) * (1 - far)
+	var gap := T.p.distance_to(c); var close := (T.v - _vel()).dot((T.p - c) / maxf(gap, 1)); if gap < 190 and close < -40: run.out = 2.5      # do not fly into him
+	var go := clampf(0.72 + ((gap - 450.0) * 0.055 + close) * 0.02, 0.15, 1.0); pw = move_toward(pw, go, dt * 0.6); inp.throttle = pw; hands.reset(s.thr)
+var ch := Vector2.ZERO; var cq := Quaternion.IDENTITY; var rr := 0.0; var ei := 0.0
 func shoot() -> void:
 	if T == null or cool > 0 or m.P.id == BOMBER: return
 	if not m.knobs.armed(): m.say("The weapons are safe: switch the master arm on"); return
 	if left <= 0: m.say("Nothing left. Land and load again"); return
 	if not run.ready: m.say(run.why); return
 	_release(2, T); _say("gone", true); cool = 0.8
+var beep := 0.0
 func steering() -> bool: return T != null and run.get("mine", 0.0) <= 0
 
 func step(dt: float, lag: float) -> void:
@@ -421,10 +449,10 @@ func step(dt: float, lag: float) -> void:
 	if loading > 0:
 		if s.wheels_down == 0 or _vel().length() > 1: loading = 0
 		else: loading -= dt; if loading <= 0: left = LOAD.get(m.P.id, 0); _say("load", true); m.say("New bombs loaded" if m.P.id == BOMBER else "New missiles loaded")
-	if not has or s.crashed != "": unlock(true); open = false; drop = null; return
+	if not has or s.crashed != "": unlock(true); open = false; drop = null; fight.step(dt); return
 	if T != null and s.wheels_down > 0: unlock(true)
 	if T != null and T.id != "" and foe(T.id) == null: var nm := T.name; unlock(true); m.say(nm + " is out of reach")
-	_freely(dt); fast_t -= dt
+	_freely(dt); fast_t -= dt; fight.step(dt)
 	if T != null: _attack(dt, dt + lag)
 	if open and s.ias * KT > 480 and fast_t <= 0: fast_t = 6.0; _say("fast")
 
@@ -463,11 +491,10 @@ func draw(dt: float, cam: Camera3D) -> void:
 	if on and warn_t <= 0: warn_t = clampf(coming[0] / 6000, 0.12, 0.8); m._play("click", 0.9, 2.6)
 	alarm.visible = on and m.screen == "fly"
 	if on: alarm.text = "Missile coming: %.1f km. Flares, and turn hard" % (coming[0] / 1000)
-	frame.visible = T != null and m.s.crashed == "" and see == null and m.screen == "fly"
-	if frame.visible: frame.queue_redraw()
+	if fight != null: fight.draw_now(dt, cam)
 	ui_t -= dt
 	if ui_t <= 0:
-		ui_t = 0.1; box.visible = T != null and m.s.crashed == "" and m.screen == "fly"
+		ui_t = 0.1; box.visible = T != null and (m.P.id == BOMBER or T.ground) and m.s.crashed == "" and m.screen == "fly"
 		if box.visible: h1.text = "Target: " + (run.name if not run.all.is_empty() else T.name); h2.text = ("%d bombs" if m.P.id == BOMBER else "%d missiles") % left; cue.text = "You are flying. Let go and it goes on" if run.mine > 0 else run.why; cue.add_theme_color_override("font_color", Color("9af5b0") if run.ready else Color("ffcf87"))
 ## a camera at the target: you see the missile come in
 func look_there(v: bool) -> void:
@@ -480,18 +507,6 @@ func _eye(dt: float, cam: Camera3D) -> void:
 	if see.q.down > 0 and not mine: see.end += dt; if see.end > 7: see = null; return
 	if see.q.down <= 0 and T != see.q and not mine: see = null; return
 	see.a += dt * 0.02; var a: float = see.a - m.look.x; var X: float = see.p.x + cos(a) * see.r; var Z: float = see.p.z + sin(a) * see.r; cam.position = Vector3(X, maxf(World.height(X, Z) + 4, see.p.y + see.h * exp(-m.look.y * 0.9)), Z); cam.look_at(see.p + Vector3(0, 15, 0)); cam.fov = 55
-## the frame round the target, on the screen
-class Frame extends Control:
-	const F := preload("res://ui/font/barlow-700.woff2"); var a
-	func _draw() -> void:
-		if a.T == null: return
-		var cam: Camera3D = a.m.cam; var v: Vector3 = cam.global_transform.affine_inverse() * a.T.p; var h := tan(deg_to_rad(cam.fov) / 2); var asp := size.x / maxf(1, size.y); var z := maxf(absf(v.z), 0.01); var X := v.x / (z * h * asp); var Y := v.y / (z * h); var out := v.z > 0 or absf(X) > 0.86 or absf(Y) > 0.8
-		if out: var k := maxf(maxf(absf(X) / 0.8, absf(Y) / 0.62), 1e-3); X /= k; Y /= k
-		var o := Vector2((X + 1) / 2 * size.x, (1 - Y) / 2 * size.y); var c := Color("6ff08f") if a.run.get("ready", false) else Color("ffb84d")
-		if out: var d := Vector2(X * size.x, -Y * size.y).normalized(); var s := d.orthogonal(); draw_colored_polygon(PackedVector2Array([o + d * 20, o - d * 8 + s * 13, o - d * 8 - s * 13]), c)
-		else: for q in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]: draw_line(o + q * 23, o + q * Vector2(10, 23), c, 3); draw_line(o + q * 23, o + q * Vector2(23, 10), c, 3)
-		var t: String = a.T.name + "  %.1f km" % (a.run.get("dist", 0.0) / 1000); var w := F.get_string_size(t, 0, -1, 15).x; draw_string(F, o + Vector2(-w / 2, 44), t, 0, -1, 15, c)
-
 # ---------------------------------------------------------------- buttons and menus
 func menu() -> Array:
 	var L: Array = []
@@ -503,7 +518,6 @@ func menu() -> Array:
 	L = L.filter(func(q) -> bool: return q.down <= 0); var I: Array = L.map(func(q) -> Array: return [q.name, "%.1f km away%s" % [q.p.distance_to(_pos()) / 1000, ", your friend" if q.id != "" else ("" if q.ground else ", flying")], T == q, lock.bind(q)])
 	if big and L.size() > 1: I.push_front(["Everything on the range", "All of them in one pass", T != null and not run.all.is_empty(), func() -> void: lock(_nearest(L), L)])
 	if T != null: I.append(["Let the target go", "You fly by yourself again", false, unlock])
-	if not m.net.peers.is_empty(): I.append(["Friends can lock me: " + ("no" if m.saved("safe", false) else "yes"), "Tap to change", false, func() -> void: var v: bool = not m.saved("safe", false); m._save("safe", v); m.say("Friends cannot lock your plane now" if v else "Friends can lock your plane")])
 	return I
 func _nearest(L: Array) -> Target:
 	var c := _pos(); var q: Target = L[0]
@@ -511,7 +525,7 @@ func _nearest(L: Array) -> Target:
 		if x.p.distance_to(c) < q.p.distance_to(c): q = x
 	return q
 func buttons(b: Callable) -> void:
-	var s = m.s; var has: bool = LOAD.has(m.P.id); var up: bool = s.wheels_down == 0 and s.crashed == ""; b.call("bFlare", up and not coming.is_empty() and Time.get_ticks_msec() - coming[1] < 1500, ""); b.call("bLock", has and up and (T != null or m.flock.J == null), "Targets" if T != null else "Lock a target"); b.call("bShoot", has and up and T != null and m.P.id != BOMBER, ""); b.call("bBomb", up and m.P.id == BOMBER and T == null, "Drop a bomb" if left > 0 else "No bombs left"); m.H.b.bShoot.on = run.get("ready", false); b.call("bSee", has and up and (see != null or (T != null and T.ground)), "Back to the plane" if see != null else "See the target"); b.call("bLoad", has and s.wheels_down > 0 and not m.crew.on and _vel().length() < 0.5 and left < LOAD.get(m.P.id, 0) and loading <= 0, "Load weapons")
+	var s = m.s; var has: bool = LOAD.has(m.P.id); var up: bool = s.wheels_down == 0 and s.crashed == ""; b.call("bFlare", up and (not has or m.P.id == BOMBER) and not coming.is_empty() and Time.get_ticks_msec() - coming[1] < 1500, ""); b.call("bLock", has and up and m.P.id == BOMBER and (T != null or m.flock.J == null), "Targets" if T != null else "Lock a target"); b.call("bShoot", false, ""); b.call("bBomb", up and m.P.id == BOMBER and T == null, "Drop a bomb" if left > 0 else "No bombs left"); m.H.b.bShoot.on = run.get("ready", false); b.call("bSee", has and up and (see != null or (T != null and T.ground)), "Back to the plane" if see != null else "See the target"); b.call("bLoad", has and s.wheels_down > 0 and not m.crew.on and _vel().length() < 0.5 and left < LOAD.get(m.P.id, 0) and loading <= 0, "Load weapons")
 func press(k: String) -> void:
 	match k:
 		"bFlare": flare()
@@ -519,6 +533,11 @@ func press(k: String) -> void:
 		"bShoot": shoot()
 		"bSee": look_there(see == null)
 		"bLoad": loading = 7; m.say("The ground crew brings new ones. Stay here")
+## enough rounds of the gun in a friend's plane: his game hears of it as it hears of a missile, so it works with everybody's game, old or new
+func shell(q: Target) -> void:
+	var w := (q.p - _pos()).normalized(); var b := Shot.new(); b.k = 2; b.p = q.p - w * 60.0; b.v = q.v + w * 420.0; b.q = Quaternion(Basis.looking_at(w, Vector3.UP if absf(w.y) < 0.99 else Vector3.RIGHT)); b.tg = q; b.mine = true; n = (n + 1) % 1000000; b.id = n; _add(b); b.g.visible = false
+	sent.append([[b.id, 2, q.i, b.p.x, b.p.y, b.p.z, b.v.x, b.v.y, b.v.z], Time.get_ticks_msec()])
+	if sent.size() > 2: sent.pop_front()
 ## straight into it: up in the air, on the way to the range
 func where() -> Dictionary:
 	range_(); for q in R.T + D: if q.down > 0: q.down = 0; q.fall = false; if q.ground: q.g.visible = true; q.w.visible = false
@@ -533,7 +552,6 @@ func reset() -> void:
 func move(by: Vector2) -> void: for b in shots: b.p += Vector3(by.x, 0, by.y)
 func report() -> Dictionary:
 	var o := {}; if flares: o["fl"] = flares
-	if m.saved("safe", false): o["nt"] = 1
 	var now := Time.get_ticks_msec(); var bb: Array = []
 	for q in sent:
 		if now - q[1] >= 1500: continue

@@ -115,7 +115,7 @@ class Rig:
 					for j in NZ: var a := o + i * (NZ + 1) + j; var b := a + NZ + 1; st.add_index(a); st.add_index(b); st.add_index(a + 1); st.add_index(a + 1); st.add_index(b); st.add_index(b + 1)
 				o += (NX + 1) * (NZ + 1)
 		st.generate_normals(); return st.commit()
-	var grp := Node3D.new(); var fl: Array = []; var wing: MeshInstance3D; var cone: Array = []; var t := 0.0; var heat: Array = []
+	var grp := Node3D.new(); var fl: Array = []; var wing: MeshInstance3D; var cone: Array = []; var t := 0.0; var heat: Array = []; var lamp: OmniLight3D = null; var lamp_k := 0.0
 	func _init(plane: Node3D, id: String, span: float, length: float, kind := "airliner") -> void:
 		plane.add_child(grp); var fighter := id.begins_with("f") or id == "mig29" or id == "su35"; var fire := fighter or id == "sr71" or id == "conc"
 		if kind != "prop" and not OS.has_feature("web"):      # hot air behind every jet engine (the first four, as in the browser game)
@@ -129,6 +129,10 @@ class Rig:
 			var f := MeshInstance3D.new(); f.mesh = _tube(20); var fm := ShaderMaterial.new(); fm.shader = load("res://shaders/flame.gdshader"); fm.render_priority = 11; f.material_override = fm; f.position = Vector3(j[0], j[1], j[2] - 0.35); f.scale = Vector3(j[3], j[3], 6); f.visible = false; f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; f.extra_cull_margin = 40.0; grp.add_child(f)
 			var glow := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2.ONE * j[3] * 0.92 * 2; glow.mesh = qm; var gm := ShaderMaterial.new(); gm.shader = load("res://shaders/glow.gdshader"); gm.render_priority = 10; glow.material_override = gm; glow.position = Vector3(j[0], j[1], j[2] - 0.75); glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; grp.add_child(glow)
 			fl.append({"f": f, "glow": glow, "j": j})
+		# the flames light the tail of the plane itself
+		var J: Array = JETS.get(id, []); var mid := Vector3.ZERO; var wide := 0.0
+		for j in J: mid += Vector3(j[0], j[1], j[2]) / J.size(); wide = maxf(wide, absf(j[0]))
+		lamp_k = J[0][3] if not J.is_empty() else 0.0; lamp = OmniLight3D.new(); lamp.position = mid + Vector3(0, lamp_k * 1.5, lamp_k * 2.4); lamp.omni_range = lamp_k * 14 + wide * 1.5; lamp.omni_attenuation = 1.3; lamp.light_color = Color(1.0, 0.56, 0.36); lamp.light_specular = 0.6; lamp.shadow_enabled = false; lamp.visible = false; grp.add_child(lamp)
 		wing = MeshInstance3D.new(); wing.mesh = _wing_sheet(WINGS.get(id, WINGS.f16), THIN.get(id, 1.0)); var wm := ShaderMaterial.new(); wm.shader = load("res://shaders/vapour.gdshader"); wm.set_shader_parameter("u_detail", load("res://tex/detail.webp")); wm.render_priority = 7; wing.material_override = wm; wing.visible = false; wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; grp.add_child(wing)
 		for back in [true, false]:
 			var o := MeshInstance3D.new(); o.mesh = _tube(28); var cm := ShaderMaterial.new(); cm.shader = load("res://shaders/cone.gdshader"); cm.set_shader_parameter("back", back); cm.render_priority = 6 if back else 12; o.material_override = cm; o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -159,6 +163,7 @@ class Rig:
 			var f: MeshInstance3D = e.f; var j: Array = e.j; f.visible = b > 0.02; var wide: float = j[3] * (0.82 + 0.18 * c.get("noz", 1.0)); var ln := 6 + 11 * b; f.scale = Vector3(wide, wide, ln * wide)
 			var fm: ShaderMaterial = f.material_override; fm.set_shader_parameter("len", ln); fm.set_shader_parameter("on", Ribbon.Fx_smooth(0, 0.25, b)); fm.set_shader_parameter("t", fmod(t, 50.0)); fm.set_shader_parameter("bright", bright)
 			var h: float = (Ribbon.Fx_smooth(0.4, 1, c.get("thr", 0.0)) * 0.25 + b * 2.2) * bright; (e.glow.material_override as ShaderMaterial).set_shader_parameter("col", Vector3(h, h * 0.36, h * 0.1))
+		if lamp != null: lamp.visible = b > 0.03 and cam != null and cam.global_position.distance_to(lamp.global_position) < 260; lamp.light_energy = Ribbon.Fx_smooth(0.0, 0.4, b) * lerpf(2.6, 5.0, dark) * (0.94 + 0.06 * sin(t * 61.0) * sin(t * 37.0))
 		if wing == null: return
 		var v: float = c.get("vapour", 0.0); var k: float = c.get("cone", 0.0); var day := lerpf(0.22, 0.03, dark); var lv := Vector3(lit.r, lit.g, lit.b); wing.visible = v > 0.02
 		if wing.visible: var wm: ShaderMaterial = wing.material_override; wm.set_shader_parameter("a", v); wm.set_shader_parameter("t", fmod(t, 100.0)); wm.set_shader_parameter("lit", lv * 0.85); wm.set_shader_parameter("amb", Vector3(day * 0.8, day * 0.95, day * 1.2))

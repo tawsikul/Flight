@@ -10,7 +10,7 @@ const TIMES := {"morning": {"el": 24.0, "az": 118.0, "dust": 6e-6, "haze": 3.3e-
 	"night": {"el": 40.0, "az": 148.0, "dust": 3e-6, "haze": 2.6e-5, "exp": 7.0, "fill": 1.5, "mist": 0.0, "moon": true}}
 const STEPS := [[-7.0, 6e-6, 3.6e-5, 15.0, 1.1, 3e-4], [-4.0, 6e-6, 3.8e-5, 10.0, 1.1, 6e-4], [-1.5, 6e-6, 3.8e-5, 5.5, 1.1, 9e-4], [2.0, 7e-6, 4e-5, 2.7, 1.3, 7e-4], [5.5, 8e-6, 4e-5, 1.7, 1.5, 6e-4], [12.0, 7e-6, 3.7e-5, 1.2, 1.9, 7e-4], [24.0, 6e-6, 3.3e-5, 0.95, 2.1, 5e-4], [56.0, 4e-6, 2.3e-5, 0.8, 2.1, 1.2e-4]]
 const NAMES := {"g_tone": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_pit": RenderingServer.GLOBAL_VAR_TYPE_MAT4, "g_cab": RenderingServer.GLOBAL_VAR_TYPE_MAT4, "g_pit_z": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_sky": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_cloud": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_sun_h": RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, "g_sky_turn": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_ex": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_fill": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_night": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_sun_k": RenderingServer.GLOBAL_VAR_TYPE_FLOAT, "g_mist": RenderingServer.GLOBAL_VAR_TYPE_FLOAT,
-	"g_sun_dir": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_e": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_col": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_fog_c": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_amb_up": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_amb_dn": RenderingServer.GLOBAL_VAR_TYPE_VEC3,
+	"g_sun_dir": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_e": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_col": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_sun_c": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_fog_c": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_amb_up": RenderingServer.GLOBAL_VAR_TYPE_VEC3, "g_amb_dn": RenderingServer.GLOBAL_VAR_TYPE_VEC3,
 	"g_haze": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_fog": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_cloud_p": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_cam": RenderingServer.GLOBAL_VAR_TYPE_VEC4, "g_sun_hp": RenderingServer.GLOBAL_VAR_TYPE_VEC4}
 static var ready := false; static var blank: ImageTexture
 var data: PackedByteArray; var els: Array = []; var raws := {}; var tex: ImageTexture; var key := ""; var now := {}; var sky_avg := Vector3.ZERO; var sky_top := Vector3.ZERO; var clear_avg := Vector3.ZERO; var clear_top := Vector3.ZERO
@@ -50,6 +50,15 @@ func _clear(el: float, moon: bool) -> PackedFloat32Array:
 	var ra := _raw(i - 1); var rb := _raw(i); var r := PackedFloat32Array(); r.resize(ra.size())
 	for q in ra.size(): r[q] = ra[q] + (rb[q] - ra[q]) * k
 	return r
+## the low sky towards an evening sun is gold and rose, not lemon and green
+static func _gold(r: PackedFloat32Array, k: float) -> PackedFloat32Array:
+	if k < 0.01: return r
+	r = r.duplicate()
+	for j in HH:
+		var low := k * (1.0 - smoothstep(0.25, 0.85, float(j) / HH))
+		for i in W:
+			var c := cos((float(i) / W - 0.25) * TAU) * 0.5 + 0.5; var q := (j * W + i) * 3; var w := low * (0.35 + 0.65 * c); r[q] *= 1.0 + 0.06 * w; r[q + 1] *= 1.0 - 0.21 * w; r[q + 2] *= 1.0 - (0.20 * c - 0.14) * w
+	return r
 ## skyTexture(): dims and greys the clear sky; sets sky_avg and sky_top; returns the picture's numbers when asked
 func _compose(raw: PackedFloat32Array, grey: float, down: Vector3, dim: float, make: bool) -> PackedFloat32Array:
 	var out := PackedFloat32Array(); var H := HH * 2
@@ -70,8 +79,8 @@ func _compose(raw: PackedFloat32Array, grey: float, down: Vector3, dim: float, m
 static func _hit(o: Vector3, d: Vector3, r: float) -> float:
 	var b := o.dot(d); var c := o.length_squared() - r * r; var q := b * b - c; return -1.0 if q < 0 else -b + sqrt(q)
 ## how much of the sun's light gets through the air to the ground, per colour (sunLight() in gfx.js)
-static func sun_light(dir: Vector3, dust: float) -> Vector3:
-	var o := Vector3(0, RE + 200, 0); var L := _hit(o, dir, RA); var n := 24; var s := L / n; var r := 0.0; var m := 0.0; var z := 0.0; var ok := true
+static func sun_light(dir: Vector3, dust: float, up := 200.0) -> Vector3:
+	var o := Vector3(0, RE + up, 0); var L := _hit(o, dir, RA); var n := 24; var s := L / n; var r := 0.0; var m := 0.0; var z := 0.0; var ok := true
 	for i in n:
 		var h := (o + dir * ((i + 0.5) * s)).length() - RE
 		if h < 0: ok = false; break
@@ -90,18 +99,22 @@ static func daylight(el: float, az: float) -> Dictionary:
 ## setTime() in gfx.js. T: one of TIMES or daylight(); wx: cover 0..1, light 0..1, fog (bool). Returns what the rest of the scene needs.
 func apply(T: Dictionary, cover: float, light: float, fog: bool, flash := 0.0) -> Dictionary:
 	var moon: bool = T.get("moon", false); var M := 0.013 if moon else 1.0; var e := deg_to_rad(T.el); var a := deg_to_rad(T.az)
-	var d := Vector3(sin(a) * cos(e), sin(e), -cos(a) * cos(e)); var s := sun_light(d, T.dust)
+	var d := Vector3(sin(a) * cos(e), sin(e), -cos(a) * cos(e)); var s := sun_light(d, T.dust); var gold := clampf((T.el + 1.0) / 3.0, 0, 1) * clampf((17.0 - T.el) / 10.0, 0, 1) if not moon else 0.0      # the golden hour
+	s *= Vector3.ONE.lerp(Vector3(1.12, 0.82, 0.67), gold)
 	if moon: s *= Vector3(0.8, 0.93, 1.12) * M
 	var low := clampf((T.el + 1.5) / 4.0, 0, 1); var open := pow(1.0 - cover, 1.6) * (0.5 if fog else 1.0); var k := "%.3f %.3f %.3f %s" % [T.el, cover, light, moon]
 	var ex: float = T.exp * (pow(light, -0.5) if cover > 0 else 1.0)
 	if k != key:
-		key = k; var raw := _clear(T.el, moon); var pic := _compose(raw, 0.0, Vector3.ZERO, M, cover <= 0.0); clear_avg = sky_avg; clear_top = sky_top
+		key = k; var raw := _gold(_clear(T.el, moon), gold); var pic := _compose(raw, 0.0, Vector3.ZERO, M, cover <= 0.0); clear_avg = sky_avg; clear_top = sky_top
 		var dn := (s * 5.2 * low * maxf(0.0, d.y) + sky_avg * PI) * light * Vector3(0.97, 1.0, 1.05) / PI
 		if cover > 0.0: pic = _compose(raw, cover, dn, M, true)
 		var im := Image.create_from_data(W, HH * 2, false, Image.FORMAT_RGBAF, pic.to_byte_array()); im.convert(Image.FORMAT_RGBAH)
 		if tex == null: tex = ImageTexture.create_from_image(im); put("g_sky", tex)
 		else: tex.update(im)
 		now = {"dn": dn}
+	var hi := sun_light(Vector3(sin(a) * cos(e), sin(maxf(e, -0.036)), -cos(a) * cos(e)).normalized(), T.dust, 5200.0) * (Vector3(0.8, 0.93, 1.12) * M if moon else Vector3.ONE) * clampf((T.el + 4.5) / 3.0, 0, 1)
+	var hl := maxf(hi.x, maxf(hi.y, hi.z)); var warm := clampf((16.0 - T.el) / 14.0, 0, 1) if not moon else 0.0; hi = hi.lerp(Vector3(1.0, 0.50, 0.40) * hl, 0.55 * warm)      # the pink of evening clouds
+	put("g_sun_c", hi * 5.2 * open * ex * lerpf(1.0, 0.62, clampf((2.0 - T.el) / 3.5, 0, 1)))
 	var dn2: Vector3 = now.dn; var sun_i := 5.2 * low * open; var kk := sun_i * maxf(0.0, d.y) / 3.14
 	put("g_sky_turn", a / TAU); put("g_ex", ex); put("g_sun_dir", d); put("g_sun_e", s * (sun_i if sun_i > 0.01 else 0.0) * ex); put("g_sun_col", s * ex); put("g_sun_k", open); put("g_night", 1.0 if moon else clampf((-2.0 - T.el) / 6.0, 0, 1))
 	put("g_haze", Vector4(T.haze, 1500.0, 0.22 if T.el < 2 else (0.03 if T.el < 10 else 0.0), 0)); put("g_fill", 1.25 if cover > 0.5 else T.get("fill", 2.1)); put("g_mist", 0.0 if cover > 0.5 else T.mist)

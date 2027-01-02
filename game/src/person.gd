@@ -104,6 +104,7 @@ static func _mat(sheet: Dictionary, k: String, skin: String) -> StandardMaterial
 	if cache.has(key): return cache[key]
 	var m: Dictionary = sheet.mats[k]; var s := StandardMaterial3D.new(); var map: String = m.get("map", "")
 	if k == "skin" and skin != "a" and map.begins_with("man-skin"): map = "man-skin-%s.webp" % skin
+	elif skin == "o": map = "hf-sr.webp"      # the orange pressure suit of the SR-71
 	elif skin != "a" and m.has("alt"): map = str(m.alt[0 if skin == "b" else 1])      # the same man with another colour of skin and hair
 	if map != "": s.albedo_texture = load("res://people/tex/" + map)
 	if m.has("nrm"): s.normal_enabled = true; s.normal_texture = load("res://people/tex/" + m.nrm); s.normal_scale = 1.3

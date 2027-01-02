@@ -55,3 +55,6 @@ Paint, panels, metal seams and roofing felt: made for this game. The terminals, 
 - People's movements (standing, walking, jogging, sprinting): "Universal Animation Library" by Quaternius, CC0 (https://quaternius.com/packs/universalanimationlibrary.html), fitted to our own skeleton with tools/bake_moves.py.
 - Ground, runways, aprons, rock and seat leather in the apps (Godot): scans from Poly Haven (https://polyhaven.com), CC0: asphalt_pit_lane, aerial_asphalt_01, asphalt_04, leafy_grass, rock_face_03, fabric_leather_02 (tex/s_*), evened out and made smaller here.
 - The airline captain's 3D body was made with AI (Higgsfield), from a picture of a person who does not exist; skeleton, hands and movement are our own work.
+- The gun's sound: a recording from the FlightGear F-35A project named above, GPL-2.0, cut for this game
+- The jet pilot and the small-plane pilot: made with an AI picture and 3D tool (Higgsfield), fitted to our own skeleton
+- Far clouds and high streaks: our own sums (tools/bank.c, tools/cirrus.py)
